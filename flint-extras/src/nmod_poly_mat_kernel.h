@@ -83,7 +83,12 @@ extern "C" {
  *  columns for a right kernel. When `shift` is NULL, the shift used is the
  *  row or column degree of `pmat`, and this condition only involves degrees.
  */
-/* TODO `form` not implemented yet, only shifted weak Popov */
+/* -> form: at most ORD_WEAK_POPOV gives a shift-ordered weak Popov kernel
+ *  basis, POPOV gives the shift-Popov kernel basis (via
+ *  ::nmod_poly_mat_popov_from_weak_popov: a constant transformation for most
+ *  inputs, simple transformations otherwise, which may cost more than the
+ *  kernel basis itself for inputs with very unbalanced degrees)
+ */
 slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
                            slong * pivind,
                            slong * shift,

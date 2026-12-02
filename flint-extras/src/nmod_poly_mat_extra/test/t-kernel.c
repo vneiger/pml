@@ -23,6 +23,75 @@
 
 #define _TEST_VERBOSE_ 0
 
+/* the shift-Popov kernel basis, for the four orientations: the interface
+ * with form POPOV, checked by nmod_poly_mat_is_kernel, with its pivot index
+ * and shifted degree; for ROW_LOWER, it must also be equal (uniqueness) to
+ * the kernel basis of nmod_poly_mat_kernel_via_approx transformed by
+ * nmod_poly_mat_popov_from_weak_popov */
+static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift)
+{
+    int res = 1;
+    const slong rdim = mat->r, cdim = mat->c;
+    const orientation_t orients[4] = {ROW_LOWER, ROW_UPPER, COL_LOWER, COL_UPPER};
+
+    for (int o = 0; o < 4 && res; o++)
+    {
+        const orientation_t orient = orients[o];
+        const int left = (orient == ROW_LOWER || orient == ROW_UPPER);
+        const slong dim = left ? rdim : cdim;
+        nmod_poly_mat_t ker, ker2, kernz, kernz2;
+        slong * pivind = FLINT_ARRAY_ALLOC(dim, slong);
+        slong * pivind2 = FLINT_ARRAY_ALLOC(dim, slong);
+        slong * sdeg = FLINT_ARRAY_ALLOC(dim, slong);
+        slong * sdeg2 = FLINT_ARRAY_ALLOC(dim, slong);
+
+        nmod_poly_mat_init(ker, dim, dim, mat->modulus);
+        nmod_poly_mat_init(ker2, dim, dim, mat->modulus);
+        for (slong i = 0; i < dim; i++)
+            sdeg[i] = sdeg2[i] = shift[i];
+        const slong nullity = nmod_poly_mat_kernel(ker, pivind, sdeg, mat, POPOV, orient);
+        if (left)
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, dim);
+        else
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, dim, nullity);
+        if (!nmod_poly_mat_is_kernel(kernz, shift, mat, POPOV, orient))
+            res = 0;
+        if (left)
+            nmod_poly_mat_row_degree(sdeg2, kernz, shift);
+        else
+            nmod_poly_mat_column_degree(sdeg2, kernz, shift);
+        nmod_poly_mat_pivot_index(pivind2, kernz, shift, orient);
+        for (slong i = 0; i < nullity && res; i++)
+            if (pivind[i] != pivind2[i] || sdeg[i] != sdeg2[i])
+                res = 0;
+
+        if (res && orient == ROW_LOWER && nullity > 0)
+        {
+            for (slong i = 0; i < dim; i++)
+                sdeg2[i] = shift[i];
+            nmod_poly_mat_kernel_via_approx(ker2, pivind2, sdeg2, mat);
+            nmod_poly_mat_window_init(kernz2, ker2, 0, 0, nullity, dim);
+            nmod_poly_mat_popov_from_weak_popov(kernz2, shift, NULL, NULL, ROW_LOWER);
+            if (!nmod_poly_mat_equal(kernz, kernz2))
+                res = 0;
+            nmod_poly_mat_window_clear(kernz2);
+        }
+
+        if (!res)
+            flint_printf("(kernel, POPOV, orient = %d) -- rdim = %wd, cdim = %wd, length = %wd, p = %wu\n",
+                         orient, rdim, cdim, nmod_poly_mat_degree(mat), mat->modulus);
+
+        nmod_poly_mat_window_clear(kernz);
+        nmod_poly_mat_clear(ker);
+        nmod_poly_mat_clear(ker2);
+        flint_free(pivind);
+        flint_free(pivind2);
+        flint_free(sdeg);
+        flint_free(sdeg2);
+    }
+    return res;
+}
+
 /* test one given input for kernel */
 /* note: length of shift should be at least max(mat->r, mat->c) */
 int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
@@ -268,6 +337,9 @@ int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
         flint_free(cdeg_check);
         flint_free(pivind_check);
     }
+
+    /* shift-Popov kernel bases */
+    res = res && _test_kernel_popov(mat, shift);
 
     return res;
 }

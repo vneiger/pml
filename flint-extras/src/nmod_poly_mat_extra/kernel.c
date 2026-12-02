@@ -32,8 +32,8 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
                            poly_mat_form_t form,
                            orientation_t orient)
 {
-    if (form > ORD_WEAK_POPOV)
-        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_kernel). form > ORD_WEAK_POPOV not implemented.");
+    if (form > POPOV)
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_kernel). form > POPOV not implemented.");
 
     slong nullity = -1;
 
@@ -60,6 +60,17 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
             _shift = FLINT_ARRAY_ALLOC(pmat->c, slong);
             nmod_poly_mat_column_degree_zero(_shift, pmat, NULL);
         }
+    }
+
+    /* the input shift, for the Popov form (_shift becomes the shifted row
+       or column degree of the kernel basis) */
+    slong * shift_in = NULL;
+    if (form == POPOV)
+    {
+        const slong len = (orient == ROW_LOWER || orient == ROW_UPPER) ? pmat->r : pmat->c;
+        shift_in = FLINT_ARRAY_ALLOC(len, slong);
+        for (slong i = 0; i < len; i++)
+            shift_in[i] = _shift[i];
     }
 
     if (orient == ROW_LOWER)
@@ -135,6 +146,22 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
         nmod_poly_mat_transpose(ker, ker_it);
         nmod_poly_mat_clear(ker_it);
         nmod_poly_mat_clear(mat_it);
+    }
+
+    /* Popov form: same pivot profile and shifted degrees */
+    if (form == POPOV)
+    {
+        if (nullity > 0)
+        {
+            nmod_poly_mat_t kernz;
+            if (orient == ROW_LOWER || orient == ROW_UPPER)
+                nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, ker->c);
+            else
+                nmod_poly_mat_window_init(kernz, ker, 0, 0, ker->r, nullity);
+            nmod_poly_mat_popov_from_weak_popov(kernz, shift_in, NULL, NULL, orient);
+            nmod_poly_mat_window_clear(kernz);
+        }
+        flint_free(shift_in);
     }
 
     if (pivind == NULL)
