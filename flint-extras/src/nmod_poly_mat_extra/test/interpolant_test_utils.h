@@ -31,20 +31,27 @@
    the output, since the output of Krylov leaves is not necessarily
    the same as the output of nmod_poly_mat_mintbasis. But it remains
    a valid interpolant basis. */
-static int _pmintbasis_uses_krylov_thres(slong m, slong n, slong d, slong thres)
+static int _pmintbasis_uses_krylov_thres(slong m, slong n, slong d, slong thres,
+                                         double cutoff)
 {
-    if (_nmod_poly_mat_krylov_wanted(m, n, n * d, _nmod_poly_mat_pmbasis_krylov_cutoff(m)))
+    if (_nmod_poly_mat_krylov_wanted(m, n, n * d, cutoff))
         return 1;
     if (d <= thres)
         return 0;
-    return _pmintbasis_uses_krylov_thres(m, n, (d + 1) / 2, thres)
-           || _pmintbasis_uses_krylov_thres(m, n, d / 2, thres);
+    return _pmintbasis_uses_krylov_thres(m, n, (d + 1) / 2, thres, cutoff)
+           || _pmintbasis_uses_krylov_thres(m, n, d / 2, thres, cutoff);
 }
 
-static int _pmintbasis_uses_krylov(slong m, slong n, slong d, ulong prime)
+/* whether nmod_poly_mat_pmintbasis uses a Krylov leaf for the input shift
+   (its cutoff, raised according to the shift, is the same at every node) */
+static int _pmintbasis_uses_krylov(slong m, slong n, slong d, ulong prime,
+                                   const slong * shift)
 {
+    const double cutoff = _nmod_poly_mat_krylov_cutoff_shift(
+            _nmod_poly_mat_pmbasis_krylov_cutoff(m), shift, m, d);
     return _pmintbasis_uses_krylov_thres(m, n, d,
-                                         _nmod_poly_mat_pmintbasis_threshold(m, n, prime));
+                                         _nmod_poly_mat_pmintbasis_threshold(m, n, prime),
+                                         cutoff);
 }
 
 /* Converts a filled nmod_poly_mat_t (built via gen_E / nmod_poly_mat_rand,

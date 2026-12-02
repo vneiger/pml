@@ -153,10 +153,15 @@ extern "C" {
  *   lengths grouped together), and their product.
  * The values of c and eps are NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF
  * and NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK (nmod_poly_mat_extra/impl.h).
- * For `POPOV`, unless the basis found is already in `shift`-Popov form, a
- * second basis is computed with the shift `-delta`, where `delta` is the
- * `shift`-pivot degree, and normalized by the inverse of its leading matrix,
- * which takes about the time of the first one.
+ * For `POPOV`, unless the basis found is already in `shift`-Popov form, it
+ * is normalized as in ::nmod_poly_mat_popov_from_weak_popov: by a constant
+ * transformation for most inputs, otherwise by simple transformations when
+ * their estimated cost is small enough
+ * (NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF,
+ * nmod_poly_mat_extra/impl.h); beyond that, a second basis is computed with
+ * the shift `-delta`, where `delta` is the `shift`-pivot degree, and
+ * normalized by a constant transformation, which takes about the time of the
+ * first basis.
  * Since a Krylov leaf at the top gives the `shift`-Popov basis directly, the
  * Krylov leaves use a larger cutoff for `POPOV`
  * (NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV, nmod_poly_mat_extra/impl.h).
@@ -332,7 +337,12 @@ void nmod_poly_mat_mbasis(nmod_poly_mat_t appbas,
  * recursion, `appbas` is the `shift`-Popov basis, and in any case it is
  * `shift`-ordered weak Popov. The value of `c` depends on `m` (no leaf for
  * `m <= 4`, then 3, and 6 from `m = 64` on; see
- * `_nmod_poly_mat_pmbasis_krylov_cutoff` in nmod_poly_mat_extra/impl.h).
+ * `_nmod_poly_mat_pmbasis_krylov_cutoff` in nmod_poly_mat_extra/impl.h), and
+ * on the input shift: it is raised to 8, or 16, when the shift is spread over
+ * a sixteenth, or a quarter, of the order on average (rows far from the
+ * smallest entry make pmbasis compute bases of degree up to the order, while
+ * the Krylov cost depends only on `D`; see
+ * `_nmod_poly_mat_krylov_cutoff_shift`). The same `c` is used at every node.
  *
  * Base case: at orders up to a threshold depending on `n` (see
  * `_nmod_poly_mat_pmbasis_threshold` in nmod_poly_mat_extra/impl.h), the basis
