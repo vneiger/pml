@@ -17,6 +17,7 @@
 #include <flint/nmod_poly_mat.h>
 
 #include "nmod_poly_mat_interpolant.h"
+#include "nmod_poly_mat_arith.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_extra/impl.h"
 
@@ -66,6 +67,105 @@ _ib_check(const nmod_poly_mat_t P, const slong * rdeg, const nmod_mat_t V,
                 ok = 0;
     }
     flint_free(rd);
+    return ok;
+}
+
+/* the basis computation given to the Popov step, counting its calls */
+typedef struct
+{
+    const nmod_mat_struct * V;
+    nn_srcptr pts;
+    const _nmod_poly_mat_relation_basis_dac_params_struct * prm;
+    slong * calls;
+}
+_ib_basis_data_struct;
+
+static void
+_ib_basis(nmod_poly_mat_t P, slong * shift, const void * data)
+{
+    const _ib_basis_data_struct * dt = data;
+    (*dt->calls)++;
+    _nmod_poly_mat_interpolant_basis(P, shift, dt->V, dt->pts, dt->prm);
+}
+
+/* The Popov step on its own, on (V, pts) with points sorted, as in
+ * t-approximant_basis.c: with the cost bound 0 (second basis exactly when the
+ * weak Popov basis does not have (-delta)-row degree 0) and without bound
+ * (never a second basis), same basis as the second-basis path done here and
+ * as the reference Q */
+static int
+_ib_check_popov_step(const nmod_mat_t V, nn_srcptr pts, const slong * shift,
+                     const nmod_poly_mat_t Q)
+{
+    const slong m = V->r;
+    slong * sh = flint_malloc((m + 1) * sizeof(slong));
+    slong * md = flint_malloc((m + 1) * sizeof(slong));
+    slong * rd = flint_malloc((m + 1) * sizeof(slong));
+    slong calls = 0;
+    int cst = 1, ok = 1;
+    nmod_poly_mat_t P, R;
+    nmod_mat_t L, Linv;
+    _nmod_poly_mat_relation_basis_dac_params_t prm;
+    _ib_basis_data_struct dt;
+
+    _nmod_poly_mat_relation_basis_dac_params_init(prm);
+    dt.V = V;
+    dt.pts = pts;
+    dt.prm = prm;
+    dt.calls = &calls;
+    nmod_poly_mat_init(P, m, m, V->mod.n);
+    nmod_poly_mat_init(R, m, m, V->mod.n);
+    nmod_mat_init(L, m, m, V->mod.n);
+    nmod_mat_init(Linv, m, m, V->mod.n);
+
+    for (slong i = 0; i < m; i++)
+        sh[i] = shift[i];
+    _nmod_poly_mat_interpolant_basis(P, sh, V, pts, prm);
+    for (slong i = 0; i < m; i++)
+        md[i] = shift[i] - sh[i];
+    nmod_poly_mat_row_degree(rd, P, md);
+    for (slong i = 0; i < m; i++)
+        if (rd[i] != 0)
+            cst = 0;
+    if (cst)
+    {
+        nmod_poly_mat_leading_matrix(L, P, md, ROW_LOWER);
+        if (nmod_mat_rank(L) != m)
+            ok = 0;
+    }
+
+    /* second-basis path */
+    for (slong i = 0; i < m; i++)
+        rd[i] = md[i];
+    _nmod_poly_mat_interpolant_basis(R, rd, V, pts, prm);
+    nmod_poly_mat_leading_matrix(L, R, md, ROW_LOWER);
+    if (!nmod_mat_inv(Linv, L))
+        ok = 0;
+    else
+        nmod_poly_mat_mul_left_nmod_mat(R, Linv, R);
+
+    {
+        nmod_poly_mat_t P2;
+        nmod_poly_mat_init_set(P2, P);
+        _nmod_poly_mat_relation_basis_popov(P, shift, sh, 0, _ib_basis, &dt);
+        if (calls != !cst)
+            ok = 0;
+        calls = 0;
+        _nmod_poly_mat_relation_basis_popov(P2, shift, sh, WORD_MAX, _ib_basis, &dt);
+        if (calls != 0 || !nmod_poly_mat_equal(P2, R))
+            ok = 0;
+        nmod_poly_mat_clear(P2);
+    }
+    if (!nmod_poly_mat_equal(P, R) || !nmod_poly_mat_equal(P, Q))
+        ok = 0;
+
+    nmod_mat_clear(Linv);
+    nmod_mat_clear(L);
+    nmod_poly_mat_clear(R);
+    nmod_poly_mat_clear(P);
+    flint_free(rd);
+    flint_free(md);
+    flint_free(sh);
     return ok;
 }
 
@@ -139,6 +239,18 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
 
         nmod_mat_init(V, m, D, p);
         nmod_mat_randtest(V, state);
+        if (m > 1 && n_randint(state, 4) == 0)
+        {
+            /* rank 1 */
+            nmod_mat_t g, h;
+            nmod_mat_init(g, m, 1, p);
+            nmod_mat_init(h, 1, D, p);
+            nmod_mat_randtest(g, state);
+            nmod_mat_randtest(h, state);
+            nmod_mat_mul(V, g, h);
+            nmod_mat_clear(h);
+            nmod_mat_clear(g);
+        }
         if (m > 1 && n_randint(state, 4) == 0)
             for (slong b = 0; b < D; b++)  /* dependent rows */
                 nmod_mat_entry(V, m - 1, b) = nmod_mat_entry(V, 0, b);
@@ -223,6 +335,9 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
                 TEST_FUNCTION_FAIL("divide and conquer, variant %d: m = %wd, D = %wd, pool = %wd, p = %wu\n",
                                    variant, m, D, pool, p);
         }
+
+        if (ok && !_ib_check_popov_step(Vs, spts, shift, Q))
+            TEST_FUNCTION_FAIL("Popov step: m = %wd, D = %wd, pool = %wd, p = %wu\n", m, D, pool, p);
 
         nmod_mat_clear(Vs);
         nmod_mat_clear(V);
