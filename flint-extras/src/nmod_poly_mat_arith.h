@@ -48,11 +48,14 @@ extern "C" {
  *  The following functions implement the multiplication of a polynomial matrix
  *  by a constant matrix. The dimensions are not checked to be compatible.
  *
- *  Both linearize the polynomial matrix (see @ref Linearization) with orders
- *  its column degree plus one (constant matrix on the left) or its row degree
- *  plus one (constant matrix on the right), so that the product is one
+ *  Both either linearize the polynomial matrix (see @ref Linearization) with
+ *  orders its column degree plus one (constant matrix on the left) or its row
+ *  degree plus one (constant matrix on the right), so that the product is one
  *  constant matrix product: `k x m` by `m x D` on the left, `D x n` by `n x k`
- *  on the right, where `D` is the sum of these orders.
+ *  on the right, where `D` is the sum of these orders; or compute the product
+ *  entry by entry with scalar times polynomial operations, which is faster
+ *  for very small products, and for long entries when `k` and the inner
+ *  dimension are small (more often for moduli above 2^52).
  */
 //@{
 
