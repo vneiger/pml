@@ -194,20 +194,20 @@ int _nmod_mat_det_solve_lu(ulong * c, nmod_mat_t X, nmod_mat_t A, const nmod_mat
  * m = 256) are within 1.5% to 2.6% of the better choice on average on each
  * machine and for pmbasis, pmintbasis, pmintbasis_geometric, against 5% to
  * 13% for c = 6 everywhere.
- * When the shift-Popov form is requested (nmod_poly_mat_approximant_basis and
- * nmod_poly_mat_interpolant_basis with POPOV), a Krylov leaf at the top gives
- * it directly, whereas otherwise the first basis goes through a Popov step
- * (_nmod_poly_mat_relation_basis_popov, which was always a second basis
- * computation when this cutoff was measured): there the cutoff
- * is NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV for all m. With the per-m
- * cutoff instead, POPOV was 1.25 to 1.85 times slower in that range (Sapphire
- * Rapids VM, 3 x 1 to 32 x 2, 31 and 60 bits, up to 2.5 ms); 4 or 5 may be
- * slightly better than 6 (TODO tune). */
+ * The same cutoff is used when the shift-Popov form is requested
+ * (nmod_poly_mat_approximant_basis and nmod_poly_mat_interpolant_basis with
+ * POPOV): a Krylov leaf at the top gives it directly, but the Popov step
+ * after a first basis is now cheap for most inputs (one constant
+ * transformation). Against the cutoff 6 for all m formerly used with POPOV
+ * (2026-12, p-approximant_basis leaf with the Popov form, 31 bits, Zen 4,
+ * Ice Lake, Cascade Lake, Meteor Lake, Apple M4), the cutoff by m ties with
+ * the zero shift and with shifts that leave the pivot degrees balanced, wins
+ * at m = 4 (0.97 times the time), and loses with spread shifts (1.08 times
+ * on average, up to 25x at m = 16 to 32 with Hermite-like shifts), where a
+ * larger cutoff is wanted for both forms: 1.02 times on average.
+ * TODO a cutoff depending on the shift, for both forms. */
 #ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF
 # define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF 6.0
-#endif
-#ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV
-# define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV 6.0
 #endif
 #ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM
 # define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM 3.0
@@ -221,62 +221,6 @@ _nmod_poly_mat_pmbasis_krylov_cutoff(slong m)
         return 0.0;
     return (m < 64) ? NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM
                     : NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF;
-}
-
-/* The cutoffs above were measured with the zero shift. An approximant basis
- * at order d has degree at most d: with a zero shift its rows have degree
- * about D/m, with a shift spread over [0, d] some rows reach d, so that
- * pmbasis pays for products of degree d while the cost of the Krylov leaf
- * depends only on D. The spread is measured by
- *     sigma = sum_i min(shift[i] - min(shift), d) / (m d)
- * (0 for a constant shift, about 1/2 for a shift random in [0, d], about 1
- * for a Hermite-like shift i (d + 1)), and the cutoff is raised to
- * NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD (resp. _SPREAD_LARGE) when sigma
- * is at least 1/16 (resp. 1/4). Measured 2026-12 with p-approximant_basis
- * (leaf, ileaf, four kinds of shifts: zero, random in [0, d/4] and in [0, d],
- * Hermite-like) on Zen 4, Meteor Lake and Apple M4, 31 and 60 bits, m = 16 to
- * 128, n = 1 to m/2, D = m/4 to 16m: over the 15 runs, the cutoff by m alone
- * took 1.175 times the best of 0, 3, 4, 6, 8, 12, 16 on average (1.20 to 1.67
- * with the Hermite-like shift, 18x to 68x on single shapes), against 1.060
- * with the raised cutoffs (worst 6.1x), the zero shift unchanged.
- * TODO confirm on more shapes of shifts, longer orders and larger cutoffs;
- * Zen 4 prefers 6 to 12 at 60 bits with random shifts. */
-#ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD
-# define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD 8.0
-#endif
-#ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD_LARGE
-# define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD_LARGE 16.0
-#endif
-
-/* the cutoff of the Krylov leaf for a problem with m rows, an order (number
- * of points) d per column and the given shift: cutoff, raised as above
- * according to the spread of the shift; a cutoff <= 0 (no leaf) is kept */
-static inline double
-_nmod_poly_mat_krylov_cutoff_shift(double cutoff, const slong * shift,
-                                   slong m, slong d)
-{
-    slong smin;
-    double sum = 0.0, md;
-
-    if (cutoff <= 0.0 || shift == NULL || m <= 0 || d <= 0)
-        return cutoff;
-
-    smin = shift[0];
-    for (slong i = 1; i < m; i++)
-        smin = FLINT_MIN(smin, shift[i]);
-    for (slong i = 0; i < m; i++)
-    {
-        /* shift[i] - smin, as a ulong: no overflow for any slong shifts */
-        const ulong gap = (ulong) shift[i] - (ulong) smin;
-        sum += (gap >= (ulong) d) ? (double) d : (double) gap;
-    }
-
-    md = (double) m * (double) d;
-    if (4.0 * sum >= md)
-        return FLINT_MAX(cutoff, NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD_LARGE);
-    if (16.0 * sum >= md)
-        return FLINT_MAX(cutoff, NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_SPREAD);
-    return cutoff;
 }
 
 #ifndef NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF
@@ -430,12 +374,10 @@ _nmod_poly_mat_pmintbasis_geometric_threshold(slong m, slong n, ulong modulus)
 }
 
 /* pmbasis, pmintbasis and pmintbasis_geometric with the Krylov cutoff
- * (krylov_cutoff = 0: no Krylov leaf; the same at every node) and the
- * threshold of the base case as parameters; nmod_poly_mat_pmbasis,
- * nmod_poly_mat_pmintbasis and nmod_poly_mat_pmintbasis_geometric use
- * _nmod_poly_mat_pmbasis_krylov_cutoff raised by
- * _nmod_poly_mat_krylov_cutoff_shift for their input shift, and the
- * thresholds above. For profiling, tuning and tests. The order (the
+ * (krylov_cutoff = 0: no Krylov leaf) and the threshold of the base case as
+ * parameters; nmod_poly_mat_pmbasis, nmod_poly_mat_pmintbasis and
+ * nmod_poly_mat_pmintbasis_geometric use _nmod_poly_mat_pmbasis_krylov_cutoff
+ * and the thresholds above. For profiling, tuning and tests. The order (the
  * number of points) is nonnegative, 0 giving the identity as in the public
  * functions; thres must be at least 1, since the recursion splits orders
  * larger than thres into ceil and floor halves (both checked with
@@ -503,15 +445,12 @@ _nmod_poly_mat_relation_basis_dac_params_init(_nmod_poly_mat_relation_basis_dac_
     prm->split = 0;
 }
 
-/* the cutoff of the Krylov leaf given by prm for m rows, raised according
- * to the spread of the shift for an order (number of points) d */
+/* the cutoff of the Krylov leaf for m rows given by prm */
 static inline double
 _nmod_poly_mat_relation_basis_leaf_cutoff(const _nmod_poly_mat_relation_basis_dac_params_t prm,
-                                          slong m, const slong * shift, slong d)
+                                          slong m)
 {
-    const double c = (prm->leaf_cutoff < 0.0) ? _nmod_poly_mat_pmbasis_krylov_cutoff(m)
-                                              : prm->leaf_cutoff;
-    return _nmod_poly_mat_krylov_cutoff_shift(c, shift, m, d);
+    return (prm->leaf_cutoff < 0.0) ? _nmod_poly_mat_pmbasis_krylov_cutoff(m) : prm->leaf_cutoff;
 }
 
 /* shift-ordered weak Popov approximant basis of F at order orders[j] for

@@ -26,6 +26,8 @@
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_kernel.h"
 
+#include "timing_impl.h"
+
 #define MEASURE_SAMPLE 0
 
 /* Shift types are:
@@ -232,18 +234,11 @@ TIME_KER_UNBALANCED(kernel_zls_approx)
  * rows (row degrees random in [0, d], two of them 4d); shifts: rdeg (the row
  * degree of the input, the default), zero, rand (random in [0, d]), and
  * wide (random in [0, m d]). Times per run in ms, in batches of at least
- * 20 ms, best of 3 batches, the two forms interleaved. Each line ends with the nullity, the degree of
- * the transformation from the weak Popov kernel basis to the Popov one (0: a
- * constant transformation, also when the former is already Popov), and "ok"
- * if the Popov output is a Popov kernel basis (nmod_poly_mat_is_kernel). */
-
-static double
-_now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec * 1e3 + ts.tv_nsec * 1e-6;
-}
+ * 20 ms, best of 3 batches, the two forms interleaved. Each line ends with
+ * the nullity, the degree of the transformation from the weak Popov kernel
+ * basis to the Popov one (0: a constant transformation, also when the former
+ * is already Popov), and "ok" if the Popov output is a Popov kernel basis
+ * (nmod_poly_mat_is_kernel). */
 
 /* variant v: ORD_WEAK_POPOV (v = 0) or POPOV (v = 1), output in ker[v] and
  * in the v-th m entries of sh */
@@ -268,45 +263,6 @@ _kernel_run(int v, void * ctx)
         sh[j] = kr->sh0[j];
     kr->nullity = nmod_poly_mat_kernel(kr->ker + v, NULL, sh, kr->pmat,
                                        (v == 0) ? ORD_WEAK_POPOV : POPOV, ROW_LOWER);
-}
-
-/* times per run of the two variants, interleaved: for each, batches of runs
- * whose size is doubled until a batch takes at least 20 ms (or a run 1 s);
- * then two more rounds of one batch per variant; t[v] is the best time per
- * run of variant v, in ms */
-static void
-_time_kernel(double * t, _kernel_run_struct * kr)
-{
-    slong reps[2];
-
-    for (int v = 0; v < 2; v++)
-    {
-        reps[v] = 1;
-        for (;;)
-        {
-            double t0 = _now_ms();
-            for (slong i = 0; i < reps[v]; i++)
-                _kernel_run(v, kr);
-            t[v] = _now_ms() - t0;
-            if (t[v] >= 20 || reps[v] >= (WORD(1) << 20))
-                break;
-            reps[v] *= 2;
-        }
-        t[v] /= reps[v];
-    }
-    for (int r = 0; r < 2; r++)
-        for (int v = 0; v < 2; v++)
-        {
-            double t0, tt;
-            if (t[v] >= 1000)
-                continue;
-            t0 = _now_ms();
-            for (slong i = 0; i < reps[v]; i++)
-                _kernel_run(v, kr);
-            tt = (_now_ms() - t0) / reps[v];
-            if (tt < t[v])
-                t[v] = tt;
-        }
 }
 
 static void
@@ -371,7 +327,7 @@ profile_popov(slong bits)
         kr.sh = sh;
         kr.sh0 = sh0;
         kr.pmat = pmat;
-        _time_kernel(t, &kr);
+        _time_variants(t, 2, _kernel_run, &kr);
 
         /* the degree of the transformation, from the weak Popov kernel basis */
         nullity = kr.nullity;

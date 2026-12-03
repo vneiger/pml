@@ -36,12 +36,12 @@
             last m/2 rows at d/2), or all (one line per kind, same input).
             FORM: weak (default), or popov (then the Popov step of the
             general interfaces after pmbasis, its second basis if any with
-            the same cutoff). Each line ends with the library's cutoff (per m
-            for weak, the general interfaces' one for popov, raised by
-            _nmod_poly_mat_krylov_cutoff_shift for the shift), its time over
-            the best time, and the best cutoff; then the spread sigma of the
-            shift, the largest pivot degree predicted from the shift (water
-            filling) over ceil(D/m), and the degree of the basis computed.
+            the same cutoff). Each line ends with the library's cutoff (per
+            m, for both forms), its time over the best time, and the best
+            cutoff; then the spread sigma of the shift (sum over the rows of
+            min(s_i - min(s), d), over m d), the largest pivot degree
+            predicted from the shift (water filling) over ceil(D/m), and the
+            degree of the basis computed.
             Times per run, in batches of at least 20 ms, best of 3 batches,
             the batches of the cutoffs interleaved.
         p-approximant_basis ileaf BITS [MMAX] [RMAX] [SHIFT] [FORM]
@@ -62,16 +62,14 @@
             cost of the shift-Popov form: nmod_poly_mat_approximant_basis
             (order d on each of the n columns) and
             nmod_poly_mat_interpolant_basis (d points, n columns each) with
-            ORD_WEAK_POPOV, the first basis of POPOV alone (its Krylov
-            cutoff, NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV, may differ
-            from the one of ORD_WEAK_POPOV), with POPOV, and the Popov form
-            by a second basis whenever the first one is not Popov (the
-            method used before nmod_poly_mat_popov_from_weak_popov); fifteen
-            shapes m x n, D/m with m <= MMAX (default 256); generic inputs
-            and degenerate ones (rank 1, and a common factor for n = 1),
-            shifts zero, rand and hermite as above. Each line ends with how
-            the Popov form was obtained (0 the first basis is Popov, 1 a
-            constant transformation, 2 simple transformations, 3 a second
+            ORD_WEAK_POPOV, the first basis of POPOV alone, with POPOV, and
+            the Popov form by a second basis whenever the first one is not
+            Popov (the method used before nmod_poly_mat_popov_from_weak_popov);
+            fifteen shapes m x n, D/m with m <= MMAX (default 256); generic
+            inputs and degenerate ones (rank 1, and a common factor for
+            n = 1), shifts zero, rand and hermite as above. Each line ends
+            with how the Popov form was obtained (0 the first basis is Popov,
+            1 a constant transformation, 2 simple transformations, 3 a second
             basis), and "ok" if both Popov forms are equal. Times per run as
             for leaf, the four variants interleaved.
 */
@@ -94,13 +92,7 @@
 #include "nmod_poly_mat_interpolant.h"
 #include "nmod_poly_mat_extra/impl.h"
 
-static double
-_now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec * 1e3 + ts.tv_nsec * 1e-6;
-}
+#include "timing_impl.h"
 
 /* best of up to 3 runs, one run if it takes more than 1 s; CODE is run with
  * the shift reset to SH0 (m entries) in SH */
@@ -227,46 +219,6 @@ profile_mulmid(ulong p, slong mmax, flint_rand_t state)
 /* leaf, ileaf, popov                                         */
 /*------------------------------------------------------------*/
 
-/* times per run of nv variants of a computation (run(v, ctx) runs variant v
- * once), interleaved: for each variant, batches of runs whose size is
- * doubled until a batch takes at least 20 ms (or a run 1 s); then two more
- * rounds of one batch per variant (variants beyond 1 s excepted); t[v] is the
- * best time per run of variant v, in ms */
-static void
-_time_variants(double * t, int nv, void (* run)(int, void *), void * ctx)
-{
-    slong reps[16];
-
-    for (int v = 0; v < nv; v++)
-    {
-        reps[v] = 1;
-        for (;;)
-        {
-            double t0 = _now_ms();
-            for (slong i = 0; i < reps[v]; i++)
-                run(v, ctx);
-            t[v] = _now_ms() - t0;
-            if (t[v] >= 20 || reps[v] >= (WORD(1) << 20))
-                break;
-            reps[v] *= 2;
-        }
-        t[v] /= reps[v];
-    }
-    for (int r = 0; r < 2; r++)
-        for (int v = 0; v < nv; v++)
-        {
-            double t0, tt;
-            if (t[v] >= 1000)
-                continue;
-            t0 = _now_ms();
-            for (slong i = 0; i < reps[v]; i++)
-                run(v, ctx);
-            tt = (_now_ms() - t0) / reps[v];
-            if (tt < t[v])
-                t[v] = tt;
-        }
-}
-
 /* kinds of shifts, for m rows and an order d (or d points) per column:
  * zero; random in [0, d/4]; random in [0, d]; i (d + 1) for row i, a
  * Hermite-like shift (its amplitude exceeds the degree of any basis at
@@ -334,7 +286,8 @@ _pivdeg_ratio(const slong * s, slong m, slong n, slong d)
     return (D > 0) ? (double) dmax / ((D + m - 1) / m) : 1.0;
 }
 
-/* sigma of _nmod_poly_mat_krylov_cutoff_shift */
+/* the spread of the shift s at order d: sum_i min(s_i - min(s), d) / (m d),
+ * 0 for a constant shift, about 1/2 for a shift random in [0, d] */
 static double
 _shift_spread(const slong * s, slong m, slong d)
 {
@@ -443,11 +396,8 @@ profile_leaf(int interp, ulong p, slong mmax, slong rmax, int skind, int popov,
     for (slong m = 4; m <= mmax; m *= 2)
     {
         slong ns[7] = {1, 2, 4, 8, m / 8, m / 4, m / 2};
-        /* the base cutoff of the library: per m for pmbasis and
-         * pmintbasis, the one of the general interfaces for POPOV; then
-         * raised according to the shift (_nmod_poly_mat_krylov_cutoff_shift) */
-        const double base = popov ? NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV
-                                  : _nmod_poly_mat_pmbasis_krylov_cutoff(m);
+        /* the cutoff of the library, per m, for both forms */
+        const double rule = _nmod_poly_mat_pmbasis_krylov_cutoff(m);
         for (int a = 0; a < 7; a++)
         {
             const slong n = ns[a];
@@ -511,11 +461,10 @@ profile_leaf(int interp, ulong p, slong mmax, slong rmax, int skind, int popov,
 
                 for (int k = k0; k < k1; k++)
                 {
-                    double t[NCUT], rule;
+                    double t[NCUT];
                     int ok = 1, jb = 0, jr = -1;
 
                     _rand_shift(sh0, k, m, d, state);
-                    rule = _nmod_poly_mat_krylov_cutoff_shift(base, sh0, m, d);
                     _time_variants(t, NCUT, _leaf_run, &lr);
                     for (int j = 0; j < NCUT; j++)
                     {
@@ -741,7 +690,6 @@ profile_popov(ulong p, slong mmax, flint_rand_t state)
 
         /* the first basis as in the Popov form of the general interfaces */
         _nmod_poly_mat_relation_basis_dac_params_init(prm);
-        prm->leaf_cutoff = NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV;
         gd.F = interp ? NULL : F;
         gd.orders = orders;
         gd.V = V;

@@ -222,9 +222,7 @@ void nmod_poly_mat_mintbasis(nmod_poly_mat_t intbas,
  *
  * Krylov leaves: as in pmbasis (see @ref pmbasis), at each node of the
  * recursion, with `E_k` of size `m x n` and `d` points at this node, if `n <
- * m` and `n d <= c m / n^(1/3)` (with `c` depending on `m` and on the
- * spread of the input shift, as in pmbasis, for the order `d`), the basis
- * of this node is computed
+ * m` and `n d <= c m / n^(1/3)`, the basis of this node is computed
  * directly by ::nmod_poly_mat_interpolant_basis_krylov, on the `m x nd`
  * matrix `[E_0 | ... | E_{d-1}]` with each point repeated `n` times. The
  * output is then `shift`-Popov if such a leaf is used at the top of the
@@ -374,12 +372,12 @@ void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
  * The value of c is NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF, as for
  * approximants (nmod_poly_mat_extra/impl.h).
  * For `POPOV`, unless the basis found is already in `shift`-Popov form, it
- * is normalized as for approximants: by a constant transformation for most
- * inputs, otherwise by simple transformations when their estimated cost is
- * small enough, otherwise from a second basis computed with the shift
+ * is normalized as for approximants: by a constant transformation for all
+ * inputs of full column rank over large fields in our tests (rank-deficient
+ * inputs often need the simple transformations), otherwise by simple
+ * transformations when their estimated cost is small enough, otherwise from
+ * a second basis computed with the shift
  * `-delta`, where `delta` is the `shift`-pivot degree.
- * As for approximants, the Krylov leaves then use a larger cutoff
- * (NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV, nmod_poly_mat_extra/impl.h).
  *
  * \param[out] P interpolant basis, initialized with dimensions `m x m`
  * \param[out] rdeg the `shift`-row degree of `P` (length `m`), or `NULL`; it may alias `shift`

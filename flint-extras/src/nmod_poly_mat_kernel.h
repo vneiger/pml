@@ -75,15 +75,15 @@ extern "C" {
  *  kernel basis while COL_LOWER|COL_UPPER yield a right kernel basis)
  * -> pivind may be NULL if that information is not wanted
  * -> shift may be NULL in input, in which case it is left NULL in output, and
- *  the basis is computed in weak Popov form with respect to row degrees of
- *  `pmat` (if left kernel) or column degrees of `pmat` (if right kernel)
+ *  the shift used is the row degree of `pmat` (if left kernel) or its column
+ *  degree (if right kernel); the basis is in the form requested by `form`
+ *  with respect to that shift
  * -> size of the integers (see @ref IntegerSizes): this relies on
  *  ::nmod_poly_mat_kernel_zls_approx, whose condition is assumed, with `m`
  *  being the number of rows of `pmat` for a left kernel, and its number of
  *  columns for a right kernel. When `shift` is NULL, the shift used is the
  *  row or column degree of `pmat`, and this condition only involves degrees.
- */
-/* -> form: at most ORD_WEAK_POPOV gives a shift-ordered weak Popov kernel
+ * -> form: at most ORD_WEAK_POPOV gives a shift-ordered weak Popov kernel
  *  basis, POPOV gives the shift-Popov kernel basis (via
  *  ::nmod_poly_mat_popov_from_weak_popov: a constant transformation for most
  *  inputs, simple transformations otherwise, which may cost more than the

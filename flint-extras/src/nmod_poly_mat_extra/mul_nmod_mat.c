@@ -23,11 +23,13 @@
  * times polynomial updates (vectorized in FLINT). The latter wins for long
  * entries when each output entry combines few inputs, for very small
  * products, and more often above 52 bits, where nmod_mat_mul is slower.
- * Provisional rule, from the left product with random entries on
- * the sandbox (Sapphire Rapids VM, 31 and 60 bits; 1.43 and 1.47 times
- * faster than the linearization alone, geometric mean over 1104 shapes): k x
- * m times m x n (left) or n x m times m x k (right), len the mean length of
- * the entries of the polynomial matrix (from its column or row degrees). */
+ * Provisional rule, measured on left products of dense random matrices on a
+ * Sapphire Rapids VM (31 and 60 bits; 1.43 and 1.47 times faster than the
+ * linearization alone, geometric mean over 1104 shapes): k x m times m x n
+ * (left) or n x m times m x k (right), len the mean length of the entries of
+ * the polynomial matrix (from its column or row degrees). It is also applied,
+ * unmeasured, to right products and to the triangular constant matrices of
+ * the Popov step (TODO check these cases). */
 static int
 _mul_nmod_mat_entrywise(slong k, slong m, slong n, slong len, ulong modulus)
 {

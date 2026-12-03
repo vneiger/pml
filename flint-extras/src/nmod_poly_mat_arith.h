@@ -48,25 +48,28 @@ extern "C" {
  *  The following functions implement the multiplication of a polynomial matrix
  *  by a constant matrix. The dimensions are not checked to be compatible.
  *
- *  Both either linearize the polynomial matrix (see @ref Linearization) with
- *  orders its column degree plus one (constant matrix on the left) or its row
- *  degree plus one (constant matrix on the right), so that the product is one
- *  constant matrix product: `k x m` by `m x D` on the left, `D x n` by `n x k`
- *  on the right, where `D` is the sum of these orders; or compute the product
- *  entry by entry with scalar times polynomial operations, which is faster
- *  for very small products, and for long entries when `k` and the inner
- *  dimension are small (more often for moduli above 2^52).
+ *  Both use one of two methods, chosen from the dimensions, the mean length
+ *  of the entries and the modulus:
+ *  - linearize the polynomial matrix (see @ref Linearization) with orders its
+ *    column degree plus one (constant matrix on the left) or its row degree
+ *    plus one (constant matrix on the right), so that the product is one
+ *    constant matrix product: `k x m` by `m x D` on the left, `D x n` by
+ *    `n x k` on the right, where `D` is the sum of these orders;
+ *  - compute the product entry by entry with scalar times polynomial
+ *    operations, which is faster for very small products, and for long
+ *    entries when `k` and the inner dimension are small (more often for
+ *    moduli above 2^52).
  */
 //@{
 
 /** Computes `c = a*b` for a polynomial matrix `a` and a constant matrix `b`;
- * `c` may alias `a`. */
+ * `c` may be `a`. */
 void nmod_poly_mat_mul_right_nmod_mat(nmod_poly_mat_t c,
                                       const nmod_poly_mat_t a,
                                       const nmod_mat_t b);
 
 /** Computes `c = a*b` for a constant matrix `a` and a polynomial matrix `b`;
- * `c` may alias `b`. */
+ * `c` may be `b`. */
 void nmod_poly_mat_mul_left_nmod_mat(nmod_poly_mat_t c,
                                      const nmod_mat_t a,
                                      const nmod_poly_mat_t b);

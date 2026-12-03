@@ -62,7 +62,7 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
        mintbasis, so when d is within the threshold they must agree
        bit-for-bit, unless pmintbasis uses a Krylov leaf: this gives the
        shift-Popov basis, with the same shifted row degree */
-    const int krylov = _pmintbasis_uses_krylov(m, n, d, prime, shift0);
+    const int krylov = _pmintbasis_uses_krylov(m, n, d, prime);
     if (d <= _nmod_poly_mat_pmintbasis_threshold(m, n, prime) || krylov)
     {
         slong * sh_m = flint_malloc(m * sizeof(slong));

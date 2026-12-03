@@ -227,8 +227,7 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
 {
     /* d = 0: E, which may be NULL, is not read (identity) */
     _nmod_poly_mat_pmintbasis_geometric(intbas, shift, pts, E, r, d,
-                                        _nmod_poly_mat_krylov_cutoff_shift(_nmod_poly_mat_pmbasis_krylov_cutoff(intbas->r),
-                                                                           shift, intbas->r, d),
+                                        _nmod_poly_mat_pmbasis_krylov_cutoff(intbas->r),
                                         (d > 0) ? _nmod_poly_mat_pmintbasis_geometric_threshold(intbas->r, E[0].c,
                                                                                                 intbas->modulus) : 1);
 }

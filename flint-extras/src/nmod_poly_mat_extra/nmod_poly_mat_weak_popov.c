@@ -534,6 +534,16 @@ _nmod_poly_mat_popov_from_weak_popov_rowwise(nmod_poly_mat_t mat,
     return emax;
 }
 
+/* the transpose of src in dst, of dimensions src->c x src->r, by swapping
+ * the entries: src receives the former entries of dst */
+static void
+_nmod_poly_mat_transpose_swap(nmod_poly_mat_t dst, nmod_poly_mat_t src)
+{
+    for (slong i = 0; i < src->r; i++)
+        for (slong j = 0; j < src->c; j++)
+            nmod_poly_swap(nmod_poly_mat_entry(dst, j, i), nmod_poly_mat_entry(src, i, j));
+}
+
 slong nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
                                           const slong * shift,
                                           nmod_poly_mat_t tsf,
@@ -546,21 +556,22 @@ slong nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
     if (orient == ROW_LOWER || orient == ROW_UPPER)
         return _nmod_poly_mat_popov_from_weak_popov_rowwise(mat, shift, tsf, pivind, orient);
 
-    /* column-wise: transposition, COL_UPPER <-> ROW_LOWER, COL_LOWER <-> ROW_UPPER */
+    /* column-wise: transposition, COL_UPPER <-> ROW_LOWER, COL_LOWER <-> ROW_UPPER;
+     * the entries are moved, not copied */
     nmod_poly_mat_init(matt, mat->c, mat->r, mat->modulus);
-    nmod_poly_mat_transpose(matt, mat);
+    _nmod_poly_mat_transpose_swap(matt, mat);
     if (tsf != NULL)
     {
         nmod_poly_mat_init(tsft, tsf->c, tsf->r, tsf->modulus);
-        nmod_poly_mat_transpose(tsft, tsf);
+        _nmod_poly_mat_transpose_swap(tsft, tsf);
     }
     emax = _nmod_poly_mat_popov_from_weak_popov_rowwise(matt, shift, (tsf != NULL) ? tsft : NULL, pivind,
                                                          (orient == COL_UPPER) ? ROW_LOWER : ROW_UPPER);
-    nmod_poly_mat_transpose(mat, matt);
+    _nmod_poly_mat_transpose_swap(mat, matt);
     nmod_poly_mat_clear(matt);
     if (tsf != NULL)
     {
-        nmod_poly_mat_transpose(tsf, tsft);
+        _nmod_poly_mat_transpose_swap(tsf, tsft);
         nmod_poly_mat_clear(tsft);
     }
     return emax;

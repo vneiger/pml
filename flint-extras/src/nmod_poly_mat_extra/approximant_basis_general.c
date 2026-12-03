@@ -85,13 +85,13 @@ _nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * shift,
     if (dmin == dmax)
     {
         if (nact == n)
-            _nmod_poly_mat_pmbasis(P, shift, F, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m, shift, dmax),
+            _nmod_poly_mat_pmbasis(P, shift, F, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m),
                                    _nmod_poly_mat_pmbasis_threshold(m, nact, F->modulus));
         else
         {
             nmod_poly_mat_t view;
             _nmod_poly_mat_view_init_submatrix(view, F, NULL, m, act, nact);
-            _nmod_poly_mat_pmbasis(P, shift, view, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m, shift, dmax),
+            _nmod_poly_mat_pmbasis(P, shift, view, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m),
                                    _nmod_poly_mat_pmbasis_threshold(m, nact, F->modulus));
             _nmod_poly_mat_view_clear(view);
         }
@@ -123,7 +123,7 @@ _nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * shift,
                 nmod_poly_shift_left(g, g, dmax - orders[b]);
             }
         }
-        _nmod_poly_mat_pmbasis(P, shift, G, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m, shift, dmax),
+        _nmod_poly_mat_pmbasis(P, shift, G, dmax, _nmod_poly_mat_relation_basis_leaf_cutoff(prm, m),
                                _nmod_poly_mat_pmbasis_threshold(m, nact, F->modulus));
         nmod_poly_mat_clear(G);
         flint_free(act);
@@ -235,12 +235,15 @@ _nmod_poly_mat_relation_basis_popov(nmod_poly_mat_t P,
 
     if (_nmod_poly_mat_popov_from_weak_popov(P, shift, NULL, NULL, pdeg, max_ops, ROW_LOWER) < 0)
     {
+        slong FLINT_SET_BUT_UNUSED(e);
         for (slong i = 0; i < m; i++)
             mdelta[i] = -pdeg[i];
         basis(P, mdelta, data);
         for (slong i = 0; i < m; i++)
             mdelta[i] = -pdeg[i];
-        _nmod_poly_mat_popov_from_weak_popov(P, mdelta, NULL, NULL, pdeg, -1, ROW_LOWER);
+        /* the second basis is Q up to a constant transformation */
+        e = _nmod_poly_mat_popov_from_weak_popov(P, mdelta, NULL, NULL, pdeg, -1, ROW_LOWER);
+        FLINT_ASSERT(e == 0);
     }
 
     flint_free(pdeg);
@@ -288,11 +291,6 @@ nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * rdeg,
         s[i] = shift ? shift[i] : 0;
 
     _nmod_poly_mat_relation_basis_dac_params_init(prm);
-    /* a Krylov leaf at the top gives the shift-Popov basis directly, which
-       saves the Popov step below: hence a larger cutoff for POPOV (see
-       NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV in impl.h) */
-    if (form == POPOV)
-        prm->leaf_cutoff = NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV;
     _nmod_poly_mat_approximant_basis(P, s, F, orders, prm);
 
     if (form == POPOV)

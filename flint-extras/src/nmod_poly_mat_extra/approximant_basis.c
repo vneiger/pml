@@ -94,7 +94,6 @@ void nmod_poly_mat_pmbasis(nmod_poly_mat_t appbas,
                            slong order)
 {
     _nmod_poly_mat_pmbasis(appbas, shift, pmat, order,
-                           _nmod_poly_mat_krylov_cutoff_shift(_nmod_poly_mat_pmbasis_krylov_cutoff(pmat->r),
-                                                              shift, pmat->r, order),
+                           _nmod_poly_mat_pmbasis_krylov_cutoff(pmat->r),
                            _nmod_poly_mat_pmbasis_threshold(pmat->r, pmat->c, pmat->modulus));
 }
