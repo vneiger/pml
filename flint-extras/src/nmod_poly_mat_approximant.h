@@ -153,13 +153,17 @@ extern "C" {
  *   lengths grouped together), and their product.
  * The values of c and eps are NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF
  * and NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK (nmod_poly_mat_extra/impl.h).
- * For `POPOV`, unless the basis found is already in `shift`-Popov form, a
- * second basis is computed with the shift `-delta`, where `delta` is the
- * `shift`-pivot degree, and normalized by the inverse of its leading matrix,
- * which takes about the time of the first one.
- * Since a Krylov leaf at the top gives the `shift`-Popov basis directly, the
- * Krylov leaves use a larger cutoff for `POPOV`
- * (NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV, nmod_poly_mat_extra/impl.h).
+ * For `POPOV`, unless the basis found is already in `shift`-Popov form, it
+ * is normalized as in ::nmod_poly_mat_popov_from_weak_popov: by a constant
+ * transformation for all inputs of full column rank over large fields in our
+ * tests (rank-deficient inputs often need the simple transformations),
+ * otherwise by simple transformations when their estimated cost is small
+ * enough
+ * (NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF,
+ * nmod_poly_mat_extra/impl.h); beyond that, a second basis is computed with
+ * the shift `-delta`, where `delta` is the `shift`-pivot degree, and
+ * normalized by a constant transformation, which takes about the time of the
+ * first basis.
  *
  * \param[out] P approximant basis, initialized with dimensions `m x m`
  * \param[out] rdeg the `shift`-row degree of `P` (length `m`), or `NULL`; it may alias `shift`
@@ -271,20 +275,6 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
  */
 //@{
 
-/** Computes the `shift`-Popov approximant basis for `(pmat,order)`,
- * relying on the `mbasis` approach.
- *
- * \todo currently, this is based on the approach "compute a first basis which
- * gives the pivot degrees and re-compute with these degrees as the shift to
- * obtain the normal form". It would be interesting to implement a strategy
- * which maintains a shifted Popov form along the iterations, and compare it
- * with the current technique. Another reasonable strategy for practical
- * improvement is to make sure almost no computation is necessary in "generic
- * cases" (only for uniform shift?).
- * \todo integrate
- */
-//void popov_mbasis( ... );
-
 /** Computes a `shift`-ordered weak Popov approximant basis for
  * `(pmat,order)`, as ::nmod_mat_poly_mbasis (see @ref mbasis in
  * nmod_mat_poly.h), reading `pmat` and writing `appbas` directly.
@@ -354,7 +344,8 @@ void nmod_poly_mat_mbasis(nmod_poly_mat_t appbas,
 //@{
 
 /** Computes a `shift`-ordered weak Popov approximant basis for `(pmat,order)`
- * using the algorithm PM-Basis (see @ref pmbasis) */
+ * using the algorithm PM-Basis (see @ref pmbasis); for the `shift`-Popov
+ * basis, see ::nmod_poly_mat_approximant_basis with `POPOV` */
 
 // TODO doc
 // TODO middle_product currently naive
@@ -365,19 +356,6 @@ void nmod_poly_mat_pmbasis(nmod_poly_mat_t appbas,
                            const nmod_poly_mat_t pmat,
                            slong order);
 
-
-/** Computes a `shift`-Popov approximant basis for `(pmat,order)` using the
- * algorithm PM-Basis (see @ref pmbasis) twice: the first call yields an
- * ordered weak Popov form which indicates the `shift`-pivot degree, which is
- * then used as a shift in the second call to obtain the sought canonical
- * basis.
- *
- * \todo often (generic case), the second call is not necessary and one just
- * has to multiply by the inverse of the leading matrix. Implement this(?). See
- * also related comment for popov_mbasis.
- **/
-// TODO integrate
-//void popov_pmbasis( ... );
 
 //@} // doxygen group: PM-Basis algorithm (uniform approximant order)
 

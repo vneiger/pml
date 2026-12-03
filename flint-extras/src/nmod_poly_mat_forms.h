@@ -1300,6 +1300,76 @@ slong nmod_poly_mat_ordered_weak_popov_iter(nmod_poly_mat_t mat,
 
 //@} // doxygen group: Computing weak Popov form
 
+/** @name Computing Popov form from a weak Popov form
+ * See @ref MatrixForms for definitions
+ */
+//@{
+
+/** Transforms ``mat``, which must be in ``shift``-weak Popov form for the
+ * orientation ``orient`` (no zero row for row-wise orientations, no zero
+ * column for column-wise ones), into the ``shift``-Popov form of its row
+ * space (column space, for column-wise orientations), in place. Writing
+ * ``mat = U Q`` (or ``mat = Q U``), with ``Q`` the ``shift``-Popov form and
+ * ``U`` unimodular, ``mat`` becomes ``Q = U^(-1) mat`` (or ``mat U^(-1)``),
+ * with the same shifted pivot profile, and its rows (columns) are sorted by
+ * increasing pivot index.
+ *
+ * Writing ``pi`` and ``delta`` for the ``shift``-pivot index and degree, the
+ * row degree of ``U`` is the ``-delta``-row degree of the pivot columns
+ * ``mat[:,pi]`` (predictable degree property); the returned value is its
+ * maximum. When it is zero, ``U`` is the ``-delta``-leading matrix of
+ * ``mat[:,pi]`` and the result is one product by its inverse (see
+ * ::nmod_poly_mat_mul_left_nmod_mat). Otherwise, the rows are reduced by
+ * simple transformations (Mulders and Storjohann 2003), level by level, in
+ * ``O(k (e + 1))`` row operations for each row, with ``k`` the number of rows
+ * and ``e`` the degree of the row of ``U``: fast when ``U`` has small degree,
+ * quadratic in the degree in general. For the unshifted case, see e.g.
+ * Section 2 of Sarkar and Storjohann, Normalization of row reduced matrices,
+ * ISSAC 2011.
+ *
+ *    .. ``tsf``: if not NULL, the same unimodular operations are applied to
+ *    the rows (columns) of ``tsf``, which must have as many rows (columns) as
+ *    ``mat`` and cannot alias it.
+ *
+ *    .. ``shift``: may be NULL, for the zero shift.
+ *
+ *    .. ``pivind``: if not NULL, receives the ``shift``-pivot index of the
+ *    output, which is increasing; it must have room for ``k`` entries, ``k``
+ *    the number of rows of ``mat`` (of columns, for column-wise orientations).
+ *
+ * A zero row (column), or two rows (columns) with the same pivot index, is
+ * not detected: the input is then not in weak Popov form and the behaviour
+ * is undefined.
+ *
+ * Returns the degree of ``U`` (0 for a constant transformation).
+ *
+ * Size of the integers: same as in @ref nmod_poly_mat_weak_popov_iter.
+ **/
+slong nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
+                                          const slong * shift,
+                                          nmod_poly_mat_t tsf,
+                                          slong * pivind,
+                                          orientation_t orient);
+
+/** Row-wise core of ::nmod_poly_mat_popov_from_weak_popov (``orient`` is
+ * ROW_LOWER or ROW_UPPER), with the ``shift``-pivot index ``pivind`` and
+ * degree ``pivdeg`` of ``mat`` given (``pivind`` NULL: the pivot of row
+ * ``i`` is ``mat[i,i]``, for ``k <= m`` rows and ``m`` columns), and without
+ * sorting the rows: row ``i`` of the output has pivot ``pivind[i]``. If
+ * ``max_ops`` is nonnegative and the simple transformations are estimated to
+ * cost more than ``max_ops`` coefficient operations, returns -1 and leaves
+ * ``mat`` and ``tsf`` unchanged (when ``U`` is constant, it is applied
+ * whatever ``max_ops``). */
+slong _nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
+                                           const slong * shift,
+                                           nmod_poly_mat_t tsf,
+                                           const slong * pivind,
+                                           const slong * pivdeg,
+                                           slong max_ops,
+                                           orientation_t orient);
+
+//@} // doxygen group: Computing Popov form from a weak Popov form
+
 #ifdef __cplusplus
 }
 #endif

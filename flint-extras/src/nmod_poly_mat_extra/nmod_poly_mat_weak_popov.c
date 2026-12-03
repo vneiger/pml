@@ -10,12 +10,16 @@
     <https://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>  /* qsort */
 #include <flint/nmod.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_poly.h>
+#include <flint/nmod_mat.h>
+#include <flint/nmod_poly_mat.h>
 
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_forms.h"
+#include "nmod_poly_mat_arith.h"
 #include "nmod_poly_mat_extra/impl.h"
 
 #if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
@@ -332,4 +336,243 @@ slong nmod_poly_mat_ordered_weak_popov_iter(nmod_poly_mat_t mat,
         nmod_poly_mat_permute_rows(tsf, perm, NULL);
     flint_free(perm);
     return rk;
+}
+
+
+/**********************************************************************
+*                  Popov form from a weak Popov form                 *
+**********************************************************************/
+
+/* Context: row-wise, mat k x m in shift-weak Popov form (no zero row), with
+ * pivot index pivind and pivot degree pivdeg. Let Q be the shift-Popov form
+ * of its row space: Q has the same pivot profile and mat = U Q for a
+ * unimodular U. On the pivot columns, mat_pi = U Q_pi, where Q_pi has
+ * (-pivdeg)-row degree 0 and (-pivdeg)-leading matrix the identity, so that
+ * by the predictable-degree property rdeg_{-pivdeg}(mat_pi) = rdeg(U).
+ *
+ * - If mat_pi has (-pivdeg)-row degree 0, U is constant, equal to the
+ *   (-pivdeg)-leading matrix of mat_pi, and Q = U^(-1) mat.
+ * - Otherwise, rows are reduced by simple transformations (Mulders and
+ *   Storjohann 2003), in the order of increasing shift-row degree, ties by
+ *   pivot index increasing (ROW_LOWER) or decreasing (ROW_UPPER): row i must
+ *   only be reduced against the rows before it, since its entries in the
+ *   pivot columns of the rows after it already have degree less than their
+ *   pivot degree. Row i is reduced level by level, from its excess (the
+ *   degree of row i of U) down to 0: cancelling the coefficient of degree
+ *   pivdeg[j] + e of mat[i,pivind[j]] with x^e row j (already reduced, with
+ *   a monic pivot) only adds terms of lower excess.
+ * For this structure of U and this iterative normalization, unshifted, see
+ * e.g. Section 2 of S. Sarkar and A. Storjohann, Normalization of row reduced
+ * matrices, ISSAC 2011. */
+
+typedef struct
+{
+    slong key;  /* shift-row degree */
+    slong piv;  /* pivot index, negated for ROW_UPPER */
+    slong idx;
+}
+_popov_order_struct;
+
+static int _popov_order_cmp(const void * a, const void * b)
+{
+    const _popov_order_struct * x = a;
+    const _popov_order_struct * y = b;
+    if (x->key != y->key)
+        return (x->key > y->key) - (x->key < y->key);
+    return (x->piv > y->piv) - (x->piv < y->piv);
+}
+
+#define _PIV(i) ((pivind != NULL) ? pivind[(i)] : (i))
+
+slong _nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
+                                           const slong * shift,
+                                           nmod_poly_mat_t tsf,
+                                           const slong * pivind,
+                                           const slong * pivdeg,
+                                           slong max_ops,
+                                           orientation_t orient)
+{
+    const slong k = mat->r;
+    /* the pivot columns: mat itself if the pivots are on the diagonal */
+    const int view = (pivind != NULL || mat->c != k);
+    slong * mdeg, * exc;
+    slong emax = 0;
+    nmod_poly_mat_t piv_view;
+    const nmod_poly_mat_struct * piv_cols = mat;
+
+    if (k == 0)
+        return 0;
+
+    mdeg = flint_malloc(2 * k * sizeof(slong));
+    exc = mdeg + k;
+    for (slong j = 0; j < k; j++)
+        mdeg[j] = -pivdeg[j];
+
+    /* excess of each row: the (-pivdeg)-row degree of the pivot columns */
+    if (view)
+    {
+        _nmod_poly_mat_view_init_submatrix(piv_view, mat, NULL, k, pivind, k);
+        piv_cols = piv_view;
+    }
+    nmod_poly_mat_row_degree(exc, piv_cols, mdeg);
+    for (slong i = 0; i < k; i++)
+        emax = FLINT_MAX(emax, exc[i]);
+
+    if (emax == 0)
+    {
+        /* constant transformation (the identity if mat is already Popov) */
+        nmod_mat_t L, Linv;
+        nmod_mat_init(L, k, k, mat->modulus);
+        nmod_poly_mat_leading_matrix(L, piv_cols, mdeg, ROW_LOWER);
+        if (view)
+            _nmod_poly_mat_view_clear(piv_view);
+        if (!nmod_mat_is_one(L))
+        {
+            nmod_mat_init(Linv, k, k, mat->modulus);
+            if (!nmod_mat_inv(Linv, L))
+                flint_throw(FLINT_ERROR, "nmod_poly_mat_popov_from_weak_popov: "
+                            "singular leading matrix (input not in weak Popov form)\n");
+            nmod_poly_mat_mul_left_nmod_mat(mat, Linv, mat);
+            if (tsf != NULL)
+                nmod_poly_mat_mul_left_nmod_mat(tsf, Linv, tsf);
+            nmod_mat_clear(Linv);
+        }
+        nmod_mat_clear(L);
+        flint_free(mdeg);
+        return 0;
+    }
+    if (view)
+        _nmod_poly_mat_view_clear(piv_view);
+
+    /* simple transformations, rows in the order of (shift-row degree, pivot) */
+    {
+        _popov_order_struct * ord = flint_malloc(k * sizeof(_popov_order_struct));
+
+        for (slong i = 0; i < k; i++)
+        {
+            ord[i].key = pivdeg[i] + (shift ? shift[_PIV(i)] : 0);
+            ord[i].piv = (orient == ROW_UPPER) ? -_PIV(i) : _PIV(i);
+            ord[i].idx = i;
+        }
+        qsort(ord, k, sizeof(_popov_order_struct), _popov_order_cmp);
+
+        if (max_ops >= 0)
+        {
+            /* estimated coefficient operations: sum over rows of
+             * (excess + 1) times the lengths of the rows before it */
+            double ops = 0.0, before = 0.0;
+            for (slong t = 0; t < k; t++)
+            {
+                const slong i = ord[t].idx;
+                ops += (exc[i] + 1) * before;
+                for (slong c = 0; c < mat->c; c++)
+                    before += MAT(i, c)->length;
+            }
+            if (ops > (double) max_ops)
+            {
+                flint_free(ord);
+                flint_free(mdeg);
+                return -1;
+            }
+        }
+
+        for (slong t = 0; t < k; t++)
+        {
+            const slong i = ord[t].idx;
+            for (slong e = exc[i]; e >= 0; e--)
+                for (slong u = 0; u < t; u++)
+                {
+                    const slong j = ord[u].idx;
+                    if (nmod_poly_degree(MAT(i, _PIV(j))) == pivdeg[j] + e)
+                        _atomic_solve_pivot_collision_rowwise_inv(mat, tsf, i, j, _PIV(j), UWORD(1));
+                }
+            _normalize_pivot_general_rowwise(mat, tsf, i, _PIV(i));
+        }
+
+        flint_free(ord);
+    }
+
+    flint_free(mdeg);
+    return emax;
+}
+
+#undef _PIV
+
+static slong
+_nmod_poly_mat_popov_from_weak_popov_rowwise(nmod_poly_mat_t mat,
+                                             const slong * shift,
+                                             nmod_poly_mat_t tsf,
+                                             slong * pivind,
+                                             orientation_t orient)
+{
+    const slong k = mat->r;
+    slong * piv = (pivind != NULL) ? pivind : flint_malloc((k + 1) * sizeof(slong));
+    slong * pdeg = flint_malloc((k + 1) * sizeof(slong));
+    slong emax;
+
+    nmod_poly_mat_pivot_profile(piv, pdeg, mat, shift, orient);
+    emax = _nmod_poly_mat_popov_from_weak_popov(mat, shift, tsf, piv, pdeg, -1, orient);
+
+    /* rows by increasing pivot index */
+    {
+        slong i = 1;
+        while (i < k && piv[i - 1] < piv[i])
+            i++;
+        if (i < k)
+        {
+            slong * perm = flint_malloc(k * sizeof(slong));
+            _nmod_poly_mat_permute_rows_by_sorting_vec(mat, k, piv, perm);
+            if (tsf != NULL)
+                nmod_poly_mat_permute_rows(tsf, perm, NULL);
+            flint_free(perm);
+        }
+    }
+
+    flint_free(pdeg);
+    if (pivind == NULL)
+        flint_free(piv);
+    return emax;
+}
+
+/* the transpose of src in dst, of dimensions src->c x src->r, by swapping
+ * the entries: src receives the former entries of dst */
+static void
+_nmod_poly_mat_transpose_swap(nmod_poly_mat_t dst, nmod_poly_mat_t src)
+{
+    for (slong i = 0; i < src->r; i++)
+        for (slong j = 0; j < src->c; j++)
+            nmod_poly_swap(nmod_poly_mat_entry(dst, j, i), nmod_poly_mat_entry(src, i, j));
+}
+
+slong nmod_poly_mat_popov_from_weak_popov(nmod_poly_mat_t mat,
+                                          const slong * shift,
+                                          nmod_poly_mat_t tsf,
+                                          slong * pivind,
+                                          orientation_t orient)
+{
+    slong emax;
+    nmod_poly_mat_t matt, tsft;
+
+    if (orient == ROW_LOWER || orient == ROW_UPPER)
+        return _nmod_poly_mat_popov_from_weak_popov_rowwise(mat, shift, tsf, pivind, orient);
+
+    /* column-wise: transposition, COL_UPPER <-> ROW_LOWER, COL_LOWER <-> ROW_UPPER;
+     * the entries are moved, not copied */
+    nmod_poly_mat_init(matt, mat->c, mat->r, mat->modulus);
+    _nmod_poly_mat_transpose_swap(matt, mat);
+    if (tsf != NULL)
+    {
+        nmod_poly_mat_init(tsft, tsf->c, tsf->r, tsf->modulus);
+        _nmod_poly_mat_transpose_swap(tsft, tsf);
+    }
+    emax = _nmod_poly_mat_popov_from_weak_popov_rowwise(matt, shift, (tsf != NULL) ? tsft : NULL, pivind,
+                                                         (orient == COL_UPPER) ? ROW_LOWER : ROW_UPPER);
+    _nmod_poly_mat_transpose_swap(mat, matt);
+    nmod_poly_mat_clear(matt);
+    if (tsf != NULL)
+    {
+        _nmod_poly_mat_transpose_swap(tsf, tsft);
+        nmod_poly_mat_clear(tsft);
+    }
+    return emax;
 }

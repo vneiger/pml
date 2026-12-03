@@ -248,10 +248,6 @@ nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * rdeg,
         s[i] = shift ? shift[i] : 0;
 
     _nmod_poly_mat_relation_basis_dac_params_init(prm);
-    /* as in nmod_poly_mat_approximant_basis: a Krylov leaf at the top gives
-       the shift-Popov basis directly */
-    if (form == POPOV)
-        prm->leaf_cutoff = NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV;
     _nmod_poly_mat_interpolant_basis(P, s, Vs, spts, prm);
 
     if (form == POPOV)
@@ -260,17 +256,14 @@ nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * rdeg,
         for (slong i = 0; i < m; i++)
             s0[i] = shift ? shift[i] : 0;
 
-        /* TODO this test is useful to avoid useless computations when the base case
-         * (Krylov leaves) already provides a Popov form. But a common situation is
-         * also when the obtained basis P is already Popov "up to a constant transformation", 
-         * would it make sense to add such a test (based on the -delta-leading matrix being
-         * invertible), to avoid re-doing a whole basis computation in these cases?
-         * (also: check the similar call for approximant bases) */
+        /* already Popov (e.g. from a Krylov leaf): nothing to do; otherwise
+           most often Popov up to a constant transformation, see
+           _nmod_poly_mat_relation_basis_popov */
         if (!nmod_poly_mat_is_popov(P, s0, ROW_LOWER))
         {
             _interpolant_basis_data_struct dt = {Vs, spts, prm};
-            _nmod_poly_mat_popov_from_second_relation_basis(P, s0, s,
-                                                            _interpolant_basis_callback, &dt);
+            _nmod_poly_mat_relation_basis_popov(P, s0, s, _nmod_poly_mat_relation_basis_popov_max_ops(m, Vs->c),
+                                                _interpolant_basis_callback, &dt);
         }
         flint_free(s0);
     }

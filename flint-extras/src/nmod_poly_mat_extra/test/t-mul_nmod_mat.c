@@ -30,7 +30,8 @@ _mul_nmod_mat_constant(nmod_poly_mat_t pmat, const nmod_mat_t cmat)
 
 /* Compares the products by a constant matrix, on the left and on the right,
  * with nmod_poly_mat_mul; also with the output aliasing the polynomial
- * input. */
+ * input. Both methods (linearization, entry by entry) are used, depending on
+ * the dimensions, the length and the modulus. */
 TEST_FUNCTION_START(nmod_poly_mat_mul_nmod_mat, state)
 {
     int i, result;
@@ -41,7 +42,8 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_nmod_mat, state)
         const slong m = n_randint(state, 10);
         const slong n = n_randint(state, 10);
         const slong k = n_randint(state, 10);
-        const slong len = n_randint(state, 20);
+        /* long entries sometimes: the entrywise product (see mul_nmod_mat.c) */
+        const slong len = n_randint(state, 4) ? n_randint(state, 20) : n_randint(state, 400);
 
         nmod_mat_t A, B;
         nmod_poly_mat_t P, Ap, Bp, C, ref;

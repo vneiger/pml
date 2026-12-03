@@ -13,7 +13,6 @@
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
 
-#include "nmod_mat_poly.h"
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_multiply.h"
@@ -215,55 +214,39 @@ _nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * shift,
     flint_free(act);
 }
 
-/* Popov form, from a second basis computed with the shift -delta */
+/* Popov form of the first basis P, pivots on the diagonal with degrees
+ * delta = rdeg - shift: by nmod_poly_mat_popov_from_weak_popov (a constant
+ * transformation, or simple transformations when they are estimated to cost
+ * at most max_ops), otherwise from a second basis computed with the shift
+ * -delta: the s-Popov basis Q is also (-delta)-Popov with (-delta)-pivot
+ * degree delta, so that the second basis is Q up to a constant
+ * transformation */
 void
-_nmod_poly_mat_popov_from_second_relation_basis(nmod_poly_mat_t P,
-        const slong * shift, const slong * rdeg,
+_nmod_poly_mat_relation_basis_popov(nmod_poly_mat_t P,
+        const slong * shift, const slong * rdeg, slong max_ops,
         void (* basis)(nmod_poly_mat_t, slong *, const void *), const void * data)
 {
     const slong m = P->r;
-    slong * mdelta = flint_malloc((m + 1) * sizeof(slong));
-    slong * tmp = flint_malloc((m + 1) * sizeof(slong));
-    nmod_poly_mat_t R;
-    nmod_mat_t L, C;
-    nmod_mat_poly_t Rp;
+    slong * pdeg = flint_malloc(2 * (m + 1) * sizeof(slong));
+    slong * mdelta = pdeg + m + 1;
 
-    /* P is shift-ordered weak Popov: the pivot of row i is P[i,i], of degree
-     * delta_i = rdeg_i - shift_i */
     for (slong i = 0; i < m; i++)
+        pdeg[i] = rdeg[i] - (shift ? shift[i] : 0);
+
+    if (_nmod_poly_mat_popov_from_weak_popov(P, shift, NULL, NULL, pdeg, max_ops, ROW_LOWER) < 0)
     {
-        mdelta[i] = (shift ? shift[i] : 0) - rdeg[i];
-        tmp[i] = mdelta[i];
+        slong FLINT_SET_BUT_UNUSED(e);
+        for (slong i = 0; i < m; i++)
+            mdelta[i] = -pdeg[i];
+        basis(P, mdelta, data);
+        for (slong i = 0; i < m; i++)
+            mdelta[i] = -pdeg[i];
+        /* the second basis is Q up to a constant transformation */
+        e = _nmod_poly_mat_popov_from_weak_popov(P, mdelta, NULL, NULL, pdeg, -1, ROW_LOWER);
+        FLINT_ASSERT(e == 0);
     }
 
-    nmod_poly_mat_init(R, m, m, P->modulus);
-    basis(R, tmp, data);
-
-    nmod_mat_init(L, m, m, P->modulus);
-    nmod_mat_init(C, m, m, P->modulus);
-    nmod_poly_mat_leading_matrix(C, R, mdelta, ROW_LOWER);
-    if (!nmod_mat_inv(L, C))
-        flint_throw(FLINT_ERROR, "_nmod_poly_mat_popov_from_second_relation_basis: "
-                    "singular leading matrix\n");
-
-    /* P = L^(-1) R, coefficient by coefficient */
-    nmod_mat_poly_init(Rp, m, m, P->modulus);
-    nmod_mat_poly_set_from_poly_mat(Rp, R);
-    for (slong k = 0; k < Rp->length; k++)
-    {
-        nmod_mat_t Rk;  /* view, writes go to Rp */
-        nmod_mat_poly_coeff_attach(Rk, Rp, k);
-        nmod_mat_mul(C, L, Rk);
-        nmod_mat_set(Rk, C);
-    }
-    nmod_poly_mat_set_from_mat_poly(P, Rp);
-
-    nmod_mat_clear(C);
-    nmod_mat_poly_clear(Rp);
-    nmod_mat_clear(L);
-    nmod_poly_mat_clear(R);
-    flint_free(tmp);
-    flint_free(mdelta);
+    flint_free(pdeg);
 }
 
 typedef struct
@@ -308,11 +291,6 @@ nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * rdeg,
         s[i] = shift ? shift[i] : 0;
 
     _nmod_poly_mat_relation_basis_dac_params_init(prm);
-    /* a Krylov leaf at the top gives the shift-Popov basis directly, which
-       saves the second basis below: hence a larger cutoff for POPOV (see
-       NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV in impl.h) */
-    if (form == POPOV)
-        prm->leaf_cutoff = NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV;
     _nmod_poly_mat_approximant_basis(P, s, F, orders, prm);
 
     if (form == POPOV)
@@ -324,8 +302,11 @@ nmod_poly_mat_approximant_basis(nmod_poly_mat_t P, slong * rdeg,
         if (!nmod_poly_mat_is_popov(P, s0, ROW_LOWER))
         {
             _approximant_basis_data_struct dt = {F, orders, prm};
-            _nmod_poly_mat_popov_from_second_relation_basis(P, s0, s,
-                                                            _approximant_basis_callback, &dt);
+            slong D = 0;
+            for (slong b = 0; b < F->c; b++)
+                D += orders[b];
+            _nmod_poly_mat_relation_basis_popov(P, s0, s, _nmod_poly_mat_relation_basis_popov_max_ops(m, D),
+                                                _approximant_basis_callback, &dt);
         }
         flint_free(s0);
     }

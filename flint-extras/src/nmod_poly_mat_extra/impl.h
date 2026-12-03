@@ -194,18 +194,20 @@ int _nmod_mat_det_solve_lu(ulong * c, nmod_mat_t X, nmod_mat_t A, const nmod_mat
  * m = 256) are within 1.5% to 2.6% of the better choice on average on each
  * machine and for pmbasis, pmintbasis, pmintbasis_geometric, against 5% to
  * 13% for c = 6 everywhere.
- * When the shift-Popov form is requested (nmod_poly_mat_approximant_basis and
- * nmod_poly_mat_interpolant_basis with POPOV), a Krylov leaf at the top gives
- * it directly, whereas otherwise a second basis is computed: there the cutoff
- * is NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV for all m. With the per-m
- * cutoff instead, POPOV was 1.25 to 1.85 times slower in that range (Sapphire
- * Rapids VM, 3 x 1 to 32 x 2, 31 and 60 bits, up to 2.5 ms); 4 or 5 may be
- * slightly better than 6 (TODO tune). */
+ * The same cutoff is used when the shift-Popov form is requested
+ * (nmod_poly_mat_approximant_basis and nmod_poly_mat_interpolant_basis with
+ * POPOV): a Krylov leaf at the top gives it directly, but the Popov step
+ * after a first basis is now cheap for most inputs (one constant
+ * transformation). Against the cutoff 6 for all m formerly used with POPOV
+ * (2026-12, p-approximant_basis leaf with the Popov form, 31 bits, Zen 4,
+ * Ice Lake, Cascade Lake, Meteor Lake, Apple M4), the cutoff by m ties with
+ * the zero shift and with shifts that leave the pivot degrees balanced, wins
+ * at m = 4 (0.97 times the time), and loses with spread shifts (1.08 times
+ * on average, up to 25x at m = 16 to 32 with Hermite-like shifts), where a
+ * larger cutoff is wanted for both forms: 1.02 times on average.
+ * TODO a cutoff depending on the shift, for both forms. */
 #ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF
 # define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF 6.0
-#endif
-#ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV
-# define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV 6.0
 #endif
 #ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM
 # define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM 3.0
@@ -466,15 +468,36 @@ void _nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * shift,
                                       const nmod_mat_t V, nn_srcptr pts,
                                       const _nmod_poly_mat_relation_basis_dac_params_t prm);
 
-/* the s-Popov basis from an s-ordered weak Popov basis P of the same module,
- * with shifted row degree rdeg (in place): with delta = rdeg - s, a basis R
- * computed by `basis` with shift -delta has (-delta)-row degree 0, and P =
- * lm(R)^(-1) R, with lm(R) its (-delta)-leading matrix; `basis` computes a
- * shift-ordered weak Popov basis of the module with the contract of pmbasis
- * (shift in, shifted row degree out), `data` is passed to it */
-void _nmod_poly_mat_popov_from_second_relation_basis(nmod_poly_mat_t P,
-        const slong * shift, const slong * rdeg,
+/* the s-Popov basis from an s-ordered weak Popov basis P of the module, with
+ * pivots on the diagonal and shifted row degree rdeg (in place): with delta =
+ * rdeg - s, by ::_nmod_poly_mat_popov_from_weak_popov when its simple
+ * transformations are estimated to cost at most max_ops coefficient
+ * operations (it always applies a constant transformation), otherwise from a
+ * basis computed by `basis` with shift -delta, which is then Popov up to a
+ * constant transformation. `basis` computes a shift-ordered weak Popov basis
+ * of the module with the contract of pmbasis (shift in, shifted row degree
+ * out), `data` is passed to it */
+void _nmod_poly_mat_relation_basis_popov(nmod_poly_mat_t P,
+        const slong * shift, const slong * rdeg, slong max_ops,
         void (* basis)(nmod_poly_mat_t, slong *, const void *), const void * data);
+
+/* Bound on the simple transformations of ::_nmod_poly_mat_relation_basis_popov
+ * for m x m bases with D conditions: c m^2 D log2(D/m + 2), against a second
+ * basis. Provisional (Sapphire Rapids VM, 31 bits, rank-deficient approximant
+ * inputs, m = 3 to 32, D = 128 to 16384: with c = 4, the whole call is within
+ * 1.7% of the better choice on average, worst 1.41x). */
+#ifndef NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF
+# define NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF 4.0
+#endif
+
+static inline slong
+_nmod_poly_mat_relation_basis_popov_max_ops(slong m, slong D)
+{
+    double b = NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF * (double) m * (double) m * (double) D;
+    slong q = D / FLINT_MAX(m, 1) + 2;
+    b *= FLINT_BIT_COUNT(q);  /* about log2(D/m + 2) */
+    return (b >= (double) WORD_MAX) ? WORD_MAX : (slong) b;
+}
 
 
 /* ------------------------------------------------------------------------ */

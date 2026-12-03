@@ -371,11 +371,13 @@ void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
  *   their points, and their product.
  * The value of c is NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF, as for
  * approximants (nmod_poly_mat_extra/impl.h).
- * For `POPOV`, unless the basis found is already in `shift`-Popov form, a
- * second basis is computed with the shift `-delta`, where `delta` is the
- * `shift`-pivot degree, and normalized by the inverse of its leading matrix.
- * As for approximants, the Krylov leaves then use a larger cutoff
- * (NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_POPOV, nmod_poly_mat_extra/impl.h).
+ * For `POPOV`, unless the basis found is already in `shift`-Popov form, it
+ * is normalized as for approximants: by a constant transformation for all
+ * inputs of full column rank over large fields in our tests (rank-deficient
+ * inputs often need the simple transformations), otherwise by simple
+ * transformations when their estimated cost is small enough, otherwise from
+ * a second basis computed with the shift
+ * `-delta`, where `delta` is the `shift`-pivot degree.
  *
  * \param[out] P interpolant basis, initialized with dimensions `m x m`
  * \param[out] rdeg the `shift`-row degree of `P` (length `m`), or `NULL`; it may alias `shift`
