@@ -38,6 +38,7 @@
 #include "t-rank_at_point.c"
 #include "t-set_from_mat_poly.c"
 #include "t-shift_right_trunc.c"
+#include "t-solve_series.c"
 #include "t-solve_series_dixon.c"
 #include "t-solve_series_high_order_lifting.c"
 #include "t-mbasis.c"
@@ -87,6 +88,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_rank_at_point),
     TEST_FUNCTION(nmod_poly_mat_set_from_mat_poly),
     TEST_FUNCTION(nmod_poly_mat_shift_right_trunc),
+    TEST_FUNCTION(nmod_poly_mat_solve_series),
     TEST_FUNCTION(nmod_poly_mat_solve_series_dixon),
     TEST_FUNCTION(nmod_poly_mat_solve_series_high_order_lifting),
     TEST_FUNCTION(nmod_poly_mat_pmbasis),
