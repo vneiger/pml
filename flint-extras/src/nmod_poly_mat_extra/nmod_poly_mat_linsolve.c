@@ -813,6 +813,17 @@ int nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
                                 "nmod_poly_mat_linsolve_via_series");
 }
 
+int _nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
+                                       nmod_poly_t den,
+                                       const nmod_poly_mat_t A,
+                                       const nmod_poly_mat_t b,
+                                       linsolve_den_t den_method,
+                                       _linsolve_series_solver_t series)
+{
+    return _linsolve_via_series(u, den, A, b, den_method, series,
+                                "_nmod_poly_mat_linsolve_via_series");
+}
+
 int nmod_poly_mat_linsolve_via_high_order_lifting(nmod_poly_mat_t u,
                                                   nmod_poly_t den,
                                                   const nmod_poly_mat_t A,

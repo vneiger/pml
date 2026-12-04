@@ -19,7 +19,8 @@
 #include "nmod_poly_mat_linsolve.h"
 #include "nmod_poly_mat_utils.h"
 
-/* Tests nmod_poly_mat_solve_series, nmod_poly_mat_solve_series_basecase and
+/* Tests nmod_poly_mat_solve_series, _nmod_poly_mat_solve_series (with a
+ * random method), nmod_poly_mat_solve_series_basecase and
  * _nmod_poly_mat_solve_series_divconquer (with random leaf widths and choices
  * of stored transforms), against nmod_poly_mat_solve_series_dixon: the
  * solution is unique, so the outputs must be equal. */
@@ -70,15 +71,17 @@ static void _sstest_rand(nmod_poly_mat_t A, slong len, slong rk0, int full, flin
 
 /* the solver under test, by number: 0 general interface, 1 basecase (with
  * the choice precomp for the dot products), 2 divide and conquer with the
- * given base and precomp */
+ * given base and precomp, 3 general interface with the given method */
 static int _sstest_solve(nmod_poly_mat_t X, const nmod_poly_mat_t A,
                          const nmod_poly_mat_t B, slong prec,
-                         int which, slong base, int precomp)
+                         int which, slong base, int precomp, int method)
 {
     if (which == 0)
         return nmod_poly_mat_solve_series(X, A, B, prec);
     if (which == 1)
         return _nmod_poly_mat_solve_series_basecase(X, A, B, prec, precomp);
+    if (which == 3)
+        return _nmod_poly_mat_solve_series(X, A, B, prec, method);
     return _nmod_poly_mat_solve_series_divconquer(X, A, B, prec, base, precomp);
 }
 
@@ -115,10 +118,12 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         const slong rk0 = (n_randint(state, 4) == 0) ? (slong) n_randint(state, m + 1) : m;
         const int full = n_randint(state, 2);
         /* solver, leaf width (nonpositive: default), stored transforms for the
-         * divide and conquer or dot products for the basecase (-1: default) */
-        const int which = n_randint(state, 3);
+         * divide and conquer or dot products for the basecase (-1: default),
+         * method of the general interface (-1: the rule) */
+        const int which = n_randint(state, 4);
         const slong base = (n_randint(state, 4) == 0) ? 0 : 1 + n_randint(state, 40);
         const int precomp = (int) n_randint(state, 3) - 1;
+        const int method = (int) n_randint(state, 4) - 1;
 
         nmod_poly_mat_t A, B, X, Y, Z;
         nmod_poly_mat_init(A, m, m, prime);
@@ -134,7 +139,7 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         /* return value, correctness, X not modified in case of failure */
         nmod_poly_mat_randtest(X, state, 3);
         nmod_poly_mat_set(Z, X);
-        result = (_sstest_solve(X, A, B, prec, which, base, precomp) == expected);
+        result = (_sstest_solve(X, A, B, prec, which, base, precomp, method) == expected);
         if (result && expected)
             result = _sstest_check(X, A, B, prec);
         if (result && !expected)
@@ -151,7 +156,7 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         if (result)
         {
             nmod_poly_mat_set(Y, B);
-            result = (_sstest_solve(Y, A, Y, prec, which, base, precomp) == expected)
+            result = (_sstest_solve(Y, A, Y, prec, which, base, precomp, method) == expected)
                      && nmod_poly_mat_equal(Y, expected ? X : B);
         }
 
@@ -159,13 +164,13 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         if (result && n == m)
         {
             nmod_poly_mat_set(Y, A);
-            result = (_sstest_solve(Y, Y, B, prec, which, base, precomp) == expected)
+            result = (_sstest_solve(Y, Y, B, prec, which, base, precomp, method) == expected)
                      && nmod_poly_mat_equal(Y, expected ? X : A);
         }
 
         if (!result)
-            TEST_FUNCTION_FAIL("prime = %wu, m = %wd, n = %wd, lenA = %wd, lenB = %wd, prec = %wd, rk0 = %wd, full = %d, which = %d, base = %wd, precomp = %d\n",
-                               prime, m, n, lenA, lenB, prec, rk0, full, which, base, precomp);
+            TEST_FUNCTION_FAIL("prime = %wu, m = %wd, n = %wd, lenA = %wd, lenB = %wd, prec = %wd, rk0 = %wd, full = %d, which = %d, base = %wd, precomp = %d, method = %d\n",
+                               prime, m, n, lenA, lenB, prec, rk0, full, which, base, precomp, method);
 
         nmod_poly_mat_clear(A);
         nmod_poly_mat_clear(B);
@@ -203,7 +208,7 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         for ( ; which < 3 && result; which++)
         {
             base = (which == 2) ? 1 + n_randint(state, 40) : 0;
-            result = (_sstest_solve(Y, A, B, prec, which, base, -1) == 1)
+            result = (_sstest_solve(Y, A, B, prec, which, base, -1, -1) == 1)
                      && nmod_poly_mat_equal(X, Y);
         }
         if (!result)

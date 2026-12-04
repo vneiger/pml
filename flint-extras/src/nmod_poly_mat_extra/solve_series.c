@@ -814,13 +814,17 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
     return (sn <= 3.0 * md) ? 1 : 2;
 }
 
-int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
-                               const nmod_poly_mat_t A,
-                               const nmod_poly_mat_t B,
-                               slong prec)
+int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                                const nmod_poly_mat_t A,
+                                const nmod_poly_mat_t B,
+                                slong prec,
+                                int method)
 {
     const slong m = A->r;
     const slong n = B->r;
+
+    if (method > 2)
+        flint_throw(FLINT_ERROR, "Exception (_nmod_poly_mat_solve_series). Invalid method.\n");
 
     if (prec <= 0 || m == 0)
     {
@@ -847,10 +851,21 @@ int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
     if (d <= 0 || n == 0)
         return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
 
-    switch (_solve_series_choice(A->modulus, m, n, d, prec))
+    if (method < 0)
+        method = _solve_series_choice(A->modulus, m, n, d, prec);
+
+    switch (method)
     {
         case 0: return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
         case 1: return nmod_poly_mat_solve_series_divconquer(X, A, B, prec);
         default: return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
     }
+}
+
+int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                               const nmod_poly_mat_t A,
+                               const nmod_poly_mat_t B,
+                               slong prec)
+{
+    return _nmod_poly_mat_solve_series(X, A, B, prec, -1);
 }

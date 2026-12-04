@@ -18,20 +18,36 @@
 #include "nmod_poly_mat_linsolve.h"
 #include "linsolve_test_utils.h"
 
-/* the solver under test: nmod_poly_mat_linsolve_via_series, or
- * nmod_poly_mat_linsolve_via_high_order_lifting if hol is nonzero */
+/* Dixon's lifting with its default order */
+static int _lsseriestest_dixon(nmod_poly_mat_t X, const nmod_poly_mat_t A,
+                               const nmod_poly_mat_t B, slong prec)
+{
+    return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
+}
+
+/* the solver under test: nmod_poly_mat_linsolve_via_series (solver = 0);
+ * _nmod_poly_mat_linsolve_via_series with the basecase, the divide and
+ * conquer, or Dixon's lifting (solver = 1, 2, 3);
+ * nmod_poly_mat_linsolve_via_high_order_lifting (solver = 4) */
+#define LSSERIESTEST_NSOLVERS 5
 static int _lsseriestest_solve(nmod_poly_mat_t u, nmod_poly_t den,
                                const nmod_poly_mat_t A, const nmod_poly_mat_t b,
-                               linsolve_den_t den_method, int hol)
+                               linsolve_den_t den_method, int solver)
 {
-    return hol ? nmod_poly_mat_linsolve_via_high_order_lifting(u, den, A, b, den_method)
-               : nmod_poly_mat_linsolve_via_series(u, den, A, b, den_method);
+    if (solver == 0)
+        return nmod_poly_mat_linsolve_via_series(u, den, A, b, den_method);
+    if (solver == 4)
+        return nmod_poly_mat_linsolve_via_high_order_lifting(u, den, A, b, den_method);
+    return _nmod_poly_mat_linsolve_via_series(u, den, A, b, den_method,
+                                              (solver == 1) ? nmod_poly_mat_solve_series_basecase
+                                              : (solver == 2) ? nmod_poly_mat_solve_series_divconquer
+                                              : _lsseriestest_dixon);
 }
 
 /* fixed examples: [[x, 0], [0, 1]] (A(0) singular), whose solution for b =
  * [1, 1] is [1, x] / x; and over GF(2), [[x^2 + x]] whose determinant vanishes
  * at all elements of the field (via_kernel is used), with b = [1] */
-static int _lsseriestest_examples(linsolve_den_t den_method, int hol)
+static int _lsseriestest_examples(linsolve_den_t den_method, int solver)
 {
     int ok;
     nmod_poly_mat_t A, b, u, v;
@@ -48,7 +64,7 @@ static int _lsseriestest_examples(linsolve_den_t den_method, int hol)
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(b, 0, 1), 0, 1);
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(v, 0, 0), 0, 1);
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(v, 0, 1), 1, 1);
-    ok = _lsseriestest_solve(u, den, A, b, den_method, hol)
+    ok = _lsseriestest_solve(u, den, A, b, den_method, solver)
          && nmod_poly_mat_equal(u, v) && nmod_poly_degree(den) == 1
          && den->coeffs[0] == 0 && den->coeffs[1] == 1;
     nmod_poly_mat_clear(A);
@@ -64,7 +80,7 @@ static int _lsseriestest_examples(linsolve_den_t den_method, int hol)
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(A, 0, 0), 1, 1);
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(A, 0, 0), 2, 1);
     nmod_poly_set_coeff_ui(nmod_poly_mat_entry(b, 0, 0), 0, 1);
-    ok = ok && _lsseriestest_solve(u, den, A, b, den_method, hol)
+    ok = ok && _lsseriestest_solve(u, den, A, b, den_method, solver)
          && nmod_poly_is_one(nmod_poly_mat_entry(u, 0, 0))
          && nmod_poly_equal(den, nmod_poly_mat_entry(A, 0, 0));
     nmod_poly_mat_clear(A);
@@ -79,10 +95,10 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_series, state)
 {
     int i, result;
 
-    for (int hol = 0; hol < 2; hol++)
-        if (!_lsseriestest_examples(NMOD_POLY_MAT_LINSOLVE_RECONSTRUCTION, hol)
-            || !_lsseriestest_examples(NMOD_POLY_MAT_LINSOLVE_DETERMINANT, hol))
-            TEST_FUNCTION_FAIL("fixed examples, hol = %d\n", hol);
+    for (int solver = 0; solver < LSSERIESTEST_NSOLVERS; solver++)
+        if (!_lsseriestest_examples(NMOD_POLY_MAT_LINSOLVE_RECONSTRUCTION, solver)
+            || !_lsseriestest_examples(NMOD_POLY_MAT_LINSOLVE_DETERMINANT, solver))
+            TEST_FUNCTION_FAIL("fixed examples, solver = %d\n", solver);
 
     for (i = 0; i < 300 * flint_test_multiplier(); i++)
     {
@@ -135,12 +151,11 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_series, state)
         /* reference: via_kernel */
         const int expected = nmod_poly_mat_linsolve_via_kernel(w, den0, A, b);
 
-        /* dm: den_method; hol: series by Dixon's lifting or by high-order
-         * lifting */
-        for (int k = 0; k < 4; k++)
+        /* dm: den_method; solver: see _lsseriestest_solve */
+        for (int k = 0; k < 2 * LSSERIESTEST_NSOLVERS; k++)
         {
             const int dm = k & 1;
-            const int hol = k >> 1;
+            const int solver = k >> 1;
             const linsolve_den_t den_method = (dm == 0) ? NMOD_POLY_MAT_LINSOLVE_RECONSTRUCTION
                                                         : NMOD_POLY_MAT_LINSOLVE_DETERMINANT;
 
@@ -150,7 +165,7 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_series, state)
             nmod_poly_randtest(den, state, 3);
             nmod_poly_mat_set(u0, u);
             nmod_poly_set(f, den);
-            result = (_lsseriestest_solve(u, den, A, b, den_method, hol) == expected);
+            result = (_lsseriestest_solve(u, den, A, b, den_method, solver) == expected);
             if (result && expected)
                 result = _linsolvetest_check(u, den, A, b);
             if (result && expected && nonsingular)
@@ -164,14 +179,14 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_series, state)
             if (result)
             {
                 nmod_poly_mat_set(u0, b);
-                result = (_lsseriestest_solve(u0, f, A, u0, den_method, hol) == expected)
+                result = (_lsseriestest_solve(u0, f, A, u0, den_method, solver) == expected)
                          && nmod_poly_mat_equal(u0, expected ? u : b)
                          && nmod_poly_equal(f, den);
             }
 
             if (!result)
-                TEST_FUNCTION_FAIL("prime = %wu, kindA = %wd, kindb = %wd, n = %wd, len = %wd, lenb = %wd, den_method = %d, hol = %d, nonsingular = %d\n",
-                                   prime, kindA, kindb, n, len, lenb, dm, hol, nonsingular);
+                TEST_FUNCTION_FAIL("prime = %wu, kindA = %wd, kindb = %wd, n = %wd, len = %wd, lenb = %wd, den_method = %d, solver = %d, nonsingular = %d\n",
+                                   prime, kindA, kindb, n, len, lenb, dm, solver, nonsingular);
         }
 
         nmod_poly_mat_clear(A);

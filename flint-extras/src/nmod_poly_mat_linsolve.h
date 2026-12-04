@@ -88,6 +88,19 @@ int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
                                const nmod_poly_mat_t B,
                                slong prec);
 
+/** Same as ::nmod_poly_mat_solve_series, with the algorithm given by
+ * `method` instead of the rule: 0 for ::nmod_poly_mat_solve_series_basecase,
+ * 1 for ::nmod_poly_mat_solve_series_divconquer, 2 for
+ * ::nmod_poly_mat_solve_series_dixon with its default order, and a negative
+ * value for the rule. The cases settled before the rule (`m = 1`, `A`
+ * constant modulo `x^prec`, no row in `B`) do not depend on `method`. An
+ * exception is thrown if `method` is larger than 2. For tests and profiles. */
+int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                                const nmod_poly_mat_t A,
+                                const nmod_poly_mat_t B,
+                                slong prec,
+                                int method);
+
 /** Computes the power series solution `X = B A^{-1} mod x^prec` (see @ref
  * SeriesSolve) coefficient by coefficient: with `d = min(deg(A), prec - 1)`,
  * `Ahat_i = - A_i A_0^{-1}` for `1 <= i <= d` (where `A = sum_i A_i x^i`, and
@@ -466,6 +479,26 @@ int nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
                                       const nmod_poly_mat_t A,
                                       const nmod_poly_mat_t b,
                                       linsolve_den_t den_method);
+
+/** Same as ::nmod_poly_mat_linsolve_via_series, with the power series
+ * solution computed by `series` instead of ::nmod_poly_mat_solve_series: for
+ * instance ::nmod_poly_mat_solve_series_basecase or
+ * ::nmod_poly_mat_solve_series_divconquer, or a function calling
+ * ::nmod_poly_mat_solve_series_dixon with a given order (nonpositive for the
+ * default order), to compare these methods within the whole solver.
+ * `series` must follow the specification of
+ * ::nmod_poly_mat_solve_series; it is called with a square `A` such that
+ * `A(0)` is invertible, a `B` with one row, and an `X` that aliases neither,
+ * and its return value is not used. For tests and profiles. */
+int _nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
+                                       nmod_poly_t den,
+                                       const nmod_poly_mat_t A,
+                                       const nmod_poly_mat_t b,
+                                       linsolve_den_t den_method,
+                                       int (*series)(nmod_poly_mat_t X,
+                                                     const nmod_poly_mat_t A,
+                                                     const nmod_poly_mat_t B,
+                                                     slong prec));
 
 /** Same as ::nmod_poly_mat_linsolve_via_series, with the power series
  * solution computed by ::nmod_poly_mat_solve_series_high_order_lifting
