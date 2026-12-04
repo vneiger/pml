@@ -677,14 +677,6 @@ typedef int (*_linsolve_series_solver_t)(nmod_poly_mat_t X,
                                          const nmod_poly_mat_t B,
                                          slong prec);
 
-static int _solve_series_dixon_default_order(nmod_poly_mat_t X,
-                                             const nmod_poly_mat_t A,
-                                             const nmod_poly_mat_t B,
-                                             slong prec)
-{
-    return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
-}
-
 /* nmod_poly_mat_linsolve_via_series, with the power series solutions
  * computed by `series`; `name` is used in exceptions */
 static int _linsolve_via_series(nmod_poly_mat_t u, nmod_poly_t den,
@@ -817,7 +809,7 @@ int nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
                                       linsolve_den_t den_method)
 {
     return _linsolve_via_series(u, den, A, b, den_method,
-                                _solve_series_dixon_default_order,
+                                nmod_poly_mat_solve_series,
                                 "nmod_poly_mat_linsolve_via_series");
 }
 

@@ -19,7 +19,7 @@
 #include "nmod_poly_mat_linsolve.h"
 #include "nmod_poly_mat_utils.h"
 
-/* Tests nmod_poly_mat_solve_series_basecase and
+/* Tests nmod_poly_mat_solve_series, nmod_poly_mat_solve_series_basecase and
  * _nmod_poly_mat_solve_series_divconquer (with random leaf widths and choices
  * of stored transforms), against nmod_poly_mat_solve_series_dixon: the
  * solution is unique, so the outputs must be equal. */
@@ -68,14 +68,17 @@ static void _sstest_rand(nmod_poly_mat_t A, slong len, slong rk0, int full, flin
     }
 }
 
-/* the solver under test, by number: 1 basecase, 2 divide and conquer with
- * the given base and precomp */
+/* the solver under test, by number: 0 general interface, 1 basecase (with
+ * the choice precomp for the dot products), 2 divide and conquer with the
+ * given base and precomp */
 static int _sstest_solve(nmod_poly_mat_t X, const nmod_poly_mat_t A,
                          const nmod_poly_mat_t B, slong prec,
                          int which, slong base, int precomp)
 {
+    if (which == 0)
+        return nmod_poly_mat_solve_series(X, A, B, prec);
     if (which == 1)
-        return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
+        return _nmod_poly_mat_solve_series_basecase(X, A, B, prec, precomp);
     return _nmod_poly_mat_solve_series_divconquer(X, A, B, prec, base, precomp);
 }
 
@@ -111,8 +114,9 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         /* rank of A(0): mostly full */
         const slong rk0 = (n_randint(state, 4) == 0) ? (slong) n_randint(state, m + 1) : m;
         const int full = n_randint(state, 2);
-        /* solver, leaf width (nonpositive: default), stored transforms */
-        const int which = 1 + n_randint(state, 2);
+        /* solver, leaf width (nonpositive: default), stored transforms for the
+         * divide and conquer or dot products for the basecase (-1: default) */
+        const int which = n_randint(state, 3);
         const slong base = (n_randint(state, 4) == 0) ? 0 : 1 + n_randint(state, 40);
         const int precomp = (int) n_randint(state, 3) - 1;
 
@@ -170,7 +174,7 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         nmod_poly_mat_clear(Z);
     }
 
-    /* larger cases, with both solvers on the same input: one row or a
+    /* larger cases, with all three solvers on the same input: one row or a
      * few, precision a few times deg(A) or many times; the stored transforms
      * are used in the divide and conquer */
     for (i = 0; i < 6 * flint_test_multiplier(); i++)
@@ -194,7 +198,7 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
 
         result = (nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec) == 1)
                  && _sstest_check(X, A, B, prec);
-        int which = 1;
+        int which = 0;
         slong base = 0;
         for ( ; which < 3 && result; which++)
         {

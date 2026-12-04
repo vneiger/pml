@@ -25,6 +25,7 @@
  * dim x dim matrix A of degree < deg (with A(0) invertible) and a random
  * rdim x dim matrix B of degree < degB (default: deg), by the methods given
  * as letters:
+ *  - G: nmod_poly_mat_solve_series (general interface)
  *  - B: nmod_poly_mat_solve_series_basecase
  *  - C: nmod_poly_mat_solve_series_divconquer (with the given base, 0 for
  *       the default; and the given precomp, -1 for the default)
@@ -71,7 +72,7 @@ int main(int argc, char ** argv)
         flint_printf("   - rdim: B is rdim x dim\n");
         flint_printf("   - deg: A is random of degree < deg\n");
         flint_printf("   - prec: the solution is computed modulo x^prec\n");
-        flint_printf("   - methods: letters among B (basecase), C (divide and conquer),\n"
+        flint_printf("   - methods: letters among G (general interface), B (basecase), C (divide and conquer),\n"
                      "     D (Dixon, default order), H (high-order lifting)\n");
         flint_printf("   - degB: optional, B is random of degree < degB (default: deg)\n");
         flint_printf("   - base: optional, width of the leaves of the divide and conquer (default: 0, automatic)\n");
@@ -118,6 +119,7 @@ int main(int argc, char ** argv)
         const char letter = *c;
         switch (letter)
         {
+            case 'G': TIME_SOLVE(nmod_poly_mat_solve_series(X, A, B, prec)); break;
             case 'B': TIME_SOLVE(nmod_poly_mat_solve_series_basecase(X, A, B, prec)); break;
             case 'C': TIME_SOLVE(_nmod_poly_mat_solve_series_divconquer(X, A, B, prec, base, precomp)); break;
             case 'D': TIME_SOLVE(nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec)); break;

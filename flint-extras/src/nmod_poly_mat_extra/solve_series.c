@@ -29,6 +29,26 @@
 /* helpers                                                    */
 /*------------------------------------------------------------*/
 
+/* The choices below compare products of constant matrices (nmod_mat_mul, in
+ * the basecase and in the leaves of the divide and conquer) with products of
+ * polynomial matrices (fft_small), so they depend on the kernels of
+ * nmod_mat_mul. With AVX-512 IFMA, FLINT has kernels for moduli up to 2^52
+ * (nmod_mat_mul_u52, compiled under the conditions tested below; this
+ * assumes that FLINT was compiled for the same machine as PML), with which
+ * the basecase is 2 to 5 times faster relative to the other methods than on
+ * the machines measured without IFMA: the thresholds below are about twice as
+ * large then. Otherwise, the fastest kernels of nmod_mat_mul are in double
+ * precision, for moduli below 2^50 (AVX2, AVX-512, NEON). Larger moduli are
+ * "big" below. */
+#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
+        && defined(__AVX512IFMA__)
+# define SOLVE_SERIES_IFMA 1
+# define SOLVE_SERIES_MATMUL_BITS 52
+#else
+# define SOLVE_SERIES_IFMA 0
+# define SOLVE_SERIES_MATMUL_BITS 50
+#endif
+
 /* inv0 = A(0)^{-1}, for A square of dimension at least 1; returns 0 if A(0)
  * is singular (inv0 is then undefined) */
 static int _solve_series_inv0(nmod_mat_t inv0, const nmod_poly_mat_t A)
@@ -74,6 +94,12 @@ static void _solve_series_set_length(nmod_poly_mat_t X, slong len)
  * ...; Ahat_1] (the last k m rows of Ahat = [Ahat_d; ...; Ahat_1]), with k =
  * min(t, d).
  *
+ * This is Dixon's lifting with order 1 on X (A A_0^{-1}) = B A_0^{-1}, whose
+ * constant coefficient is the identity: no truncated inverse, and one
+ * product per coefficient. There is no residue: each X_t is "pulled" from
+ * the last d coefficients of X, instead of being "pushed" onto the next
+ * coefficients of a residue as in nmod_poly_mat_solve_series_dixon.
+ *
  * The X_t are computed in a buffer W of n rows and S m columns (S blocks of m
  * columns): when it is full, its first S - d blocks are copied into X, and its
  * last d blocks are moved to the front. The Bbar_t of the coefficients that
@@ -83,10 +109,35 @@ static void _solve_series_set_length(nmod_poly_mat_t X, slong len)
 /* number of blocks of the buffer in addition to the d blocks kept */
 #define SOLVE_SERIES_BASECASE_CHUNK(d) FLINT_MAX(4 * (d), 64)
 
-/* dimension up to which the products are computed by dot products */
-#ifndef SOLVE_SERIES_BASECASE_TINY
-# define SOLVE_SERIES_BASECASE_TINY 4
+/* Whether the products of the basecase are computed as n m dot products, with
+ * the rows of the transpose AhatT of Ahat: this avoids the overhead of
+ * nmod_mat_mul, which dominates for a few dozen operations.
+ *
+ * 2026-12 Measured on five machines (Xeon Ice Lake SP and Sapphire Rapids
+ * with AVX-512 IFMA, Xeon Cascade Lake with AVX-512 without IFMA, Core Ultra 7
+ * 165H with AVX2, Apple M4 Max), m = 2 to 12, n = 1 to 8, d = 1 to 32, prec =
+ * 32 d to 1024 d, primes of 17, 30, 50 and 60 bits and the FFT prime
+ * 1108307720798209 (geometric means per (m, n) over the degrees and moduli):
+ * without IFMA, dot products are 1.06 to 2.4 times faster for m <= 6 below
+ * 2^50 (they still win up to m = 12 on some of these machines, not on all),
+ * and 1.03 to 1.8 times for m <= 4 above; with IFMA, below 2^52, they are 1.07
+ * to 2.3 times faster in the region below, and up to 3.2 times slower outside
+ * of it (for m = 8 and n = 8). With this rule, the basecase is on average 2% to
+ * 10% slower than with the better of the two for each input of that grid,
+ * depending on the machine (3% to 32% with dot products for m <= 4 and n m <=
+ * 8 only). */
+static int _solve_series_basecase_dots(slong m, slong n, ulong modn)
+{
+    if (n > 8)
+        return 0;
+#if SOLVE_SERIES_IFMA
+    if (FLINT_BIT_COUNT(modn) <= SOLVE_SERIES_MATMUL_BITS)
+        return (m <= 2) || (m <= 4 && n * m <= 8) || (m <= 6 && n == 1);
+    return (m <= 4);
+#else
+    return (m <= ((FLINT_BIT_COUNT(modn) <= SOLVE_SERIES_MATMUL_BITS) ? 6 : 4));
 #endif
+}
 
 /* blocks b0, b0 + 1, ... of W (n x S m) receive Bbar_t = B_t inv0 for t in
  * [t0, t1), t1 <= length(B); Bc and Pc have at least (t1 - t0) n rows and m
@@ -144,12 +195,13 @@ static void _basecase_flush(nmod_poly_mat_t X, const nmod_mat_t W,
 }
 
 /* the basecase algorithm, X not aliasing A or B, A of dimension m >= 1,
- * inv0 = A(0)^{-1}, prec >= 1 */
+ * inv0 = A(0)^{-1}, prec >= 1; dots: products by dot products (1), by
+ * nmod_mat_mul (0), or the automatic choice (-1) */
 static void _solve_series_basecase(nmod_poly_mat_t X,
                                    const nmod_poly_mat_t A,
                                    const nmod_poly_mat_t B,
                                    const nmod_mat_t inv0,
-                                   slong prec)
+                                   slong prec, int dots)
 {
     const slong m = A->r;
     const slong n = B->r;
@@ -191,14 +243,10 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
     nmod_mat_init(Bc, rowsB, m, A->modulus);
     nmod_mat_init(Pc, rowsB, m, A->modulus);
 
-    /* for small dimensions, the products are computed as n m dot products,
-     * with the rows of the transpose AhatT of Ahat: this avoids the overhead
-     * of nmod_mat_mul, which dominates for a few dozen operations.
-     * 2026-12 Measured (Xeon, AVX-512 IFMA, 50- and 60-bit primes, prec =
-     * 2048, d = 2 to 32): 1.4 to 3.2 times faster for m <= 4 and one row,
-     * and for m = 2 and four rows; slower from m = 3 with four rows, and
-     * mixed for m = 6 to 12 with one row */
-    const int tiny = (d > 0 && m <= SOLVE_SERIES_BASECASE_TINY && n * m <= 2 * SOLVE_SERIES_BASECASE_TINY);
+    /* for small dimensions, the products are computed as n m dot products
+     * (see _solve_series_basecase_dots) */
+    const int tiny = (d > 0) && ((dots == -1) ? _solve_series_basecase_dots(m, n, A->modulus)
+                                              : dots);
     nmod_mat_t AhatT;
     dot_params_t params;
     if (tiny)
@@ -277,10 +325,11 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
     nmod_mat_clear(Ahat);
 }
 
-int nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
-                                        const nmod_poly_mat_t A,
-                                        const nmod_poly_mat_t B,
-                                        slong prec)
+int _nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
+                                         const nmod_poly_mat_t A,
+                                         const nmod_poly_mat_t B,
+                                         slong prec,
+                                         int dots)
 {
     const slong m = A->r;
     const slong n = B->r;
@@ -295,7 +344,7 @@ int nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
     {
         nmod_poly_mat_t T;
         nmod_poly_mat_init(T, n, m, A->modulus);
-        const int ok = nmod_poly_mat_solve_series_basecase(T, A, B, prec);
+        const int ok = _nmod_poly_mat_solve_series_basecase(T, A, B, prec, dots);
         if (ok)
             nmod_poly_mat_swap_entrywise(X, T);
         nmod_poly_mat_clear(T);
@@ -306,9 +355,17 @@ int nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
     nmod_mat_init(inv0, m, m, A->modulus);
     const int ok = _solve_series_inv0(inv0, A);
     if (ok)
-        _solve_series_basecase(X, A, B, inv0, prec);
+        _solve_series_basecase(X, A, B, inv0, prec, dots);
     nmod_mat_clear(inv0);
     return ok;
+}
+
+int nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
+                                        const nmod_poly_mat_t A,
+                                        const nmod_poly_mat_t B,
+                                        slong prec)
+{
+    return _nmod_poly_mat_solve_series_basecase(X, A, B, prec, -1);
 }
 
 /*------------------------------------------------------------*/
@@ -389,24 +446,29 @@ static void _dac_count(slong * count, slong w, slong base, slong d)
  * dimension m and n rows in B. The products have a left operand of length
  * hh, the right operand Ash mod x^(2 hh - 1), and the window [hh - 1, 2 hh -
  * 1): about the shape of the products of Dixon's lifting with order hh and
- * deg(A) = hh, and the thresholds are those of _dixon_use_precomp (see
- * nmod_poly_mat_linsolve.c), with hh for deg(A); a single product does not
- * reuse the transforms.
+ * deg(A) = hh, and the thresholds started from those of _dixon_use_precomp
+ * (see nmod_poly_mat_linsolve.c), with hh for deg(A); a single product does
+ * not reuse the transforms.
+ *
+ * thresholds from a 2026-12-04 run, on five machines.
  *
  * precomp: 0 or 1 to force the choice (1: whenever the products are at least
  * 2 and stored transforms are available), -1 for the rule above */
 static int _dac_use_precomp(ulong modn, slong m, slong n, slong hh, slong count, int precomp)
 {
 #if PML_HAVE_MACHINE_VECTORS
+    (void) n;
     if (precomp == 0 || count < 2 || hh < 1)
         return 0;
     if (precomp == 1)
         return 1;
 
-    if ((ulong) hh * m < 32 || (n > 4 && hh < 4))
+    if (hh <= 4)
         return 0;
     const slong N = WORD(1) << n_clog2(2 * hh);
     const int single = _pml_fft_small_single_transform(modn, n_clog2(N), (ulong) m * hh);
+    if ((ulong) hh * m < (single ? 12 : 32))
+        return 0;
     const slong np = single ? 1 : (FLINT_BIT_COUNT(modn) <= 44 ? 2 : 3);
     const ulong h2m = (ulong) hh * hh * m;
     const ulong hm = (ulong) hh * m;
@@ -527,7 +589,7 @@ static void _solve_series_divconquer(nmod_poly_mat_t X,
     /* constant A (mod x^prec): X = B inv0 mod x^prec, by the basecase */
     if (d == 0)
     {
-        _solve_series_basecase(X, A, B, inv0, prec);
+        _solve_series_basecase(X, A, B, inv0, prec, -1);
         return;
     }
 
@@ -614,14 +676,10 @@ static void _solve_series_divconquer(nmod_poly_mat_t X,
  * recursion costs about prec n m^2 np pointwise products (np the number of
  * primes of the transforms) plus the transforms of the left operands and of
  * the results: the levels are cheaper relative to the leaves for a single
- * transform and large m.
+ * transform and large m, and the leaves are cheaper when nmod_mat_mul is
+ * faster (with IFMA, below 2^52), more expensive above 2^50 without IFMA.
  *
- * 2026-12 Measured on an Intel Xeon (Sapphire Rapids, AVX-512 IFMA), one row,
- * nextprime(2^49) and the FFT prime 1108307720798209, m = 4 to 256, d = 16 to
- * 1024, prec = d to 512 d, leaves of width 4, 8, 16, 32: the rule below is
- * within 10% of the best width except for m = 64 and prec = d = 64 with the
- * FFT prime (18%).
- * \todo tuning on other machines */
+ * thresholds from a 2026-12-04 run, on five machines. */
 static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn)
 {
     (void) n;
@@ -630,11 +688,15 @@ static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn
     const int single = _pml_fft_small_single_transform(modn, n_clog2(N), (ulong) m * FLINT_MAX(d, 1));
 #else
     const int single = 0;
-    (void) modn; (void) d;
+    (void) d;
 #endif
-    if (single)
-        return (m >= 64) ? 8 : 16;
-    return (m >= 128) ? 16 : 32;
+    const int big = (FLINT_BIT_COUNT(modn) > SOLVE_SERIES_MATMUL_BITS);
+    slong w;
+    if (single || big)
+        w = (m <= 8) ? 32 : ((m <= 64) ? 16 : 8);
+    else
+        w = (m < 128) ? 32 : 16;
+    return (SOLVE_SERIES_IFMA && !big) ? 2 * w : w;
 }
 
 int _nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
@@ -686,4 +748,109 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
                                           slong prec)
 {
     return _nmod_poly_mat_solve_series_divconquer(X, A, B, prec, 0, -1);
+}
+
+/*------------------------------------------------------------*/
+/* power series solution: general interface                   */
+/*------------------------------------------------------------*/
+
+/* Choice of the algorithm of nmod_poly_mat_solve_series, for A of dimension
+ * m >= 2 and degree d >= 1 (modulo x^prec), and n >= 1 rows in B: 0 for the
+ * basecase, 1 for the divide and conquer, 2 for Dixon's lifting.
+ *
+ * - Basecase: it costs about d blocks of n m^2 operations per coefficient of
+ *   X, while the other two cost a number of pointwise products per
+ *   coefficient that does not grow with d (Dixon), or only like log(d) (the
+ *   divide and conquer), times the number np of primes of the transforms.
+ *   So it is chosen up to a degree dB, larger for several transforms and for
+ *   small m (where the transforms are short and their overheads dominate),
+ *   and twice as large when nmod_mat_mul has its IFMA kernels (see
+ *   SOLVE_SERIES_IFMA), smaller for big moduli where nmod_mat_mul is slower.
+ *   It also costs d m^3 for the matrices Ahat_i, which is not worth it when
+ *   prec n is small compared with m d (for instance prec close to d and n
+ *   much smaller than m).
+ * - Divide and conquer against Dixon: Dixon's lifting first computes the
+ *   truncated inverse of A at order about deg(A) (several times deg(A) for
+ *   several rows), about m^omega M(d) operations, and then costs fewer
+ *   pointwise products per coefficient than the divide and conquer (which
+ *   pays for log(d / base) levels and for its leaves): the inverse pays off
+ *   when prec n is large compared with m d.
+ *
+ * thresholds from a 2026-12-04 run, on six machines */
+static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong prec)
+{
+#if PML_HAVE_MACHINE_VECTORS
+    const slong N = WORD(1) << n_clog2(2 * FLINT_MAX(d, 8));
+    const int single = _pml_fft_small_single_transform(modn, n_clog2(N), (ulong) m * d);
+#else
+    const int single = 0;
+#endif
+    const int big = (FLINT_BIT_COUNT(modn) > SOLVE_SERIES_MATMUL_BITS);
+    const int fast = (SOLVE_SERIES_IFMA && !big);
+
+    slong dB;
+    if (m <= (fast ? 8 : 4))
+        dB = single ? 24 : 48;
+    else
+        dB = (single || big) ? 12 : 24;
+
+    /* the basecase pays d m^3 for the Ahat_i, which matters when prec n is
+     * small compared with m d, more for big moduli */
+    double smd = big ? 4.0 : 32.0;
+    if (fast)
+    {
+        dB *= 2;
+        smd *= 2;
+    }
+    /* with several rows, the pointwise products of the other methods are
+     * products of matrices (this only changes the bound with IFMA) */
+    if (single && n > 4)
+        dB = FLINT_MIN(dB, 24);
+
+    const double sn = (double) prec * (double) n;
+    const double md = (double) m * (double) d;
+    if (d <= dB && sn * smd >= md)
+        return 0;
+    return (sn <= 3.0 * md) ? 1 : 2;
+}
+
+int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                               const nmod_poly_mat_t A,
+                               const nmod_poly_mat_t B,
+                               slong prec)
+{
+    const slong m = A->r;
+    const slong n = B->r;
+
+    if (prec <= 0 || m == 0)
+    {
+        nmod_poly_mat_zero(X);
+        return 1;
+    }
+
+    /* m == 1: each row of X is a quotient of power series (when X aliases
+     * A, B has one row, and nmod_poly_div_series handles the aliasing) */
+    if (m == 1)
+    {
+        const nmod_poly_struct * a = nmod_poly_mat_entry(A, 0, 0);
+        if (a->length == 0 || a->coeffs[0] == 0)
+            return 0;
+        for (slong i = 0; i < n; i++)
+            nmod_poly_div_series(nmod_poly_mat_entry(X, i, 0), nmod_poly_mat_entry(B, i, 0),
+                                 a, prec);
+        return 1;
+    }
+
+    /* constant A (mod x^prec), or no row in B: the basecase (in particular,
+     * it only checks that A(0) is invertible if n == 0) */
+    const slong d = FLINT_MIN(nmod_poly_mat_max_length(A), prec) - 1;
+    if (d <= 0 || n == 0)
+        return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
+
+    switch (_solve_series_choice(A->modulus, m, n, d, prec))
+    {
+        case 0: return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
+        case 1: return nmod_poly_mat_solve_series_divconquer(X, A, B, prec);
+        default: return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
+    }
 }
