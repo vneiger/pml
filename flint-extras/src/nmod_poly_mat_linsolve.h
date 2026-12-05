@@ -29,9 +29,8 @@
  * \todo Warning: these solving functions are not finalized yet, and this
  * convention (as well as their interfaces) may change in the future.
  *
- * \todo series solving at low precision (see ntl-extras,
- * mat_lzz_pX_linsolve.h); general interface for the solution over the
- * polynomials, choosing among the algorithms below
+ * \todo general interface for the solution over the polynomials, choosing
+ * among the algorithms below
  */
 
 #include <flint/nmod_types.h>
@@ -58,6 +57,164 @@ extern "C" {
  * series.
  */
 //@{
+
+/** Computes the power series solution `X = B A^{-1} mod x^prec` (see @ref
+ * SeriesSolve), choosing among the algorithms below depending on the
+ * dimensions, on `prec`, on the degree `d` of `A` (modulo `x^prec`), and on
+ * the number of primes of the fft_small transforms for this modulus (see the
+ * code for the rule):
+ *  - for `m = 1`, each row of `X` is computed by `nmod_poly_div_series`;
+ *  - for small degrees (`d` up to 12 to 96, depending on `m`, the modulus,
+ *  and whether FLINT multiplies matrices with AVX-512 IFMA),
+ *  ::nmod_poly_mat_solve_series_basecase;
+ *  - otherwise, ::nmod_poly_mat_solve_series_divconquer if `prec n` is at most
+ *  3 times `m d` (that is, when the precision is not much larger than the
+ *  degree, or for few rows), and ::nmod_poly_mat_solve_series_dixon with its
+ *  default order beyond.
+ *
+ * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
+ * aliasing, return value, coefficients used).
+ *
+ * Size of the integers (see @ref IntegerSizes): the conditions of the
+ * function that is called are assumed.
+ *
+ * The rule was measured on five machines (Intel Xeon with and without
+ * AVX-512 IFMA, Intel Core Ultra with AVX2, Apple M4), for primes of 17 to
+ * 60 bits: on average 4% to 5% slower than the best of the three methods for
+ * each input, at most 3.3 times slower.
+ */
+int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                               const nmod_poly_mat_t A,
+                               const nmod_poly_mat_t B,
+                               slong prec);
+
+/** Same as ::nmod_poly_mat_solve_series, with the algorithm given by
+ * `method` instead of the rule: 0 for ::nmod_poly_mat_solve_series_basecase,
+ * 1 for ::nmod_poly_mat_solve_series_divconquer, 2 for
+ * ::nmod_poly_mat_solve_series_dixon with its default order, and a negative
+ * value for the rule. The cases settled before the rule (`m = 1`, `A`
+ * constant modulo `x^prec`, no row in `B`) do not depend on `method`. An
+ * exception is thrown if `method` is larger than 2. For tests and profiles. */
+int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
+                                const nmod_poly_mat_t A,
+                                const nmod_poly_mat_t B,
+                                slong prec,
+                                int method);
+
+/** Computes the power series solution `X = B A^{-1} mod x^prec` (see @ref
+ * SeriesSolve) coefficient by coefficient: with `d = min(deg(A), prec - 1)`,
+ * `Ahat_i = - A_i A_0^{-1}` for `1 <= i <= d` (where `A = sum_i A_i x^i`, and
+ * similarly for `B` and `X`), and `Bbar_t = B_t A_0^{-1}`,
+ *
+ *     X_t = Bbar_t + sum_{1 <= i <= min(t, d)} X_{t-i} Ahat_i,
+ *
+ * the sum being one product of an `n x (k m)` matrix by a `(k m) x m` matrix
+ * (with `k = min(t, d)`). The matrices `Ahat_i` cost one product of a
+ * `(d m) x m` matrix by `A_0^{-1}`, and the `Bbar_t` are computed by products
+ * of `A_0^{-1}` by several coefficients of `B` at once.
+ *
+ * This is Dixon's lifting with order 1 (see
+ * ::nmod_poly_mat_solve_series_dixon), applied to the equivalent system
+ * `X Abar = Bbar`, where `Abar = A A_0^{-1}`: since `Abar(0)` is the identity,
+ * the truncated inverse at order 1 is the identity, and one step is a single
+ * product instead of two (multiplying by `A_0^{-1}`, then updating the
+ * residue). Besides, instead of keeping a residue and pushing the
+ * contribution of each new coefficient of `X` onto the next ones, each `X_t`
+ * is computed from `B_t` and from the last `d` coefficients of `X`, kept in a
+ * buffer. Dixon's lifting with a larger order works on chunks of
+ * coefficients with products of polynomial matrices: its cost per
+ * coefficient of `X` hardly grows with `d`, but it first computes a
+ * truncated inverse of `A`, and its products have overheads that the
+ * products of constant matrices above avoid when `d` is small.
+ *
+ * For small dimensions (`n <= 8` and `m` up to 2 to 6, depending on `n`, the
+ * modulus and the machine; see the code), these products are computed as `n
+ * m` dot products, which avoids the overhead of `nmod_mat_mul` on such small
+ * matrices.
+ *
+ * Cost: about `n m^2 prec d` operations, at the speed of products of
+ * matrices with `n` rows, plus `d m^3` for the `Ahat_i`: this is the fastest
+ * method for small degrees `d` (see ::nmod_poly_mat_solve_series).
+ *
+ * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
+ * aliasing, return value, coefficients used).
+ *
+ * Memory: besides the output, about `n m (5 d + 64)` words for a buffer of
+ * the last coefficients of `X`, and `d m^2` for the `Ahat_i`.
+ *
+ * Size of the integers (see @ref IntegerSizes): `prec` is assumed to be at
+ * most `WORD_MAX / 2`.
+ */
+int nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
+                                        const nmod_poly_mat_t A,
+                                        const nmod_poly_mat_t B,
+                                        slong prec);
+
+/** Same as ::nmod_poly_mat_solve_series_basecase, with the products computed
+ * as dot products if `dots` is 1, by `nmod_mat_mul` if `dots` is 0, and the
+ * automatic choice described there if `dots` is -1. For tests and profiles
+ * (in particular, to measure the dimensions where dot products pay off). */
+int _nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
+                                         const nmod_poly_mat_t A,
+                                         const nmod_poly_mat_t B,
+                                         slong prec,
+                                         int dots);
+
+/** Computes the power series solution `X = B A^{-1} mod x^prec` (see @ref
+ * SeriesSolve) by divide and conquer on the precision: the coefficients of
+ * `X` of degree less than `h` are computed recursively, where `h` is the
+ * largest power of two less than `prec`; then the contribution of this part
+ * of `X` to the next coefficients of the residue `B - X A` is subtracted by
+ * one middle product, and the remaining coefficients are computed
+ * recursively. Below a few coefficients (see `base` in
+ * ::_nmod_poly_mat_solve_series_divconquer), the coefficients of `X` are
+ * computed one by one as in ::nmod_poly_mat_solve_series_basecase, but
+ * without forming the `Ahat_i` (one product by the coefficients of `A`, then
+ * one by `A_0^{-1}`).
+ *
+ * With `d = deg(A)`, only the last `min(h, d)` coefficients of the first part
+ * contribute, and only to the next `min(prec - h, d)` coefficients of the
+ * residue: the middle products have size about `min(h, d)`. Those that have
+ * the same size have the same right operand (`A div x`, truncated): its
+ * fft_small transforms are computed once and stored (see
+ * ::nmod_poly_mat_mulmid_precomp_right_init), except for small sizes and
+ * dimensions.
+ *
+ * Cost: `O(n m^2 M(d) log(d) prec / d)` operations for `d <= prec`, where
+ * `M(d)` is the cost of multiplying polynomials of degree `d`; that is,
+ * `O~(n m^2 prec)`, without the inversion of `A` at order `d` that Dixon's
+ * lifting needs. This is the fastest method when the precision is at most a
+ * few times the degree of `A` (Dixon's lifting is then a full Newton
+ * inversion), and for moderate degrees (see ::nmod_poly_mat_solve_series).
+ *
+ * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
+ * aliasing, return value, coefficients used).
+ *
+ * Memory: besides the output, which holds the residue during the
+ * computation, `A div x` is copied, and the stored transforms take about
+ * `np` times the size of `A` mod `x^min(4d, prec)`, `np` being the number of
+ * primes of the transforms (1 to 3).
+ *
+ * Size of the integers (see @ref IntegerSizes): `prec` is assumed to be at
+ * most `WORD_MAX / 2`.
+ */
+int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
+                                          const nmod_poly_mat_t A,
+                                          const nmod_poly_mat_t B,
+                                          slong prec);
+
+/** Same as ::nmod_poly_mat_solve_series_divconquer, with the width of the
+ * leaves of the recursion given by `base` (nonpositive: the default), and the
+ * use of stored transforms by `precomp`: 1 to use them whenever the same
+ * right operand is used at least twice (and they are available, see
+ * ::nmod_poly_mat_mulmid_precomp_right_init), 0 not to, -1 for the automatic
+ * choice. For tests and profiles. */
+int _nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
+                                           const nmod_poly_mat_t A,
+                                           const nmod_poly_mat_t B,
+                                           slong prec,
+                                           slong base,
+                                           int precomp);
 
 /** Computes the power series solution `X = B A^{-1} mod x^prec` (see @ref
  * SeriesSolve) by x-adic lifting à la Dixon: the truncated inverse of `A` at
@@ -280,7 +437,7 @@ typedef enum
  *  - with `den_method` being ::NMOD_POLY_MAT_LINSOLVE_RECONSTRUCTION, with
  *  `N' = max(N, D-1)` and `prec = N' + D + 1`:
  *     1. the power series solution `X = b A^{-1} mod x^prec` (see @ref
- *     SeriesSolve) is computed by ::nmod_poly_mat_solve_series_dixon;
+ *     SeriesSolve) is computed by ::nmod_poly_mat_solve_series;
  *     2. for a random linear combination `s` of the entries of `X`, the
  *     denominator `q` of `s` is found by rational reconstruction with
  *     degree bounds `N'` and `D`, by a half-gcd on the `2 D` coefficients of
@@ -305,7 +462,7 @@ typedef enum
  * results and the running times are reproducible.
  *
  * Size of the integers (see @ref IntegerSizes): the conditions of
- * ::nmod_poly_mat_solve_series_dixon at precision `N' + D + 1`, of
+ * ::nmod_poly_mat_solve_series at precision `N' + D + 1`, of
  * ::nmod_poly_mat_determinant, and of ::nmod_poly_mat_linsolve_via_kernel
  * (in case it is called) are assumed.
  *
@@ -322,6 +479,26 @@ int nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
                                       const nmod_poly_mat_t A,
                                       const nmod_poly_mat_t b,
                                       linsolve_den_t den_method);
+
+/** Same as ::nmod_poly_mat_linsolve_via_series, with the power series
+ * solution computed by `series` instead of ::nmod_poly_mat_solve_series: for
+ * instance ::nmod_poly_mat_solve_series_basecase or
+ * ::nmod_poly_mat_solve_series_divconquer, or a function calling
+ * ::nmod_poly_mat_solve_series_dixon with a given order (nonpositive for the
+ * default order), to compare these methods within the whole solver.
+ * `series` must follow the specification of
+ * ::nmod_poly_mat_solve_series; it is called with a square `A` such that
+ * `A(0)` is invertible, a `B` with one row, and an `X` that aliases neither,
+ * and its return value is not used. For tests and profiles. */
+int _nmod_poly_mat_linsolve_via_series(nmod_poly_mat_t u,
+                                       nmod_poly_t den,
+                                       const nmod_poly_mat_t A,
+                                       const nmod_poly_mat_t b,
+                                       linsolve_den_t den_method,
+                                       int (*series)(nmod_poly_mat_t X,
+                                                     const nmod_poly_mat_t A,
+                                                     const nmod_poly_mat_t B,
+                                                     slong prec));
 
 /** Same as ::nmod_poly_mat_linsolve_via_series, with the power series
  * solution computed by ::nmod_poly_mat_solve_series_high_order_lifting
