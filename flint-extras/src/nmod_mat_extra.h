@@ -701,6 +701,32 @@ void nmod_mat_multi_krylov_init(nmod_mat_multi_krylov_t res);
 /** Clears `res`. */
 void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
 
+/** Computes the monomial basis and the minimal monomials not in it (see
+ * @ref MultiKrylov) for the `nvars` commuting `D x D` matrices `M[0], ...,
+ * M[nvars-1]` and the `m x D` matrix `F`, for the order given by `ord`,
+ * `mord` and `shift`, and stores them in `res` (`R` is set to `0 x 0`), with
+ * the modulus of `F`. The `M[k]` must have the modulus of `F`. An
+ * exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a
+ * matrix `M[k]` is not `D x D`, if a shift entry is negative, or if a shift
+ * is given with `mord == MOD_ORD_POT`. */
+void nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res,
+                                 const nmod_mat_t F,
+                                 const nmod_mat_struct * M,
+                                 slong nvars,
+                                 ordering_t ord,
+                                 module_ordering_t mord,
+                                 const slong * shift);
+
+/** Same as ::nmod_mat_multi_krylov_basis, with also the relations `R`:
+ * the reduced Groebner basis of the syzygy module in compact form. */
+void nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res,
+                                  const nmod_mat_t F,
+                                  const nmod_mat_struct * M,
+                                  slong nvars,
+                                  ordering_t ord,
+                                  module_ordering_t mord,
+                                  const slong * shift);
+
 //@} // doxygen group: Multivariate Krylov bases and kernels
 
 #ifdef __cplusplus
