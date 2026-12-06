@@ -19,8 +19,10 @@
 #include <flint/perm.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
+#include <flint/mpoly_types.h>
 
 #include "pml.h"
+#include "module_ordering.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -604,6 +606,102 @@ slong nmod_mat_krylov_kernel_mosaic_companion(nmod_mat_t R,
                                               const slong * degrees);
 
 //@} // doxygen group: Krylov matrices, bases and kernels
+
+/** @name Multivariate Krylov bases and kernels
+ * \anchor MultiKrylov
+ *
+ * Let `M_0, ..., M_{r-1}` be `D x D` matrices over `K = Z/pZ` which commute
+ * pairwise, and `F` an `m x D` matrix, with rows `f_0, ..., f_{m-1}`. The
+ * row of the monomial `X^e eps_i` of `K[X_0, ..., X_{r-1}]^m` is `f_i
+ * M_0^{e_0} ... M_{r-1}^{e_{r-1}}`, and the syzygies are the vectors `p =
+ * (p_0, ..., p_{m-1})` of polynomials such that `sum_i f_i p_i(M) = 0`;
+ * they form a submodule of `K[X]^m` of finite codimension.
+ *
+ * <b>Orders.</b> The monomials are compared by a module order built on a
+ * monomial order `ord` of `K[X]`: `ORD_LEX`, `ORD_DEGLEX` or
+ * `ORD_DEGREVLEX` (FLINT's `ordering_t`, with FLINT's meaning: `X_0` is the
+ * most significant variable), and a module ordering `mord` (see
+ * module_ordering.h, which also says how the shifts give the Schreyer
+ * orders). With `mord == MOD_ORD_TOP` (term over position, with shifts
+ * `s_i` in `N^r`): `X^a eps_i < X^b eps_j` iff `X^{a + s_i} < X^{b + s_j}`,
+ * or these are equal and `i < j`; `shift` is the `m x r` array
+ * (row-major, row `i` is `s_i`) or `NULL` for the zero shift. With
+ * `mord == MOD_ORD_POT` (position over term, no shift):
+ * `X^a eps_i < X^b eps_j` iff `i < j`, or `i = j` and `X^a < X^b`.
+ * On ties, the larger position is the larger monomial (as the ROW_LOWER
+ * pivots of @ref MatrixForms). For `r = 1`, TOP with shift `s` gives the
+ * priority `(s_i + e, i)` of @ref KrylovMatrices, and POT the Hermite-type
+ * shift.
+ *
+ * <b>Output.</b> The monomial basis is the set of monomials whose row is not
+ * a linear combination of the rows of the smaller monomials; it is closed
+ * under division, has `delta <= D` elements, and their rows `B` are a basis
+ * of the row space of all the rows. The minimal monomials `nu_j` not in
+ * the basis (`nlm <= r delta + m` of them) are the leading monomials of the
+ * reduced Groebner basis of the syzygy module, which is formed by the
+ * vectors `nu_j - sum_t R[j,t] b_t`, where `row(nu_j) = sum_t R[j,t]
+ * row(b_t)`. The result is stored in a ::nmod_mat_multi_krylov_t: basis
+ * monomials in increasing order (`bexp`, `bpos`: exponents and positions),
+ * their rows `B` (`delta x D`), minimal monomials in increasing order
+ * (`lexp`, `lpos`), and `R` (`nlm x delta`).
+ *
+ * The commutation of the `M_k` is not checked: the output is not specified
+ * if they do not commute.
+ *
+ * For one variable (`r = 1`), use the univariate functions of @ref
+ * KrylovMatrices instead: they compute powers of `M` and have their own
+ * scheduling, and the functions here do not dispatch to them.
+ *
+ * Algorithm: the monomials are processed in increasing order, by chunks
+ * of consecutive monomials, a monomial being processed once all its
+ * divisors `nu / X_k` are in the basis (and a few more speculatively); the
+ * rows of a chunk are computed from those of their divisors, one product
+ * per variable and generation, and eliminated as for the univariate
+ * functions; the relations come from this elimination. See
+ * `nmod_mat_extra/multi_krylov.c`.
+ *
+ * Memory, in words: one block of `(2 D + 4 c) D` words, where `c <= m + D`
+ * is the chunk size, holds `B` (`D x D` during the computation), the
+ * echelon basis of the elimination (`D x D`, which also holds the
+ * triangular factor of the relations) and four `c x D` matrices for the
+ * rows of a chunk and the products by the `M_k`. For the relations, the
+ * rows of the minimal monomials (or their coefficients on the echelon
+ * basis, also `D` words each) are kept until the end: up to
+ * `(r delta + m) D <= (r D + m) D` words.
+ *
+ * Reference: the notation and terminology above is close to
+ * V.Neiger, E.Schost. Computing syzygies in finite dimension using fast linear
+ * algebra. Journal of Complexity 60 (2020).
+ */
+//@{
+
+/** Result of the multivariate Krylov functions (see @ref MultiKrylov). */
+typedef struct
+{
+    slong nvars;        /**< number of variables r */
+    slong m;            /**< number of positions */
+    slong D;            /**< dimension */
+    slong rank;         /**< size delta of the monomial basis */
+    slong * bexp;       /**< exponents of the basis monomials, rank * nvars */
+    slong * bpos;       /**< positions of the basis monomials, rank */
+    nmod_mat_t B;       /**< their rows, rank x D */
+    slong nlm;          /**< number of minimal monomials not in the basis */
+    slong * lexp;       /**< their exponents, nlm * nvars */
+    slong * lpos;       /**< their positions, nlm */
+    nmod_mat_t R;       /**< relations, nlm x rank (0 x 0 for the basis) */
+}
+nmod_mat_multi_krylov_struct;
+
+typedef nmod_mat_multi_krylov_struct nmod_mat_multi_krylov_t[1];
+
+/** Initializes `res` (empty result). The functions set the modulus of
+ * `B` and `R` to that of `F`: `res` can be used again with any modulus. */
+void nmod_mat_multi_krylov_init(nmod_mat_multi_krylov_t res);
+
+/** Clears `res`. */
+void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
+
+//@} // doxygen group: Multivariate Krylov bases and kernels
 
 #ifdef __cplusplus
 }
