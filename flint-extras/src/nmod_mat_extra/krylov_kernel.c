@@ -58,16 +58,29 @@ _krylov_kernel_lu_wanted(slong m, slong D, nmod_t mod)
     echelon basis), and R = T[:, piv] G, or the elimination gives a
     factorization C = Pi^T L U (LU, row echelon basis), and R by two
     triangular solves.
+
+    Memory: the matrices of the computation are windows of one matrix of D
+    columns, allocated once per call: B (D rows), T (m rows), G (D rows,
+    TRACK), the storage of the engine (W, and the chunk) and that of the
+    iteration (the chunk, and the sources and products of the products by
+    M); in the reduced mode with G, the chunk of the engine has its own
+    block (see krylov_elim.c). One large block rather than one per matrix
+    keeps the memory of a call for the next ones with glibc: its malloc
+    sets the mmap threshold to the size of the largest block given back by
+    munmap, and the trim threshold to twice that, so that blocks of total
+    size more than twice the largest one are given back to the system at
+    the end of each call, then faulted in again. (Blocks of more than
+    32 MB, on 64-bit systems, are always obtained by mmap.)
 */
 slong
 _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
         slong * deltas, const nmod_mat_t V, const _nmod_mat_krylov_op_t op,
         const slong * shift, const slong * degrees, slong chunk, int method)
 {
-    slong m = V->r, D = V->c, r;
+    slong m = V->r, D = V->c, r, ne, ng;
     slong * bpos = NULL;
     int ok;
-    nmod_mat_t B, T, G;
+    nmod_mat_t work, B, T, G, We, Wi;
     _nmod_mat_krylov_elim_t E;
 
     if (R->r != m)
@@ -81,23 +94,31 @@ _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
         method = _krylov_kernel_lu_wanted(m, D, V->mod)
                     ? _NMOD_MAT_KRYLOV_KERNEL_LU : _NMOD_MAT_KRYLOV_KERNEL_TRACK;
 
-    nmod_mat_init(B, D, D, V->mod.n);
-    nmod_mat_init(T, m, D, V->mod.n);
-    nmod_mat_init(G, D, D, V->mod.n);   /* G, or L */
     chunk = _nmod_mat_krylov_chunk(chunk, m, D);
+
+    /* rows: B, T, G (TRACK), engine, iteration */
+    ng = (method == _NMOD_MAT_KRYLOV_KERNEL_TRACK) ? D : 0;
+    ne = _nmod_mat_krylov_elim_nrows(D, chunk, ng != 0);
+    nmod_mat_init(work, D + m + ng + ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk),
+                  D, V->mod.n);
+    nmod_mat_window_init(B, work, 0, 0, D, D);
+    nmod_mat_window_init(T, work, D, 0, D + m, D);
+    nmod_mat_window_init(G, work, D + m, 0, D + m + ng, D);
+    nmod_mat_window_init(We, work, D + m + ng, 0, D + m + ng + ne, D);
+    nmod_mat_window_init(Wi, work, D + m + ng + ne, 0, work->r, D);
 
     if (method == _NMOD_MAT_KRYLOV_KERNEL_LU)
     {
         bpos = flint_malloc((D + 1) * sizeof(slong));
-        _nmod_mat_krylov_elim_init_lu(E, D, V->mod, chunk, G, bpos);
+        _nmod_mat_krylov_elim_init_lu(E, D, V->mod, chunk, bpos, We);
     }
     else
     {
-        _nmod_mat_krylov_elim_init_rref(E, D, V->mod, chunk, G);
+        _nmod_mat_krylov_elim_init_rref(E, D, V->mod, chunk, G, We);
     }
 
     r = _nmod_mat_krylov_basis_iter_elim(B, rows, exps, deltas, T, &ok, E,
-                                         V, op, shift, degrees);
+                                         V, op, shift, degrees, Wi);
 
     if (!ok)
     {
@@ -108,13 +129,17 @@ _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
         if (R->c < r)
             flint_throw(FLINT_ERROR, "nmod_mat_krylov_kernel: R has too few columns\n");
 
+        /* T is used as workspace */
         _nmod_mat_krylov_elim_relations(R, E, T);
     }
 
     _nmod_mat_krylov_elim_clear(E);
-    nmod_mat_clear(G);
-    nmod_mat_clear(B);
-    nmod_mat_clear(T);
+    nmod_mat_window_clear(B);
+    nmod_mat_window_clear(T);
+    nmod_mat_window_clear(G);
+    nmod_mat_window_clear(We);
+    nmod_mat_window_clear(Wi);
+    nmod_mat_clear(work);
     if (bpos != NULL)
         flint_free(bpos);
 

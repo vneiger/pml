@@ -210,11 +210,19 @@ slong _nmod_mat_row_rank_profile(char * indep, nmod_mat_t X);
     coefficients on B of a vector of this span (relations). Two modes:
       - reduced: W = [I_r | Wf], and G (D x D, or NULL) with
         G[0:r, 0:r] = C^-1, where C = B[:, colperm[0..r)];
-      - LU: W = [U | Wf] with U upper triangular, and LU (D x D, or NULL)
-        holding the unit lower triangular L strictly below the diagonal of
-        its leading r x r block, and bpos (D entries), such that row t of
-        L U is row bpos[t] of C.
+      - LU: W = [U | Wf] with U upper triangular, and, with the relations
+        (bpos not NULL, D entries), the unit lower triangular L stored
+        strictly below the diagonal of the leading r x r block of W (where
+        U is zero) and bpos, such that row t of L U is row bpos[t] of C.
     Rows, exponents, operators and orders are the caller's business.
+
+    Storage: W (D x D) and the chunk Xp (chunk x (D + aug), the aug =
+    chunk columns recording the row operations in the reduced mode with G,
+    0 otherwise) are windows of a matrix with D columns given at
+    initialization, of _nmod_mat_krylov_elim_nrows(D, chunk, aug != 0)
+    rows: W in the first D rows, then Xp in the next chunk rows if aug = 0;
+    with aug > 0, Xp has its own block (see krylov_elim.c). With NULL, the
+    engine allocates this matrix.
 */
 typedef struct
 {
@@ -225,16 +233,19 @@ typedef struct
     slong r;                /* rank: number of basis rows */
     slong * colperm;        /* column order of W, D entries; colperm[0..r)
                                are the pivot columns */
-    nmod_mat_t W;           /* D x D, first r rows: the echelon form */
+    nmod_mat_t W;           /* D x D window, first r rows: the echelon
+                               form (and L in the LU mode, see above) */
     nmod_mat_struct * G;    /* reduced mode: see above, or NULL */
-    nmod_mat_struct * LU;   /* LU mode: see above, or NULL */
-    slong * bpos;           /* LU mode, with LU */
+    slong * bpos;           /* LU mode: see above, or NULL */
     /* last chunk reduced: rows k, rank kk, pivots Q (or Qc and Pc, LU
        mode) among the free columns, and the chunk positions of its
        independent rows (L) and their indices in B (bidx, LU mode) */
     slong k, kk, aug;
     int pending;            /* reduced, not yet appended */
-    nmod_mat_t Xp;          /* chunk x (D + aug): the chunk, reduced */
+    nmod_mat_t Xp;          /* chunk x (D + aug): the chunk, reduced; a
+                               window of the storage if aug = 0 */
+    nmod_mat_t own;         /* storage allocated by the engine (0 x 0 if
+                               given at initialization) */
     slong * Q, * L, * orig_at, * cur_of;
     slong * Pc, * Qc, * bidx;
 }
@@ -242,14 +253,26 @@ _nmod_mat_krylov_elim_struct;
 
 typedef _nmod_mat_krylov_elim_struct _nmod_mat_krylov_elim_t[1];
 
-/* reduced mode, with G if not NULL (D x D); requires chunk >= 1 and
-   D >= 0 */
+/* number of rows of the storage of an engine (D columns): D for W, plus
+   chunk for Xp unless aug (reduced mode with G) */
+FLINT_FORCE_INLINE slong
+_nmod_mat_krylov_elim_nrows(slong D, slong chunk, int aug)
+{
+    return aug ? D : D + chunk;
+}
+
+/*
+    Reduced mode, with G if not NULL (D x D); LU mode, with the relations
+    if bpos (D entries) is not NULL. The storage `work` (see above) can be
+    NULL, or a matrix or window with at least
+    _nmod_mat_krylov_elim_nrows(D, chunk, aug) rows and D columns, for the
+    modulus mod, which must not be used for anything else until the engine
+    is cleared. Requires chunk >= 1 and D >= 0.
+*/
 void _nmod_mat_krylov_elim_init_rref(_nmod_mat_krylov_elim_t E, slong D,
-        nmod_t mod, slong chunk, nmod_mat_t G);
-/* LU mode, with LU (D x D) and bpos (D entries) if LU is not NULL;
-   requires chunk >= 1, D >= 0, and bpos not NULL if LU is not NULL */
+        nmod_t mod, slong chunk, nmod_mat_t G, nmod_mat_t work);
 void _nmod_mat_krylov_elim_init_lu(_nmod_mat_krylov_elim_t E, slong D,
-        nmod_t mod, slong chunk, nmod_mat_t LU, slong * bpos);
+        nmod_t mod, slong chunk, slong * bpos, nmod_mat_t work);
 void _nmod_mat_krylov_elim_clear(_nmod_mat_krylov_elim_t E);
 
 /*
@@ -275,20 +298,23 @@ void _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E);
     Relations: with T (n x D) whose rows are in the row space of B, writes
     in the first r = E->r columns of R (n rows, at least r columns) the
     coefficients of the rows of T on the rows of B, that is,
-    T = R[:, 0:r] B; the other columns of R are not written. Requires T
-    with E->D columns, R with as many rows as T and at least r columns, and
-    G (reduced mode) or LU (LU mode); valid at any time, on the current
-    basis.
+    T = R[:, 0:r] B; the other columns of R are not written. T is
+    destroyed: its first r columns are used as workspace (T[:, piv], then
+    the solves). Requires T with E->D columns, R with as many rows as T and
+    at least r columns, not overlapping T, and G (reduced mode) or bpos (LU
+    mode); valid at any time, on the current basis.
 */
 void _nmod_mat_krylov_elim_relations(nmod_mat_t R,
-        const _nmod_mat_krylov_elim_t E, const nmod_mat_t T);
+        const _nmod_mat_krylov_elim_t E, nmod_mat_t T);
 
 /*
     Writes the pivot columns colperm[0..r) in piv (r entries, ignored if
-    NULL); in LU mode with LU, writes U, the leading r x r block of W, on
-    and above the diagonal of the leading block of LU.
+    NULL); if LU is not NULL (LU mode with the relations), writes the
+    leading r x r block of W, which holds U on and above the diagonal and L
+    strictly below, in the leading r x r block of LU.
 */
-void _nmod_mat_krylov_elim_export(slong * piv, _nmod_mat_krylov_elim_t E);
+void _nmod_mat_krylov_elim_export(slong * piv, nmod_mat_t LU,
+        const _nmod_mat_krylov_elim_t E);
 
 /*
     Computes the row rank profile of K_{s,beta}(V, M) assuming the degree
@@ -366,12 +392,27 @@ slong _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
     any vector in the row space of B) are then given by E. The number of
     rows processed at once for the parameter chunk of these functions is
     _nmod_mat_krylov_chunk(chunk, V->r, V->c).
+
+    The rows of a chunk and the products by M are computed in the storage
+    `work`: NULL (allocated here), or a matrix or window with D columns and
+    at least _nmod_mat_krylov_basis_iter_nrows(op, E->chunk) rows, for the
+    modulus of V: the chunk X in the first E->chunk rows and, for the
+    operators whose rows are generated by products (dense kind), the
+    sources S and the products O of at most E->chunk rows in the next
+    2 E->chunk rows. The product of the c rows of T after the full rank
+    (dense kind) has its own block if c > E->chunk (see krylov_basis.c).
 */
 slong _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows,
         slong * exps, slong * deltas, nmod_mat_t T, int * ok,
         _nmod_mat_krylov_elim_t E, const nmod_mat_t V,
         const _nmod_mat_krylov_op_t op, const slong * shift,
-        const slong * degrees);
+        const slong * degrees, nmod_mat_t work);
+
+FLINT_FORCE_INLINE slong
+_nmod_mat_krylov_basis_iter_nrows(const _nmod_mat_krylov_op_t op, slong chunk)
+{
+    return (op->kind == _NMOD_MAT_KRYLOV_DENSE) ? 3 * chunk : chunk;
+}
 
 slong _nmod_mat_krylov_chunk(slong chunk, slong m, slong D);
 
@@ -416,6 +457,8 @@ slong _nmod_mat_krylov_basis_naive(nmod_mat_t B, slong * rows, slong * exps,
         sides (nmod_mat_solve_triu_right, nmod_mat_solve_tril_right);
       - _NMOD_MAT_KRYLOV_KERNEL_AUTO: LU unless m is large compared with D
         (see krylov_kernel.c).
+    The basis, the target rows and the storage of the elimination are
+    windows of one matrix allocated per call (see krylov_kernel.c).
 */
 #define _NMOD_MAT_KRYLOV_KERNEL_AUTO 0
 #define _NMOD_MAT_KRYLOV_KERNEL_TRACK 1

@@ -18,7 +18,8 @@
 
 /* the elimination engine on its own: chunks of random rows of low rank,
    compared with ranks of stacked matrices; chunks reduced and not
-   appended; relations after each append; G or L U at the end */
+   appended; relations after each append; G or L U at the end; storage
+   allocated by the engine or given as a window with random entries */
 TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
 {
     slong iter;
@@ -28,7 +29,7 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
         slong D, chunk, nsrc, n, a, i, j, r, rk, rb, kk, nchunks, c;
         ulong p;
         int lumode, track, all = 1;
-        nmod_mat_t S, X, B, Bt, G, A, T, R, C, P;
+        nmod_mat_t S, X, B, Bt, G, A, T, R, C, P, Ws, Ww;
         slong * bpos, * piv;
         char * indep;
         _nmod_mat_krylov_elim_t E;
@@ -52,12 +53,21 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
         piv = flint_malloc((D + 1) * sizeof(slong));
         indep = flint_malloc(chunk + 1);
 
+        /* storage: none, or a window of a larger matrix with random
+           entries */
+        c = _nmod_mat_krylov_elim_nrows(D, chunk, !lumode && track);
+        nmod_mat_init(Ws, c + 1 + n_randint(state, 3), D + n_randint(state, 3), p);
+        nmod_mat_randtest(Ws, state);
+        i = n_randint(state, Ws->r - c + 1);
+        j = n_randint(state, Ws->c - D + 1);
+        nmod_mat_window_init(Ww, Ws, i, j, i + c, j + D);
+
         if (lumode)
             _nmod_mat_krylov_elim_init_lu(E, D, B->mod, chunk,
-                                          track ? G : NULL, bpos);
+                    track ? bpos : NULL, n_randint(state, 2) ? Ww : NULL);
         else
             _nmod_mat_krylov_elim_init_rref(E, D, B->mod, chunk,
-                                            track ? G : NULL);
+                    track ? G : NULL, n_randint(state, 2) ? Ww : NULL);
 
         /* source rows: combinations of rk random rows, with zero and
            repeated rows */
@@ -146,7 +156,7 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
             if (track && r > 0 && n_randint(state, 2))
             {
                 slong nt = n_randint(state, 6);
-                nmod_mat_t Cf, Rw;
+                nmod_mat_t Cf, Rw, T2, Tw, T2w;
 
                 nmod_mat_init(Cf, nt, r, p);
                 nmod_mat_init(T, nt, D, p);
@@ -155,6 +165,7 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
                 nmod_mat_window_init(Bt, B, 0, 0, r, D);
                 nmod_mat_mul(T, Cf, Bt);
                 nmod_mat_window_clear(Bt);
+                nmod_mat_init_set(T2, T);
                 for (i = 0; i < nt; i++)
                     for (j = r; j < r + 2; j++)
                         nmod_mat_entry(R, i, j) = 1;
@@ -171,8 +182,17 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
                         if (nmod_mat_entry(R, i, j) != 1)
                             TEST_FUNCTION_FAIL("relations: columns beyond r written\n");
 
+                /* T is only used in its first r columns */
+                nmod_mat_window_init(Tw, T, 0, r, nt, D);
+                nmod_mat_window_init(T2w, T2, 0, r, nt, D);
+                if (!nmod_mat_equal(Tw, T2w))
+                    TEST_FUNCTION_FAIL("relations: columns of T beyond r written\n");
+                nmod_mat_window_clear(Tw);
+                nmod_mat_window_clear(T2w);
+
                 nmod_mat_clear(Cf);
                 nmod_mat_clear(T);
+                nmod_mat_clear(T2);
                 nmod_mat_clear(R);
             }
         }
@@ -183,7 +203,7 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
                     r, rk, nchunks);
 
         /* pivots, and G or L U */
-        _nmod_mat_krylov_elim_export(piv, E);
+        _nmod_mat_krylov_elim_export(piv, (track && lumode) ? G : NULL, E);
         nmod_mat_init(C, r, r, p);
         nmod_mat_init(P, r, r, p);
         for (i = 0; i < r; i++)
@@ -227,6 +247,8 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
         }
 
         _nmod_mat_krylov_elim_clear(E);
+        nmod_mat_window_clear(Ww);
+        nmod_mat_clear(Ws);
         nmod_mat_clear(S);
         nmod_mat_clear(B);
         nmod_mat_clear(G);

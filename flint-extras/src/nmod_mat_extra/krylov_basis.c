@@ -169,7 +169,7 @@ slong
 _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
         slong * deltas, nmod_mat_t T, int * ok, _nmod_mat_krylov_elim_t E,
         const nmod_mat_t V, const _nmod_mat_krylov_op_t op,
-        const slong * shift, const slong * degrees)
+        const slong * shift, const slong * degrees, nmod_mat_t work)
 {
     slong m = V->r, D = V->c, chunk = E->chunk;
     ulong p = V->mod.n;
@@ -181,7 +181,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     slong * crun, * roff, * rlist, * bsrc, * clog, * cstep, * bprev;
     char * state, * indep;
     int dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE);
-    nmod_mat_t X, Xk, S, O;
+    nmod_mat_t own, X, Xk, S, O, Sc, Oc;
     _krylov_pow_cache_struct C;
 
     if (op->D != D)
@@ -315,7 +315,25 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
         _nmod_mat_krylov_heap_push(heap, &hlen, i, key);
     }
 
-    nmod_mat_init(X, chunk, D, p);
+    /* the chunk X, and the sources S and products O of the products by
+       the powers of M (windows of their first c rows) */
+    if (work == NULL)
+    {
+        nmod_mat_init(own, _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, p);
+        work = own;
+    }
+    else
+    {
+        nmod_mat_init(own, 0, 0, p);
+    }
+
+    FLINT_ASSERT(work->r >= _nmod_mat_krylov_basis_iter_nrows(op, chunk)
+                 && work->c >= D && work->mod.n == p);
+
+    u = dense ? chunk : 0;
+    nmod_mat_window_init(X, work, 0, 0, chunk, D);
+    nmod_mat_window_init(S, work, chunk, 0, chunk + u, D);
+    nmod_mat_window_init(O, work, chunk + u, 0, chunk + 2 * u, D);
 
     while (hlen > 0 && E->r < D)
     {
@@ -467,26 +485,26 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
                         continue;
 
                     q = WORD(1) << tt;
-                    nmod_mat_init(S, c, D, p);
-                    nmod_mat_init(O, c, D, p);
+                    nmod_mat_window_init(Sc, S, 0, 0, c, D);
+                    nmod_mat_window_init(Oc, O, 0, 0, c, D);
 
                     for (u = 0; u < c; u++)
                     {
                         a = L[u];
-                        memcpy(nmod_mat_entry_ptr(S, u, 0), (cdepth[a] < q)
+                        memcpy(nmod_mat_entry_ptr(Sc, u, 0), (cdepth[a] < q)
                             ? nmod_mat_entry_ptr(B, bsrc[roff[a] + cdepth[a]], 0)
                             : nmod_mat_entry_ptr(X, rlist[roff[a] + cdepth[a] - q], 0),
                             D * sizeof(ulong));
                     }
 
-                    nmod_mat_mul(O, S, _krylov_pow_cache_get(&C, tt));
+                    nmod_mat_mul(Oc, Sc, _krylov_pow_cache_get(&C, tt));
 
                     for (u = 0; u < c; u++)
                         memcpy(nmod_mat_entry_ptr(X, L[u], 0),
-                               nmod_mat_entry_ptr(O, u, 0), D * sizeof(ulong));
+                               nmod_mat_entry_ptr(Oc, u, 0), D * sizeof(ulong));
 
-                    nmod_mat_clear(S);
-                    nmod_mat_clear(O);
+                    nmod_mat_window_clear(Sc);
+                    nmod_mat_window_clear(Oc);
                 }
             }
         }
@@ -599,24 +617,50 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
             }
         }
 
+        /* one product for the c rows, in S and O if c <= chunk, otherwise
+           in a block of 2 c rows allocated for it and freed right after it
+           (batches of chunk rows were measured up to 1.08 times slower
+           at D = 64, m >= D, dense M). Since c <= min(m, D), this block is
+           smaller than the workspace of _nmod_mat_krylov_kernel (at least
+           (3 D + m) D entries), which sets the dynamic thresholds of glibc
+           (see krylov_kernel.c): it is taken from the heap and given back
+           to its top without making it exceed the trim threshold. */
         if (c > 0)
         {
-            nmod_mat_init(S, c, D, p);
-            nmod_mat_init(O, c, D, p);
+            nmod_mat_t SO;
+
+            if (c > chunk)
+            {
+                nmod_mat_init(SO, 2 * c, D, p);
+                nmod_mat_window_init(Sc, SO, 0, 0, c, D);
+                nmod_mat_window_init(Oc, SO, c, 0, 2 * c, D);
+            }
+            else
+            {
+                nmod_mat_init(SO, 0, 0, p);
+                nmod_mat_window_init(Sc, S, 0, 0, c, D);
+                nmod_mat_window_init(Oc, O, 0, 0, c, D);
+            }
+
             for (u = 0; u < c; u++)
-                memcpy(nmod_mat_entry_ptr(S, u, 0),
+                memcpy(nmod_mat_entry_ptr(Sc, u, 0),
                        nmod_mat_entry_ptr(B, last[heap[u]], 0), D * sizeof(ulong));
-            nmod_mat_mul(O, S, op->M);
+            nmod_mat_mul(Oc, Sc, op->M);
             for (u = 0; u < c; u++)
                 memcpy(nmod_mat_entry_ptr(T, heap[u], 0),
-                       nmod_mat_entry_ptr(O, u, 0), D * sizeof(ulong));
-            nmod_mat_clear(S);
-            nmod_mat_clear(O);
+                       nmod_mat_entry_ptr(Oc, u, 0), D * sizeof(ulong));
+
+            nmod_mat_window_clear(Sc);
+            nmod_mat_window_clear(Oc);
+            nmod_mat_clear(SO);
         }
     }
 
     _krylov_pow_cache_clear(&C);
-    nmod_mat_clear(X);
+    nmod_mat_window_clear(S);
+    nmod_mat_window_clear(O);
+    nmod_mat_window_clear(X);
+    nmod_mat_clear(own);
     flint_free(beta);
     flint_free(state);
     flint_free(ci);
@@ -638,6 +682,10 @@ _nmod_mat_krylov_chunk(slong chunk, slong m, slong D)
     return FLINT_MAX(1, FLINT_MIN(chunk, m + D));
 }
 
+/*
+    The two basis functions below: one block for the storage of the engine
+    (W, Xp) and of the iteration (the chunk X, and S and O).
+*/
 slong
 _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
         slong * deltas, nmod_mat_t T, nmod_mat_t G, slong * piv, int * ok,
@@ -645,20 +693,30 @@ _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
         const slong * shift, const slong * degrees, slong chunk)
 {
     _nmod_mat_krylov_elim_t E;
-    slong r;
+    nmod_mat_t work, We, Wi;
+    slong r, ne, D = V->c;
 
-    if (op->D != V->c)
+    if (op->D != D)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis: incompatible dimensions\n");
 
     /* G is only meaningful with the pivot columns */
     FLINT_ASSERT(G == NULL || piv != NULL);
 
-    _nmod_mat_krylov_elim_init_rref(E, V->c, V->mod,
-            _nmod_mat_krylov_chunk(chunk, V->r, V->c), G);
+    chunk = _nmod_mat_krylov_chunk(chunk, V->r, D);
+    ne = _nmod_mat_krylov_elim_nrows(D, chunk, G != NULL);
+    nmod_mat_init(work, ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod.n);
+    nmod_mat_window_init(We, work, 0, 0, ne, D);
+    nmod_mat_window_init(Wi, work, ne, 0, work->r, D);
+
+    _nmod_mat_krylov_elim_init_rref(E, D, V->mod, chunk, G, We);
     r = _nmod_mat_krylov_basis_iter_elim(B, rows, exps, deltas, T, ok, E,
-            V, op, shift, degrees);
-    _nmod_mat_krylov_elim_export(piv, E);
+            V, op, shift, degrees, Wi);
+    _nmod_mat_krylov_elim_export(piv, NULL, E);
     _nmod_mat_krylov_elim_clear(E);
+
+    nmod_mat_window_clear(We);
+    nmod_mat_window_clear(Wi);
+    nmod_mat_clear(work);
 
     return r;
 }
@@ -670,19 +728,31 @@ _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
         const slong * shift, const slong * degrees, slong chunk)
 {
     _nmod_mat_krylov_elim_t E;
-    slong r;
+    nmod_mat_t work, We, Wi;
+    slong r, ne, D = V->c;
 
-    if (op->D != V->c)
+    if (op->D != D)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis: incompatible dimensions\n");
 
     FLINT_ASSERT(LU == NULL || bpos != NULL);
 
-    _nmod_mat_krylov_elim_init_lu(E, V->c, V->mod,
-            _nmod_mat_krylov_chunk(chunk, V->r, V->c), LU, bpos);
+    chunk = _nmod_mat_krylov_chunk(chunk, V->r, D);
+    ne = _nmod_mat_krylov_elim_nrows(D, chunk, 0);
+    nmod_mat_init(work, ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod.n);
+    nmod_mat_window_init(We, work, 0, 0, ne, D);
+    nmod_mat_window_init(Wi, work, ne, 0, work->r, D);
+
+    /* L (in W) and bpos only with LU */
+    _nmod_mat_krylov_elim_init_lu(E, D, V->mod, chunk,
+            (LU != NULL) ? bpos : NULL, We);
     r = _nmod_mat_krylov_basis_iter_elim(B, rows, exps, deltas, T, ok, E,
-            V, op, shift, degrees);
-    _nmod_mat_krylov_elim_export(piv, E);
+            V, op, shift, degrees, Wi);
+    _nmod_mat_krylov_elim_export(piv, LU, E);
     _nmod_mat_krylov_elim_clear(E);
+
+    nmod_mat_window_clear(We);
+    nmod_mat_window_clear(Wi);
+    nmod_mat_clear(work);
 
     return r;
 }

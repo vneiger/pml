@@ -12,6 +12,7 @@
 
 #include <string.h>
 #include <flint/nmod.h>
+#include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/krylov_impl.h"
 
@@ -42,11 +43,31 @@
     nmod_mat_ple, whose echelon rows are appended to W. The multipliers
     Xpiv U^-1 of the independent rows, followed by the unit lower triangular
     factor of the chunk, form the new rows of L, so that B[:, piv] = Pi^T L U
-    for a row permutation Pi (given by bpos).
+    for a row permutation Pi (given by bpos). L is stored strictly below the
+    diagonal of the leading r x r block of W, where U is zero (the rows of W
+    are zero before their pivot, in the column order of W), as the packed
+    factorizations of nmod_mat_lu: only the triangular solves read this
+    block, each in its own triangle (nmod_mat_solve_triu_right reads on and
+    above the diagonal, nmod_mat_solve_tril_right with unit diagonal
+    strictly below), and the free columns Wf = W[0:r, r:D] do not contain
+    L.
 
     The reduction of a chunk only writes in Xp and in the description of
     the chunk (k, kk, Q, Pc, Qc, L, bidx); the basis is changed by the
     append only.
+
+    Storage: W and Xp are windows of one matrix with D columns (given by
+    the caller, so that it can be part of a larger workspace, or allocated
+    here), except in the reduced mode with G, where Xp has chunk more
+    columns: it then has its own block rather than giving D + chunk columns
+    to the storage, which would waste chunk entries in each row of W and of
+    the other windows of a workspace (and of the other matrices of D
+    columns of the caller). This block, of chunk (D + chunk) entries, is
+    smaller than W as long as chunk < 0.62 D, which holds for the default
+    chunk size (at most max(16, D / 8)) when D >= 26; it can be larger than
+    the whole workspace of _nmod_mat_krylov_kernel (at least 3 D + m + chunk
+    rows of D entries) only for a chunk size larger than
+    sqrt(3 D^2 + m D) > 2 D given by the caller, which requires m > D.
 */
 
 /* gather the columns cols[0..c) of A (rows 0..r) into the r x c matrix G */
@@ -66,14 +87,13 @@ _gather_cols(nmod_mat_t G, const nmod_mat_t A, const slong * cols, slong r, slon
 
 static void
 _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
-        slong chunk, int lumode, nmod_mat_struct * G, nmod_mat_struct * LU,
-        slong * bpos)
+        slong chunk, int lumode, nmod_mat_struct * G, slong * bpos,
+        nmod_mat_struct * work)
 {
     slong t;
 
     FLINT_ASSERT(chunk >= 1 && D >= 0);
     FLINT_ASSERT(G == NULL || (G->r >= D && G->c >= D));
-    FLINT_ASSERT(LU == NULL || (LU->r >= D && LU->c >= D && bpos != NULL));
 
     E->D = D;
     E->mod = mod;
@@ -81,7 +101,6 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
     E->lumode = lumode;
     E->r = 0;
     E->G = G;
-    E->LU = LU;
     E->bpos = bpos;
     E->k = 0;
     E->kk = 0;
@@ -108,29 +127,51 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
     for (t = 0; t < D; t++)
         E->colperm[t] = t;
 
-    nmod_mat_init(E->Xp, chunk, D + E->aug, mod.n);
-    nmod_mat_init(E->W, D, D, mod.n);
+    /* W, and Xp unless it has augmented columns, in the storage */
+    if (work == NULL)
+    {
+        nmod_mat_init(E->own, _nmod_mat_krylov_elim_nrows(D, chunk, E->aug != 0),
+                      D, mod.n);
+        work = E->own;
+    }
+    else
+    {
+        nmod_mat_init(E->own, 0, 0, mod.n);
+    }
+
+    FLINT_ASSERT(work->r >= _nmod_mat_krylov_elim_nrows(D, chunk, E->aug != 0)
+                 && work->c >= D && work->mod.n == mod.n);
+
+    nmod_mat_window_init(E->W, work, 0, 0, D, D);
+    if (E->aug)
+        nmod_mat_init(E->Xp, chunk, D + E->aug, mod.n);
+    else
+        nmod_mat_window_init(E->Xp, work, D, 0, D + chunk, D);
 }
 
 void
 _nmod_mat_krylov_elim_init_rref(_nmod_mat_krylov_elim_t E, slong D,
-        nmod_t mod, slong chunk, nmod_mat_t G)
+        nmod_t mod, slong chunk, nmod_mat_t G, nmod_mat_t work)
 {
-    _krylov_elim_init(E, D, mod, chunk, 0, G, NULL, NULL);
+    _krylov_elim_init(E, D, mod, chunk, 0, G, NULL, work);
 }
 
 void
 _nmod_mat_krylov_elim_init_lu(_nmod_mat_krylov_elim_t E, slong D,
-        nmod_t mod, slong chunk, nmod_mat_t LU, slong * bpos)
+        nmod_t mod, slong chunk, slong * bpos, nmod_mat_t work)
 {
-    _krylov_elim_init(E, D, mod, chunk, 1, NULL, LU, bpos);
+    _krylov_elim_init(E, D, mod, chunk, 1, NULL, bpos, work);
 }
 
 void
 _nmod_mat_krylov_elim_clear(_nmod_mat_krylov_elim_t E)
 {
-    nmod_mat_clear(E->Xp);
-    nmod_mat_clear(E->W);
+    if (E->aug)
+        nmod_mat_clear(E->Xp);
+    else
+        nmod_mat_window_clear(E->Xp);
+    nmod_mat_window_clear(E->W);
+    nmod_mat_clear(E->own);
     flint_free(E->Q);
     if (E->Pc != NULL)
         flint_free(E->Pc);
@@ -175,7 +216,8 @@ _nmod_mat_krylov_elim_reduce(char * indep, _nmod_mat_krylov_elim_t E,
         if (E->lumode)
         {
             /* W = [U | Wf], U upper triangular: Xpiv <- Xpiv U^-1,
-               the coefficients of the chunk rows on the rows of W */
+               the coefficients of the chunk rows on the rows of W (the
+               solve reads U only, not L below its diagonal) */
             nmod_mat_t Uw;
             nmod_mat_window_init(Uw, E->W, 0, 0, r, r);
             nmod_mat_solve_triu_right(Xpiv, Uw, Xpiv, 0);
@@ -238,7 +280,7 @@ _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E)
     slong k = E->k, kk = E->kk, r = E->r, D = E->D, nf = D - r, t, u;
     slong * Q = E->Q, * L = E->L, * colperm = E->colperm;
     slong * orig_at = E->orig_at, * cur_of = E->cur_of;
-    nmod_mat_struct * Xp = E->Xp, * W = E->W, * G = E->G, * LU = E->LU;
+    nmod_mat_struct * Xp = E->Xp, * W = E->W, * G = E->G;
     nmod_mat_t Xpiv, Y, Wq, Wf;
 
     /* once after each reduction */
@@ -253,29 +295,29 @@ _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E)
     {
         const slong * Pc = E->Pc, * Qc = E->Qc;
 
-        /* new rows of W: the echelon form of the chunk (zero before the
-           pivot, where the PLE output holds multipliers); new rows of
-           the multipliers: those on the old rows of W (Xpiv, whose rows
-           the PLE did not move) and the unit lower triangular factor
-           of the chunk */
+        /* new rows of W: the echelon form of the chunk in the free
+           columns (zero before the pivot, where the PLE output holds
+           multipliers), and in the first r columns, zero for U, the new
+           rows of L with the relations: their multipliers on the old rows
+           of W (Xpiv, whose rows the PLE did not move); those on the new
+           rows are written after the column moves below */
         for (t = 0; t < kk; t++)
         {
             nn_ptr w = nmod_mat_entry_ptr(W, r + t, 0);
             nn_srcptr x = nmod_mat_entry_ptr(Xp, t, 0);
 
-            for (u = 0; u < r; u++)
-                w[u] = 0;
-            for (u = 0; u < nf; u++)
-                w[r + u] = (u >= Qc[t]) ? x[r + u] : 0;
-
-            if (LU != NULL)
+            if (E->bpos != NULL)
             {
-                nn_ptr l = nmod_mat_entry_ptr(LU, r + t, 0);
-                memcpy(l, nmod_mat_entry_ptr(Xp, Pc[t], 0), r * sizeof(ulong));
-                for (u = 0; u < t; u++)
-                    l[r + u] = x[r + u];
+                _nmod_vec_set(w, nmod_mat_entry_ptr(Xp, Pc[t], 0), r);
                 E->bpos[r + t] = E->bidx[Pc[t]];
             }
+            else
+            {
+                _nmod_vec_zero(w, r);
+            }
+
+            for (u = 0; u < nf; u++)
+                w[r + u] = (u >= Qc[t]) ? x[r + u] : 0;
         }
     }
     else
@@ -386,44 +428,65 @@ _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E)
         }
     }
 
+    /* LU mode with the relations: the multipliers of the new rows on the
+       new rows (the unit lower triangular factor of the chunk, in the
+       first kk columns of the PLE output, strictly below its diagonal),
+       strictly below the diagonal of W[r:r+kk, r:r+kk], where U is zero
+       since these columns are now the pivot columns of the new rows */
+    if (E->lumode && E->bpos != NULL)
+        for (t = 1; t < kk; t++)
+            _nmod_vec_set(nmod_mat_entry_ptr(W, r + t, r),
+                          nmod_mat_entry_ptr(Xp, t, r), t);
+
     E->r = r + kk;
 }
 
 /*
     With C = B[:, piv] (piv = colperm[0..r), C is invertible) and T in the
-    row space of B: T = T[:, piv] C^-1 B, so that R = T[:, piv] C^-1. In the
-    reduced mode, C^-1 = G[0:r, 0:r] and R is one product; in the LU mode,
-    C = Pi^T L U and R Pi^T = T[:, piv] U^-1 L^-1 is obtained by two
-    triangular solves with the matrix on the right, U being read in W (the
-    leading block of LU only holds L, until _nmod_mat_krylov_elim_export).
+    row space of B: T = T[:, piv] C^-1 B, so that R = T[:, piv] C^-1. The
+    columns piv of T are gathered in place, in its first r columns, row by
+    row through one row of D entries. In the reduced mode, C^-1 =
+    G[0:r, 0:r] and R is one product; in the LU mode, C = Pi^T L U and
+    R Pi^T = T[:, piv] U^-1 L^-1 is obtained by two triangular solves with
+    the matrix on the right, U and L being read in the leading block of W.
 */
 void
 _nmod_mat_krylov_elim_relations(nmod_mat_t R,
-        const _nmod_mat_krylov_elim_t E, const nmod_mat_t T)
+        const _nmod_mat_krylov_elim_t E, nmod_mat_t T)
 {
-    slong n = T->r, r = E->r, i, t;
-    nmod_mat_t Tp, Gw;
+    slong n = T->r, r = E->r, D = E->D, i, t;
+    nn_ptr v;
+    nmod_mat_t Tp;
 
     if (r == 0)
         return;
 
-    FLINT_ASSERT(T->c == E->D && R->r == n && R->c >= r);
-    FLINT_ASSERT((E->lumode ? E->LU : E->G) != NULL);
-    FLINT_ASSERT(!E->lumode || E->bpos != NULL);
+    FLINT_ASSERT(T->c == D && R->r == n && R->c >= r);
+    FLINT_ASSERT(E->lumode ? E->bpos != NULL : E->G != NULL);
 
-    nmod_mat_init(Tp, n, r, E->mod.n);
-    _gather_cols(Tp, T, E->colperm, n, r);
+    v = _nmod_vec_init(D);
+    for (i = 0; i < n; i++)
+    {
+        nn_ptr y = nmod_mat_entry_ptr(T, i, 0);
+
+        _nmod_vec_set(v, y, D);
+        for (t = 0; t < r; t++)
+            y[t] = v[E->colperm[t]];
+    }
+    _nmod_vec_clear(v);
+
+    nmod_mat_window_init(Tp, T, 0, 0, n, r);
 
     if (E->lumode)
     {
-        nmod_mat_t Uw;
+        nmod_mat_t LUw;
 
-        /* x[bpos[t]] = (T[:, piv] U^-1 L^-1)[t] */
-        nmod_mat_window_init(Uw, E->W, 0, 0, r, r);
-        nmod_mat_window_init(Gw, E->LU, 0, 0, r, r);
-        nmod_mat_solve_triu_right(Tp, Uw, Tp, 0);
-        nmod_mat_solve_tril_right(Tp, Gw, Tp, 1);
-        nmod_mat_window_clear(Uw);
+        /* x[bpos[t]] = (T[:, piv] U^-1 L^-1)[t], each solve reading its
+           triangle of W[0:r, 0:r] */
+        nmod_mat_window_init(LUw, E->W, 0, 0, r, r);
+        nmod_mat_solve_triu_right(Tp, LUw, Tp, 0);
+        nmod_mat_solve_tril_right(Tp, LUw, Tp, 1);
+        nmod_mat_window_clear(LUw);
 
         for (i = 0; i < n; i++)
         {
@@ -435,20 +498,21 @@ _nmod_mat_krylov_elim_relations(nmod_mat_t R,
     }
     else
     {
-        nmod_mat_t Rw;
+        nmod_mat_t Rw, Gw;
 
         nmod_mat_window_init(Gw, E->G, 0, 0, r, r);
         nmod_mat_window_init(Rw, R, 0, 0, n, r);
         nmod_mat_mul(Rw, Tp, Gw);
         nmod_mat_window_clear(Rw);
+        nmod_mat_window_clear(Gw);
     }
 
-    nmod_mat_window_clear(Gw);
-    nmod_mat_clear(Tp);
+    nmod_mat_window_clear(Tp);
 }
 
 void
-_nmod_mat_krylov_elim_export(slong * piv, _nmod_mat_krylov_elim_t E)
+_nmod_mat_krylov_elim_export(slong * piv, nmod_mat_t LU,
+        const _nmod_mat_krylov_elim_t E)
 {
     slong r = E->r, t;
 
@@ -456,9 +520,18 @@ _nmod_mat_krylov_elim_export(slong * piv, _nmod_mat_krylov_elim_t E)
         for (t = 0; t < r; t++)
             piv[t] = E->colperm[t];
 
-    /* U: the leading r x r block of W, upper triangular */
-    if (E->lumode && E->LU != NULL)
-        for (t = 0; t < r; t++)
-            memcpy(nmod_mat_entry_ptr(E->LU, t, t), nmod_mat_entry_ptr(E->W, t, t),
-                   (r - t) * sizeof(ulong));
+    /* U and L, packed in the leading r x r block of W */
+    if (LU != NULL && r > 0)
+    {
+        nmod_mat_t Wb, Lb;
+
+        FLINT_ASSERT(E->lumode && E->bpos != NULL);
+        FLINT_ASSERT(LU->r >= r && LU->c >= r);
+
+        nmod_mat_window_init(Wb, E->W, 0, 0, r, r);
+        nmod_mat_window_init(Lb, LU, 0, 0, r, r);
+        nmod_mat_set(Lb, Wb);
+        nmod_mat_window_clear(Wb);
+        nmod_mat_window_clear(Lb);
+    }
 }
