@@ -179,11 +179,18 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     slong * crun, * roff, * rlist, * bsrc, * clog, * cstep, * bprev;
     char * state, * indep;
     int dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE);
+    /* rows generated at the same step in one batch
+       (_nmod_mat_krylov_op_apply): dense and mosaic companion kinds; the
+       Jordan kinds apply the operator row by row from the source row,
+       without copies */
+    int batch = _nmod_mat_krylov_op_batch(op);
     nmod_mat_t own, Wk, X, Xk, S, O, Sc, Oc;
     _krylov_pow_cache_struct C;
 
     if (op->D != D)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis: incompatible dimensions\n");
+
+    FLINT_ASSERT(op->mod.n == V->mod.n);
 
     /* a new engine for rows of length D */
     FLINT_ASSERT(E->D == D && E->r == 0 && !E->pending && E->chunk >= 1);
@@ -219,6 +226,8 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
        chunks with at most powruns indices (0: no limit) */
     logpow = 0;
     powruns = 0;
+    /* only for a dense M: a power of a mosaic companion matrix has fewer unit
+       rows, and would be a dense product */
     if (dense)
     {
         if (op->logpow < 0)
@@ -329,7 +338,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     FLINT_ASSERT(work->r >= _nmod_mat_krylov_basis_iter_nrows(op, chunk)
                  && work->c >= D && work->mod.n == p);
 
-    u = dense ? chunk : 0;
+    u = batch ? chunk : 0;
     nmod_mat_window_init(X, work, 0, 0, chunk, D);
     nmod_mat_window_init(S, work, chunk, 0, chunk + u, D);
     nmod_mat_window_init(O, work, chunk + u, 0, chunk + 2 * u, D);
@@ -395,7 +404,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
                 memcpy(nmod_mat_entry_ptr(X, a, 0),
                        nmod_mat_entry_ptr(V, ci[a], 0), D * sizeof(ulong));
 
-        if (dense)
+        if (batch)
         {
             /* row a, at position cdepth[a] of the run of its index, is
                computed from the row at distance q = 2^clog[a] in the run
@@ -496,7 +505,10 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
                             D * sizeof(ulong));
                     }
 
-                    nmod_mat_mul(Oc, Sc, _krylov_pow_cache_get(&C, tt));
+                    if (dense)
+                        nmod_mat_mul(Oc, Sc, _krylov_pow_cache_get(&C, tt));
+                    else
+                        _nmod_mat_krylov_op_apply(Oc, Sc, op);
 
                     for (u = 0; u < c; u++)
                         memcpy(nmod_mat_entry_ptr(X, L[u], 0),
@@ -608,7 +620,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
                 if (e == 0)
                     memcpy(nmod_mat_entry_ptr(T, i, 0),
                            nmod_mat_entry_ptr(V, i, 0), D * sizeof(ulong));
-                else if (!dense)
+                else if (!batch)
                     _nmod_mat_krylov_op_apply_vec(nmod_mat_entry_ptr(T, i, 0),
                             nmod_mat_entry_ptr(B, last[i], 0), op);
                 else
@@ -645,7 +657,10 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
             for (u = 0; u < c; u++)
                 memcpy(nmod_mat_entry_ptr(Sc, u, 0),
                        nmod_mat_entry_ptr(B, last[heap[u]], 0), D * sizeof(ulong));
-            nmod_mat_mul(Oc, Sc, op->M);
+            if (dense)
+                nmod_mat_mul(Oc, Sc, op->M);
+            else
+                _nmod_mat_krylov_op_apply(Oc, Sc, op);
             for (u = 0; u < c; u++)
                 memcpy(nmod_mat_entry_ptr(T, heap[u], 0),
                        nmod_mat_entry_ptr(Oc, u, 0), D * sizeof(ulong));
@@ -769,6 +784,8 @@ _nmod_mat_krylov_basis_naive(nmod_mat_t B, slong * rows, slong * exps,
     char * indep;
     nmod_mat_t K, X;
 
+    FLINT_ASSERT(op->mod.n == V->mod.n);
+
     beta = flint_malloc((m + 1) * sizeof(slong));
     _nmod_mat_krylov_degrees(beta, m, degrees, D, 0);
     N = _nmod_mat_krylov_nrows(m, beta);
@@ -844,6 +861,27 @@ nmod_mat_krylov_basis_jordan(nmod_mat_t B, slong * rows, slong * exps,
 
     if (op->D != V->c)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_jordan: incompatible dimensions\n");
+
+    r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
+                                       NULL, NULL, V, op, shift, degrees, 0);
+    _nmod_mat_krylov_op_clear(op);
+
+    return r;
+}
+
+slong
+nmod_mat_krylov_basis_mosaic_companion(nmod_mat_t B, slong * rows,
+        slong * exps, const nmod_mat_t V, const nmod_mat_t Mtop,
+        const slong * sizes, slong nchains, const slong * perm,
+        const slong * shift, const slong * degrees)
+{
+    _nmod_mat_krylov_op_t op;
+    slong r;
+
+    _nmod_mat_krylov_op_init_mosaic_companion(op, Mtop, sizes, nchains, perm);
+
+    if (op->D != V->c)
+        flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_mosaic_companion: incompatible dimensions\n");
 
     r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
                                        NULL, NULL, V, op, shift, degrees, 0);

@@ -72,9 +72,9 @@
     64 bytes, not zeroed).
 */
 
-/* gather the columns cols[0..c) of A (rows 0..r) into the r x c matrix G */
-static void
-_gather_cols(nmod_mat_t G, const nmod_mat_t A, const slong * cols, slong r, slong c)
+void
+_nmod_mat_krylov_gather_cols(nmod_mat_t G, const nmod_mat_t A,
+        const slong * cols, slong r, slong c)
 {
     slong u, t;
 
@@ -334,7 +334,7 @@ _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E)
         if (r > 0)
         {
             nmod_mat_window_init(Wf, W, 0, r, r, D);
-            _gather_cols(Wq, Wf, Q, r, kk);
+            _nmod_mat_krylov_gather_cols(Wq, Wf, Q, r, kk);
         }
 
         if (G != NULL)

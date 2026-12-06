@@ -403,6 +403,31 @@ int _nmod_mat_charpoly_lnz_block_krylov(nmod_poly_t cp, const nmod_mat_t A, slon
  * ::nmod_poly_mat_interpolant_basis_krylov and
  * ::nmod_poly_mat_mpade_basis_krylov.
  *
+ * <b>Mosaic companion matrices.</b> The functions with suffix
+ * `_mosaic_companion` take for `M` a matrix whose rows are unit vectors
+ * except `nchains` of them: the positions `0, ..., D-1` are split into
+ * `nchains` chains, chain `b` having `sizes[b] = d_b > 0` positions
+ * (`sizes == NULL`: all one), which are, from its bottom to its top,
+ * `perm[o_b], ..., perm[o_b + d_b - 1]` with `o_b = d_0 + ... + d_{b-1}`
+ * (`perm` is a permutation of `0, ..., D-1`; `perm == NULL`: the identity),
+ * and `D = d_0 + ... + d_{nchains-1}`. The row of `M` at a position which
+ * is not a top is the unit vector of the next position of its chain; the
+ * row at the top of chain `b` is row `b` of `Mtop` (`nchains x D`). With
+ * contiguous chains, `M` is a block companion matrix whose blocks have
+ * unequal sizes, hence the name, as for mosaic Hankel matrices; up to
+ * transposition and a permutation of the basis, it is a shifted Hessenberg
+ * matrix (Pernet and Storjohann, ISSAC 2007). This is the matrix of
+ * the multiplication by a variable `x` in a monomial basis closed under
+ * division, with one chain `c, x c, ..., x^{d-1} c` per monomial `c` of the
+ * basis not divisible by `x`; for example, with one chain per block, the
+ * block diagonal matrix of companion matrices. A row is multiplied by `M`
+ * in `O(nchains D)` operations. Identifying the chain `b` of columns of
+ * `V_i` with the coefficients of a polynomial of degree less than `d_b`,
+ * the matrix `diag(x^{d_b}) - Mtop(x)` (column `a` of row `b` of `Mtop(x)`
+ * being the polynomial of the entries of row `b` of `Mtop` on chain `a`) is
+ * the kernel basis of the unit vectors at the bottoms of the chains, for the
+ * shift `-d`.
+ *
  * <b>Conventions.</b>
  * - The modulus must be prime.
  * - `shift == NULL` means the zero shift; `degrees == NULL` means `beta[i] =
@@ -537,6 +562,46 @@ slong nmod_mat_krylov_kernel_jordan(nmod_mat_t R,
                                     slong nblocks,
                                     const slong * shift,
                                     const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_matrix, for a mosaic companion matrix `M`
+ * given by `Mtop`, `sizes`, `nchains` and `perm` (see @ref KrylovMatrices).
+ * An exception is raised if a size is not positive, if `Mtop` is not
+ * `nchains x D` or if `perm` is not a permutation. */
+void nmod_mat_krylov_matrix_mosaic_companion(nmod_mat_t K,
+                                             const nmod_mat_t V,
+                                             const nmod_mat_t Mtop,
+                                             const slong * sizes,
+                                             slong nchains,
+                                             const slong * perm,
+                                             const slong * shift,
+                                             const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_basis, for a mosaic companion matrix `M`
+ * (see ::nmod_mat_krylov_matrix_mosaic_companion). */
+slong nmod_mat_krylov_basis_mosaic_companion(nmod_mat_t B,
+                                             slong * rows,
+                                             slong * exps,
+                                             const nmod_mat_t V,
+                                             const nmod_mat_t Mtop,
+                                             const slong * sizes,
+                                             slong nchains,
+                                             const slong * perm,
+                                             const slong * shift,
+                                             const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_kernel, for a mosaic companion matrix `M`
+ * (see ::nmod_mat_krylov_matrix_mosaic_companion). */
+slong nmod_mat_krylov_kernel_mosaic_companion(nmod_mat_t R,
+                                              slong * rows,
+                                              slong * exps,
+                                              slong * deltas,
+                                              const nmod_mat_t V,
+                                              const nmod_mat_t Mtop,
+                                              const slong * sizes,
+                                              slong nchains,
+                                              const slong * perm,
+                                              const slong * shift,
+                                              const slong * degrees);
 
 //@} // doxygen group: Krylov matrices, bases and kernels
 

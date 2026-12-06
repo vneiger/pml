@@ -35,14 +35,20 @@
                      the generic profile (default) against max(1, f_i)
                      alone, uniform, staggered, random and Hermite shifts,
                      D up to Dmax: p-krylov budget [bits] [Dmax]
+      mode = mosaic  mosaic companion operator against the same
+                     matrix given dense, for balanced chains (D/t = 4, 16,
+                     64) and the chains of complete intersections, D up to
+                     Dmax: p-krylov mosaic [bits] [Dmax]
 
     Times in seconds; "mul" is the time of nmod_mat_mul for D x D
     matrices.
 
-    The input matrices of the timed Krylov calls (M and V) are allocated by
+    The input matrices of the timed Krylov calls (M and V, and the matrix R
+    of the mosaic companion operator in mode mosaic) are allocated by
     _nmod_mat_krylov_work_init, which puts each of their rows on 64 bytes,
     as for the workspaces of the library, and does not zero them: each is
-    filled by nmod_mat_rand before it is read. With nmod_mat_init, their
+    written in full before it is read, by nmod_mat_rand (or, for M in mode
+    mosaic, by _nmod_mat_krylov_op_get_dense). With nmod_mat_init, their
     alignment depended on the earlier allocations of the process, and some
     timings differed by up to 15% between two builds doing the same
     arithmetic.
@@ -52,6 +58,7 @@
 #include <string.h>
 #include <flint/profiler.h>
 #include <flint/ulong_extras.h>
+#include <flint/perm.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_poly.h>
 #include <flint/nmod_mat.h>
@@ -530,6 +537,177 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
     }
 }
 
+/*
+    Chains of the generic complete intersection of r forms of degree d
+    (Lefschetz strings of its Hilbert function h, the coefficients of
+    ((1 - z^d) / (1 - z))^r, of degree s = r (d - 1)): for i <= s / 2,
+    h_i - h_{i-1} chains of length s - 2 i + 1. Writes the sizes, returns
+    the number of chains (sizes NULL: only counts); *D receives the sum.
+*/
+static slong
+_ci_chains(slong * sizes, slong * D, slong d, slong r)
+{
+    slong s = r * (d - 1), i, j, k, t = 0;
+    slong * h = flint_calloc(s + 2, sizeof(slong));
+
+    h[0] = 1;
+    for (k = 0; k < r; k++)
+        for (i = s; i >= 0; i--)
+            for (j = 1; j < d && j <= i; j++)
+                h[i] += h[i - j];
+
+    *D = 0;
+    for (i = 0; 2 * i <= s; i++)
+    {
+        slong n = h[i] - ((i > 0) ? h[i - 1] : 0);
+        for (k = 0; k < n; k++)
+        {
+            if (sizes != NULL)
+                sizes[t] = s - 2 * i + 1;
+            t++;
+            *D += s - 2 * i + 1;
+        }
+    }
+
+    flint_free(h);
+    return t;
+}
+
+/*
+    Mosaic companion operator (random R, contiguous or randomly permuted
+    chains) against the same matrix given dense (default parameters): basis
+    (row echelon form) and kernel (automatic method), uniform shift with
+    m = 1 and m = 4, Hermite shift with m = 4. Times in seconds, and
+    dense / mosaic companion; the outputs of both are compared.
+*/
+static void
+profile_mosaic(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
+{
+    /* balanced: D, D/t; complete intersections: d, r */
+    slong bal[][2] = {{256, 4}, {256, 16}, {256, 64}, {1024, 4}, {1024, 16},
+                      {1024, 64}};
+    slong ci[][2] = {{2, 8}, {4, 4}, {16, 2}, {2, 10}, {4, 5}, {10, 3},
+                     {32, 2}};
+    slong nbal = 6, nci = 7;
+    slong k, lay, cfg, i;
+    ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
+
+    flint_printf("mosaic companion operator against dense, %wu-bit prime\n",
+                 bits);
+    flint_printf("profile          D     t layout   m shift   basis: dense    comp  ratio"
+                 "   kernel: dense    comp  ratio\n");
+
+    for (k = 0; k < nbal + nci; k++)
+    {
+        slong D, t, * sizes;
+        char name[32];
+
+        if (k < nbal)
+        {
+            D = bal[k][0];
+            t = D / bal[k][1];
+            flint_sprintf(name, "D/t=%wd", bal[k][1]);
+        }
+        else
+        {
+            t = _ci_chains(NULL, &D, ci[k - nbal][0], ci[k - nbal][1]);
+            flint_sprintf(name, "CI(%wd,%wd)", ci[k - nbal][0], ci[k - nbal][1]);
+        }
+
+        if (D > Dmax)
+            continue;
+
+        sizes = flint_malloc(t * sizeof(slong));
+        if (k < nbal)
+            for (i = 0; i < t; i++)
+                sizes[i] = bal[k][1];
+        else
+            _ci_chains(sizes, &D, ci[k - nbal][0], ci[k - nbal][1]);
+
+        for (lay = 0; lay < 2; lay++)
+        {
+            slong * perm = NULL;
+            nmod_mat_t R, Rraw, M, Mraw;
+            _nmod_mat_krylov_op_t opc, opd;
+
+            if (lay == 1)
+            {
+                perm = flint_malloc(D * sizeof(slong));
+                _perm_randtest(perm, D, state);
+            }
+
+            _nmod_mat_krylov_work_init(R, Rraw, t, D, mod);
+            _nmod_mat_krylov_work_init(M, Mraw, D, D, mod);
+            nmod_mat_rand(R, state);
+            _nmod_mat_krylov_op_init_mosaic_companion(opc, R, sizes, t, perm);
+            _nmod_mat_krylov_op_get_dense(M, opc);
+            _nmod_mat_krylov_op_init_dense(opd, M);
+
+            for (cfg = 0; cfg < 3; cfg++)
+            {
+                slong m = (cfg == 0) ? 1 : 4, r1 = 0, r2 = 0;
+                slong * shift = flint_malloc(m * sizeof(slong));
+                slong * rows = flint_malloc(2 * D * sizeof(slong));
+                slong * exps = flint_malloc(2 * D * sizeof(slong));
+                slong * deltas = flint_malloc(2 * m * sizeof(slong));
+                nmod_mat_t V, Vraw, B, K1, K2;
+                double tbd, tbc, tkd, tkc;
+                int ok, bad;
+
+                for (i = 0; i < m; i++)
+                    shift[i] = (cfg == 2) ? i * (D + 1) : 0;
+                _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
+                nmod_mat_init(B, D, D, p);
+                nmod_mat_init(K1, m, D, p);
+                nmod_mat_init(K2, m, D, p);
+                nmod_mat_rand(V, state);
+
+                TIME_IT(tbd, _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL,
+                            NULL, NULL, NULL, &ok, V, opd, shift, NULL, 0));
+                TIME_IT(tbc, _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL,
+                            NULL, NULL, NULL, &ok, V, opc, shift, NULL, 0));
+                TIME_IT(tkd, r1 = _nmod_mat_krylov_kernel(K1, rows, exps, deltas, V, opd,
+                            shift, NULL, 0, _NMOD_MAT_KRYLOV_KERNEL_AUTO));
+                TIME_IT(tkc, r2 = _nmod_mat_krylov_kernel(K2, rows + D, exps + D,
+                            deltas + m, V, opc, shift, NULL, 0,
+                            _NMOD_MAT_KRYLOV_KERNEL_AUTO));
+
+                bad = (r1 != r2) || !nmod_mat_equal(K1, K2);
+                for (i = 0; i < r1 && !bad; i++)
+                    bad = rows[i] != rows[D + i] || exps[i] != exps[D + i];
+                for (i = 0; i < m && !bad; i++)
+                    bad = deltas[i] != deltas[m + i];
+
+                flint_printf("%-12s %5wd %5wd %-6s %3wd %s   %.2e %.2e %6.2f   %.2e %.2e %6.2f%s\n",
+                    name, D, t, lay ? "perm" : "contig", m, cfg == 2 ? "herm " : "unif ",
+                    tbd, tbc, tbd / tbc, tkd, tkc, tkd / tkc, bad ? "  MISMATCH" : "");
+                fflush(stdout);
+
+                _nmod_mat_krylov_work_clear(V, Vraw);
+                nmod_mat_clear(B);
+                nmod_mat_clear(K1);
+                nmod_mat_clear(K2);
+                flint_free(shift);
+                flint_free(rows);
+                flint_free(exps);
+                flint_free(deltas);
+            }
+
+            _nmod_mat_krylov_op_clear(opc);
+            _nmod_mat_krylov_op_clear(opd);
+            _nmod_mat_krylov_work_clear(R, Rraw);
+            _nmod_mat_krylov_work_clear(M, Mraw);
+            if (perm != NULL)
+                flint_free(perm);
+        }
+
+        flint_free(sizes);
+    }
+}
+
 static void
 profile_hp(flint_bitcnt_t bits, flint_rand_t state)
 {
@@ -692,8 +870,11 @@ main(int argc, char ** argv)
         profile_pow(bits, (argc > 3) ? atol(argv[3]) : 1600, state);
     else if (!strcmp(mode, "budget"))
         profile_budget(bits, (argc > 3) ? atol(argv[3]) : 1024, state);
+    else if (!strcmp(mode, "mosaic"))
+        profile_mosaic(bits, (argc > 3) ? atol(argv[3]) : 1024, state);
     else
-        flint_printf("unknown mode %s (dense, hp, interp, chunk, kernel, pow, budget)\n", mode);
+        flint_printf("unknown mode %s (dense, hp, interp, chunk, kernel, pow, "
+                     "budget, mosaic)\n", mode);
 
     flint_rand_clear(state);
     flint_cleanup_master();

@@ -25,6 +25,8 @@ _nmod_mat_krylov_matrix(nmod_mat_t K, slong * rows, slong * exps,
     if (op->D != D)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_matrix: incompatible dimensions\n");
 
+    FLINT_ASSERT(op->mod.n == V->mod.n);
+
     N = _nmod_mat_krylov_nrows(m, degrees);
 
     if (K->r != N || K->c != D)
@@ -53,7 +55,10 @@ _nmod_mat_krylov_matrix(nmod_mat_t K, slong * rows, slong * exps,
 
     if (D > 0)
     {
-        if (op->kind == _NMOD_MAT_KRYLOV_DENSE)
+        /* dense and mosaic companion kinds: one batch per exponent;
+           Jordan kinds: row by row from the source row, without copies */
+        if (op->kind == _NMOD_MAT_KRYLOV_DENSE
+                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION)
         {
             nmod_mat_t S, O;
             slong c, u, * act;
@@ -86,7 +91,7 @@ _nmod_mat_krylov_matrix(nmod_mat_t K, slong * rows, slong * exps,
                            nmod_mat_entry_ptr(K, pos[off[act[u]] + e - 1], 0),
                            D * sizeof(ulong));
 
-                nmod_mat_mul(O, S, op->M);
+                _nmod_mat_krylov_op_apply(O, S, op);
 
                 for (u = 0; u < c; u++)
                     memcpy(nmod_mat_entry_ptr(K, pos[off[act[u]] + e], 0),
@@ -153,6 +158,26 @@ nmod_mat_krylov_matrix_jordan(nmod_mat_t K, const nmod_mat_t V,
 
     if (op->D != V->c)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_matrix_jordan: incompatible dimensions\n");
+
+    beta = flint_malloc((V->r + 1) * sizeof(slong));
+    _nmod_mat_krylov_degrees(beta, V->r, degrees, V->c, 0);
+    _nmod_mat_krylov_matrix(K, NULL, NULL, V, op, shift, beta);
+    _nmod_mat_krylov_op_clear(op);
+    flint_free(beta);
+}
+
+void
+nmod_mat_krylov_matrix_mosaic_companion(nmod_mat_t K, const nmod_mat_t V,
+        const nmod_mat_t Mtop, const slong * sizes, slong nchains,
+        const slong * perm, const slong * shift, const slong * degrees)
+{
+    _nmod_mat_krylov_op_t op;
+    slong * beta;
+
+    _nmod_mat_krylov_op_init_mosaic_companion(op, Mtop, sizes, nchains, perm);
+
+    if (op->D != V->c)
+        flint_throw(FLINT_ERROR, "nmod_mat_krylov_matrix_mosaic_companion: incompatible dimensions\n");
 
     beta = flint_malloc((V->r + 1) * sizeof(slong));
     _nmod_mat_krylov_degrees(beta, V->r, degrees, V->c, 0);

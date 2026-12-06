@@ -36,12 +36,29 @@ extern "C" {
     x_b I + Z with Z the upper shift matrix (ones on the superdiagonal), so
     that on the row vector v of length D_b, (v (x_b I + Z))_c = x_b v_c +
     v_{c-1} (with v_{-1} = 0).
+
+    Mosaic companion kind: the D positions are split into t chains;
+    chain b has d_b >= 1 positions, from its bottom to its top, listed as
+    the entries perm[o_b], ..., perm[o_b + d_b - 1] of a permutation perm
+    of 0, ..., D-1, with o_b = d_0 + ... + d_{b-1} (perm == NULL: the
+    identity, the chains are then contiguous). The row of M at a position
+    which is not a top is the unit vector of the next position of its
+    chain; the row of M at the top of chain b is row b of a t x D matrix
+    R (the flat layout of the general rows). So, for a row vector v,
+    v M = shiftdrop(v) + top(v) R, where shiftdrop moves each entry to the
+    next position of its chain and drops the tops, and top(v) is the
+    vector (v at the top of chain b)_b. This is the matrix of the
+    multiplication by a variable in a monomial basis closed under
+    division, one chain per monomial not divisible by this variable;
+    several such operators can share one ordering of the basis, each with
+    its own chains (perm).
 */
 
 #define _NMOD_MAT_KRYLOV_DENSE 0     /* dense matrix */
 #define _NMOD_MAT_KRYLOV_SHIFT 1     /* Jordan, all eigenvalues zero */
 #define _NMOD_MAT_KRYLOV_DIAGONAL 2  /* Jordan, all blocks of size one */
 #define _NMOD_MAT_KRYLOV_JORDAN 3    /* Jordan, general */
+#define _NMOD_MAT_KRYLOV_MOSAIC_COMPANION 4 /* mosaic companion */
 
 typedef struct
 {
@@ -64,9 +81,20 @@ typedef struct
                                    from the generic profile until an index
                                    stops before its predicted rows, 0 never
                                    (max(1, f_i) only), 2 always (tests) */
-    slong nblocks;              /* Jordan kinds: number of blocks */
+    slong nblocks;              /* Jordan kinds: number of blocks; mosaic
+                                   companion kind: number of chains t */
     nn_ptr eig;                 /* eigenvalues (reduced), NULL for SHIFT */
-    slong * off;                /* block offsets, nblocks + 1 entries */
+    slong * off;                /* block or chain offsets, nblocks + 1
+                                   entries (chain order) */
+    const nmod_mat_struct * R;  /* mosaic companion kind: the t x D matrix
+                                   of the rows of M at the tops
+                                   (referenced) */
+    slong * top;                /* mosaic companion kind: position of the
+                                   top of each chain (t entries) */
+    slong * upos, * usrc;       /* mosaic companion kind, chains not
+                                   contiguous: (v M)[upos[u]] gets
+                                   v[usrc[u]] for u < D - t; NULL if
+                                   contiguous */
 }
 _nmod_mat_krylov_op_struct;
 
@@ -78,11 +106,43 @@ void _nmod_mat_krylov_op_init_dense(_nmod_mat_krylov_op_t op,
         const nmod_mat_t M);
 void _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op,
         nn_srcptr eig, const slong * sizes, slong nblocks, nmod_t mod);
+
+/*
+    Mosaic companion kind (see above): nchains chains of sizes
+    sizes[0..nchains) (NULL: all of size one), positions given by perm (D
+    entries, NULL: the identity), R the nchains x D matrix of the rows of M
+    at the tops (reduced entries), which the operator references; sizes
+    and perm are copied. D is the sum of the sizes. Throws if a size is not
+    positive, if R is not nchains x D or if perm is not a permutation of
+    0, ..., D-1. No powers of M are used (logpow is ignored) and mpdeg = D.
+*/
+void _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
+        const nmod_mat_t R, const slong * sizes, slong nchains,
+        const slong * perm);
+
 void _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op);
 
-/* out = in * M, single row, out and in must not overlap (Jordan kinds) */
+/* out = in * M, single row, out and in must not overlap (not the dense
+   kind) */
 void _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
         const _nmod_mat_krylov_op_t op);
+
+/*
+    Out = In * M for c x D matrices (windows allowed), Out and In not
+    overlapping, any kind: one product by M for the dense kind; for the
+    mosaic companion kind, the tops of the c rows times R, in one product
+    or row by row (see krylov_op.c), plus shiftdrop; row by row otherwise.
+*/
+void _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
+        const _nmod_mat_krylov_op_t op);
+
+/* M (D x D) is set to the matrix of the operator */
+void _nmod_mat_krylov_op_get_dense(nmod_mat_t M,
+        const _nmod_mat_krylov_op_t op);
+
+/* gathers the columns cols[0..c) of A (rows 0..r) into the r x c matrix G */
+void _nmod_mat_krylov_gather_cols(nmod_mat_t G, const nmod_mat_t A,
+        const slong * cols, slong r, slong c);
 
 /*
     Binary min-heap of row indices i, ordered by (key[i], i); h has room
@@ -426,11 +486,12 @@ slong _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
     at least _nmod_mat_krylov_basis_iter_nrows(op, E->chunk) rows, for the
     modulus of V: the chunk X in the first E->chunk rows and, for the
     operators whose rows are generated by batches
-    (_nmod_mat_krylov_op_batch: dense kind), the sources S and the products
-    O of at most E->chunk rows in the next 2 E->chunk rows. For these
-    operators, the product of the c <= min(m, D) rows of T after the full
-    rank is done in S and O if c <= E->chunk, and otherwise in a block of
-    2 c rows allocated for it (see krylov_basis.c).
+    (_nmod_mat_krylov_op_batch: dense and mosaic companion kinds), the
+    sources S and the products O of at most E->chunk rows in the next
+    2 E->chunk rows. For these operators, the product of the
+    c <= min(m, D) rows of T after the full rank is done in S and O if
+    c <= E->chunk, and otherwise in a block of 2 c rows allocated for it
+    (see krylov_basis.c).
 */
 slong _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows,
         slong * exps, slong * deltas, nmod_mat_t T, int * ok,
@@ -443,7 +504,8 @@ slong _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows,
 FLINT_FORCE_INLINE int
 _nmod_mat_krylov_op_batch(const _nmod_mat_krylov_op_t op)
 {
-    return op->kind == _NMOD_MAT_KRYLOV_DENSE;
+    return op->kind == _NMOD_MAT_KRYLOV_DENSE
+           || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION;
 }
 
 FLINT_FORCE_INLINE slong
