@@ -38,6 +38,14 @@
 
     Times in seconds; "mul" is the time of nmod_mat_mul for D x D
     matrices.
+
+    The input matrices of the timed Krylov calls (M and V) are allocated by
+    _nmod_mat_krylov_work_init, which puts each of their rows on 64 bytes,
+    as for the workspaces of the library, and does not zero them: each is
+    filled by nmod_mat_rand before it is read. With nmod_mat_init, their
+    alignment depended on the earlier allocations of the process, and some
+    timings differed by up to 15% between two builds doing the same
+    arithmetic.
 */
 
 #include <stdlib.h>
@@ -113,6 +121,9 @@ profile_dense(flint_bitcnt_t bits, flint_rand_t state)
     slong Ds[] = {50, 100, 200, 400, 800, 0};
     slong k, j, s;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("dense random M, %wu-bit prime\n", bits);
     flint_printf("    D     m  shift     mul    basis  doubling  kernel   (basis/mul  kernel/mul  doubling/basis)\n");
@@ -136,7 +147,7 @@ profile_dense(flint_bitcnt_t bits, flint_rand_t state)
                 slong * rows = flint_malloc(D * sizeof(slong));
                 slong * exps = flint_malloc(D * sizeof(slong));
                 slong * deltas = flint_malloc(m * sizeof(slong));
-                nmod_mat_t V, M, B, R;
+                nmod_mat_t V, Vraw, M, Mraw, B, R;
                 _nmod_mat_krylov_op_t op;
                 double tb, td, tk;
                 int ok;
@@ -150,8 +161,8 @@ profile_dense(flint_bitcnt_t bits, flint_rand_t state)
                 for (i = 0; i < m; i++)
                     shift[i] = (s == 0) ? 0 : i * (D + 1);
 
-                nmod_mat_init(V, m, D, p);
-                nmod_mat_init(M, D, D, p);
+                _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
+                _nmod_mat_krylov_work_init(M, Mraw, D, D, mod);
                 nmod_mat_init(B, D, D, p);
                 nmod_mat_init(R, m, D, p);
                 nmod_mat_rand(V, state);
@@ -170,8 +181,8 @@ profile_dense(flint_bitcnt_t bits, flint_rand_t state)
                     tb / tmul, tk / tmul, td / tb, r);
 
                 _nmod_mat_krylov_op_clear(op);
-                nmod_mat_clear(V);
-                nmod_mat_clear(M);
+                _nmod_mat_krylov_work_clear(V, Vraw);
+                _nmod_mat_krylov_work_clear(M, Mraw);
                 nmod_mat_clear(B);
                 nmod_mat_clear(R);
                 flint_free(shift);
@@ -200,6 +211,9 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
     slong lps[] = {1, 2, 3, 4, 5, 7};
     slong nlp = 6, k, c, l, i;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("powers of M for generating rows, dense random M, %wu-bit prime\n", bits);
     flint_printf("rho1, rho8: time of D rows as products of 1 or 8 rows by M, relative to mul\n");
@@ -225,7 +239,7 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
             slong * exps0 = flint_malloc(D * sizeof(slong));
             slong * rows = flint_malloc(D * sizeof(slong));
             slong * exps = flint_malloc(D * sizeof(slong));
-            nmod_mat_t V, M, B;
+            nmod_mat_t V, Vraw, M, Mraw, B;
             _nmod_mat_krylov_op_t op;
             double t0, t;
             int ok, bad = 0;
@@ -233,8 +247,8 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
             for (i = 0; i < m; i++)
                 shift[i] = cfg_herm[c] ? i * (D + 1) : 0;
 
-            nmod_mat_init(V, m, D, p);
-            nmod_mat_init(M, D, D, p);
+            _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
+            _nmod_mat_krylov_work_init(M, Mraw, D, D, mod);
             nmod_mat_init(B, D, D, p);
             nmod_mat_rand(V, state);
             nmod_mat_rand(M, state);
@@ -278,8 +292,8 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
             flint_printf("%s\n", bad ? "  MISMATCH" : "");
 
             _nmod_mat_krylov_op_clear(op);
-            nmod_mat_clear(V);
-            nmod_mat_clear(M);
+            _nmod_mat_krylov_work_clear(V, Vraw);
+            _nmod_mat_krylov_work_clear(M, Mraw);
             nmod_mat_clear(B);
             flint_free(shift);
             flint_free(rows0);
@@ -306,6 +320,9 @@ profile_kernel(flint_bitcnt_t bits, flint_rand_t state)
     slong den[] = {16, 8, 4, 2, 1, 1, 1, 0};
     slong k, c, kind;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("compact kernel: reduced (G) vs row echelon basis (LU), %wu-bit prime\n", bits);
     flint_printf(" kind     D     m        track           lu     lu/track  auto/track\n");
@@ -325,12 +342,14 @@ profile_kernel(flint_bitcnt_t bits, flint_rand_t state)
                 slong * rows = flint_malloc(D * sizeof(slong));
                 slong * exps = flint_malloc(D * sizeof(slong));
                 slong * deltas = flint_malloc(m * sizeof(slong));
-                nmod_mat_t V, M, R;
+                nmod_mat_t V, Vraw, M, Mraw, R;
                 _nmod_mat_krylov_op_t op;
                 double t1, t2, t0;
 
-                nmod_mat_init(V, m, D, p);
-                nmod_mat_init(M, D, D, p);
+                /* M is only read with the dense operator, after
+                   nmod_mat_rand */
+                _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
+                _nmod_mat_krylov_work_init(M, Mraw, D, D, mod);
                 nmod_mat_init(R, m, D, p);
                 nmod_mat_rand(V, state);
                 if (kind == 0)
@@ -366,8 +385,8 @@ profile_kernel(flint_bitcnt_t bits, flint_rand_t state)
                     kind == 0 ? "hp" : "dense", D, m, t1, t2, t2 / t1, t0 / t1);
 
                 _nmod_mat_krylov_op_clear(op);
-                nmod_mat_clear(V);
-                nmod_mat_clear(M);
+                _nmod_mat_krylov_work_clear(V, Vraw);
+                _nmod_mat_krylov_work_clear(M, Mraw);
                 nmod_mat_clear(R);
                 flint_free(rows);
                 flint_free(exps);
@@ -397,6 +416,9 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
     const char * shname[] = {"unif", "stag", "rand", "herm"};
     slong k, kind, c, sh, i;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("budget from the generic profile (default) against max(1, f_i), %wu-bit prime\n", bits);
     flint_printf(" kind     D     m shift   kernel     basis   (time predict=0 / predict=1)\n");
@@ -406,12 +428,13 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
     {
         slong D = Ds[k];
         slong ms[4];
-        nmod_mat_t M;
+        nmod_mat_t M, Mraw;
         _nmod_mat_krylov_op_t op;
 
         ms[0] = 1; ms[1] = D / 16; ms[2] = D / 4; ms[3] = D;
 
-        nmod_mat_init(M, D, D, p);
+        /* M is only read with the dense operator, after nmod_mat_rand */
+        _nmod_mat_krylov_work_init(M, Mraw, D, D, mod);
         if (kind == 0)
         {
             nmod_mat_rand(M, state);
@@ -431,7 +454,7 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
         {
             slong m = ms[c], q, rep, r0 = 0, r1 = 0;
             slong * shift, * rows0, * exps0, * deltas0, * rows1, * exps1, * deltas1;
-            nmod_mat_t V, R0, R1, B;
+            nmod_mat_t V, Vraw, R0, R1, B;
             double tk[2] = {1e300, 1e300}, tb[2] = {1e300, 1e300}, t;
             int bad = 0;
 
@@ -450,7 +473,7 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
                 shift[i] = (sh == 0) ? 0 : (sh == 1) ? i * q
                          : (sh == 2) ? (slong) n_randint(state, 2 * D / m + 1) : i * (D + 1);
 
-            nmod_mat_init(V, m, D, p);
+            _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
             nmod_mat_init(R0, m, D, p);
             nmod_mat_init(R1, m, D, p);
             nmod_mat_init(B, D, D, p);
@@ -489,7 +512,7 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
                     shname[sh], tk[0] / tk[1], tb[0] / tb[1], bad ? "  MISMATCH" : "");
             fflush(stdout);
 
-            nmod_mat_clear(V);
+            _nmod_mat_krylov_work_clear(V, Vraw);
             nmod_mat_clear(R0);
             nmod_mat_clear(R1);
             nmod_mat_clear(B);
@@ -503,7 +526,7 @@ profile_budget(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
         }
 
         _nmod_mat_krylov_op_clear(op);
-        nmod_mat_clear(M);
+        _nmod_mat_krylov_work_clear(M, Mraw);
     }
 }
 
@@ -563,6 +586,9 @@ profile_interp(flint_bitcnt_t bits, flint_rand_t state)
                         {512, 128}, {0, 0}};
     slong k, j;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("interpolation at D points (shifted Popov basis), %wu-bit prime\n", bits);
     flint_printf("    m      D      mul   interpolant_basis_krylov  (/mul)\n");
@@ -571,11 +597,11 @@ profile_interp(flint_bitcnt_t bits, flint_rand_t state)
     {
         slong m = cases[k][0], D = cases[k][1];
         nn_ptr pts = _nmod_vec_init(D);
-        nmod_mat_t V;
+        nmod_mat_t V, Vraw;
         nmod_poly_mat_t P;
         double t, tmul;
 
-        nmod_mat_init(V, m, D, p);
+        _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
         nmod_mat_rand(V, state);
         nmod_poly_mat_init(P, m, m, p);
         for (j = 0; j < D; j++)
@@ -586,7 +612,7 @@ profile_interp(flint_bitcnt_t bits, flint_rand_t state)
 
         flint_printf("%5wd %6wd  %.2e  %.2e  (%6.2f)\n", m, D, tmul, t, t / tmul);
 
-        nmod_mat_clear(V);
+        _nmod_mat_krylov_work_clear(V, Vraw);
         nmod_poly_mat_clear(P);
         _nmod_vec_clear(pts);
     }
@@ -599,6 +625,9 @@ profile_chunk(flint_bitcnt_t bits, flint_rand_t state)
     slong chunks[] = {16, 32, 64, 128, 256, 0};
     slong k, c, i;
     ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
 
     flint_printf("chunk size, Hermite-Pade with m = D (compact kernel), %wu-bit prime\n", bits);
     flint_printf("    D");
@@ -612,10 +641,10 @@ profile_chunk(flint_bitcnt_t bits, flint_rand_t state)
         slong * rows = flint_malloc(D * sizeof(slong));
         slong * exps = flint_malloc(D * sizeof(slong));
         slong * deltas = flint_malloc(m * sizeof(slong));
-        nmod_mat_t V, R;
+        nmod_mat_t V, Vraw, R;
         _nmod_mat_krylov_op_t op;
 
-        nmod_mat_init(V, m, D, p);
+        _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
         nmod_mat_init(R, m, D, p);
         nmod_mat_rand(V, state);
         i = D;
@@ -632,7 +661,7 @@ profile_chunk(flint_bitcnt_t bits, flint_rand_t state)
         flint_printf("\n");
 
         _nmod_mat_krylov_op_clear(op);
-        nmod_mat_clear(V);
+        _nmod_mat_krylov_work_clear(V, Vraw);
         nmod_mat_clear(R);
         flint_free(rows);
         flint_free(exps);

@@ -65,9 +65,11 @@
     columns of the caller). This block, of chunk (D + chunk) entries, is
     smaller than W as long as chunk < 0.62 D, which holds for the default
     chunk size (at most max(16, D / 8)) when D >= 26; it can be larger than
-    the whole workspace of _nmod_mat_krylov_kernel (at least 3 D + m + chunk
-    rows of D entries) only for a chunk size larger than
+    the block of _nmod_mat_krylov_kernel (at least 3 D + m + chunk rows of
+    D entries) only for a chunk size larger than
     sqrt(3 D^2 + m D) > 2 D given by the caller, which requires m > D.
+    The blocks allocated here come from _nmod_mat_krylov_work_init (rows on
+    64 bytes, not zeroed).
 */
 
 /* gather the columns cols[0..c) of A (rows 0..r) into the r x c matrix G */
@@ -91,6 +93,7 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
         nmod_mat_struct * work)
 {
     slong t;
+    nmod_mat_t Wk;
 
     FLINT_ASSERT(chunk >= 1 && D >= 0);
     FLINT_ASSERT(G == NULL || (G->r >= D && G->c >= D));
@@ -130,9 +133,9 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
     /* W, and Xp unless it has augmented columns, in the storage */
     if (work == NULL)
     {
-        nmod_mat_init(E->own, _nmod_mat_krylov_elim_nrows(D, chunk, E->aug != 0),
-                      D, mod.n);
-        work = E->own;
+        _nmod_mat_krylov_work_init(Wk, E->own,
+                _nmod_mat_krylov_elim_nrows(D, chunk, E->aug != 0), D, mod);
+        work = Wk;
     }
     else
     {
@@ -144,9 +147,14 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
 
     nmod_mat_window_init(E->W, work, 0, 0, D, D);
     if (E->aug)
-        nmod_mat_init(E->Xp, chunk, D + E->aug, mod.n);
+    {
+        _nmod_mat_krylov_work_init(E->Xp, E->ownxp, chunk, D + E->aug, mod);
+    }
     else
+    {
+        nmod_mat_init(E->ownxp, 0, 0, mod.n);
         nmod_mat_window_init(E->Xp, work, D, 0, D + chunk, D);
+    }
 }
 
 void
@@ -166,10 +174,7 @@ _nmod_mat_krylov_elim_init_lu(_nmod_mat_krylov_elim_t E, slong D,
 void
 _nmod_mat_krylov_elim_clear(_nmod_mat_krylov_elim_t E)
 {
-    if (E->aug)
-        nmod_mat_clear(E->Xp);
-    else
-        nmod_mat_window_clear(E->Xp);
+    _nmod_mat_krylov_work_clear(E->Xp, E->ownxp);
     nmod_mat_window_clear(E->W);
     nmod_mat_clear(E->own);
     flint_free(E->Q);

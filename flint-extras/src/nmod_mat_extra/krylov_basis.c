@@ -68,11 +68,14 @@ _krylov_auto_logpow(slong D, ulong p)
 #define EXHAUSTED 2  /* the row (i, beta_i) is independent */
 
 /* M and its highest power computed so far, P = M^(2^len) (len > 0); only
-   these are kept, to limit the memory to one more D x D matrix */
+   these are kept, to limit the memory to one more D x D matrix. P is the
+   right operand of the products of the rows by powers of M: it is a
+   workspace (_nmod_mat_krylov_work_init: rows on 64 bytes; written in
+   full by nmod_mat_mul before it is read), in the block Praw */
 typedef struct
 {
     const nmod_mat_struct * M;
-    nmod_mat_t P;
+    nmod_mat_t P, Praw;
     slong len;
 }
 _krylov_pow_cache_struct;
@@ -83,20 +86,15 @@ _krylov_pow_cache_raise(_krylov_pow_cache_struct * C, slong t)
 {
     while (C->len < t)
     {
-        nmod_mat_t T;
+        nmod_mat_t T, Traw;
+        const nmod_mat_struct * Q = (C->len == 0) ? C->M : C->P;
 
-        nmod_mat_init(T, C->M->r, C->M->c, C->M->mod.n);
-        if (C->len == 0)
-        {
-            nmod_mat_mul(T, C->M, C->M);
-            nmod_mat_init(C->P, C->M->r, C->M->c, C->M->mod.n);
-        }
-        else
-        {
-            nmod_mat_mul(T, C->P, C->P);
-        }
-        nmod_mat_swap(C->P, T);
-        nmod_mat_clear(T);
+        _nmod_mat_krylov_work_init(T, Traw, C->M->r, C->M->c, C->M->mod);
+        nmod_mat_mul(T, Q, Q);
+        if (C->len > 0)
+            _nmod_mat_krylov_work_clear(C->P, C->Praw);
+        C->P[0] = T[0];
+        C->Praw[0] = Traw[0];
         C->len++;
     }
 }
@@ -113,7 +111,7 @@ static void
 _krylov_pow_cache_clear(_krylov_pow_cache_struct * C)
 {
     if (C->len > 0)
-        nmod_mat_clear(C->P);
+        _nmod_mat_krylov_work_clear(C->P, C->Praw);
 }
 
 /*
@@ -181,7 +179,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     slong * crun, * roff, * rlist, * bsrc, * clog, * cstep, * bprev;
     char * state, * indep;
     int dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE);
-    nmod_mat_t own, X, Xk, S, O, Sc, Oc;
+    nmod_mat_t own, Wk, X, Xk, S, O, Sc, Oc;
     _krylov_pow_cache_struct C;
 
     if (op->D != D)
@@ -319,8 +317,9 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
        the powers of M (windows of their first c rows) */
     if (work == NULL)
     {
-        nmod_mat_init(own, _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, p);
-        work = own;
+        _nmod_mat_krylov_work_init(Wk, own,
+                _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod);
+        work = Wk;
     }
     else
     {
@@ -617,27 +616,28 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
             }
         }
 
-        /* one product for the c rows, in S and O if c <= chunk, otherwise
-           in a block of 2 c rows allocated for it and freed right after it
-           (batches of chunk rows were measured up to 1.08 times slower
-           at D = 64, m >= D, dense M). Since c <= min(m, D), this block is
-           smaller than the workspace of _nmod_mat_krylov_kernel (at least
-           (3 D + m) D entries), which sets the dynamic thresholds of glibc
-           (see krylov_kernel.c): it is taken from the heap and given back
-           to its top without making it exceed the trim threshold. */
+        /* one product for the c <= min(m, D) rows (batches of chunk rows
+           were measured up to 1.08 times slower at D = 64, m >= D, dense
+           M): in S and O if c <= chunk, otherwise in a block of 2 c rows
+           allocated for it and freed right after it. Since 2 c <= m + D,
+           this block is smaller than the block of _nmod_mat_krylov_kernel,
+           which holds T and B (see krylov_kernel.c) */
         if (c > 0)
         {
-            nmod_mat_t SO;
+            nmod_mat_t SO, SOw;
+
+            FLINT_ASSERT(c <= FLINT_MIN(m, D));
 
             if (c > chunk)
             {
-                nmod_mat_init(SO, 2 * c, D, p);
-                nmod_mat_window_init(Sc, SO, 0, 0, c, D);
-                nmod_mat_window_init(Oc, SO, c, 0, 2 * c, D);
+                _nmod_mat_krylov_work_init(SOw, SO, 2 * c, D, V->mod);
+                nmod_mat_window_init(Sc, SOw, 0, 0, c, D);
+                nmod_mat_window_init(Oc, SOw, c, 0, 2 * c, D);
             }
             else
             {
                 nmod_mat_init(SO, 0, 0, p);
+                nmod_mat_init(SOw, 0, 0, p);
                 nmod_mat_window_init(Sc, S, 0, 0, c, D);
                 nmod_mat_window_init(Oc, O, 0, 0, c, D);
             }
@@ -652,7 +652,7 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
 
             nmod_mat_window_clear(Sc);
             nmod_mat_window_clear(Oc);
-            nmod_mat_clear(SO);
+            _nmod_mat_krylov_work_clear(SOw, SO);
         }
     }
 
@@ -693,7 +693,7 @@ _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
         const slong * shift, const slong * degrees, slong chunk)
 {
     _nmod_mat_krylov_elim_t E;
-    nmod_mat_t work, We, Wi;
+    nmod_mat_t raw, work, We, Wi;
     slong r, ne, D = V->c;
 
     if (op->D != D)
@@ -704,7 +704,8 @@ _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
 
     chunk = _nmod_mat_krylov_chunk(chunk, V->r, D);
     ne = _nmod_mat_krylov_elim_nrows(D, chunk, G != NULL);
-    nmod_mat_init(work, ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod.n);
+    _nmod_mat_krylov_work_init(work, raw,
+            ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod);
     nmod_mat_window_init(We, work, 0, 0, ne, D);
     nmod_mat_window_init(Wi, work, ne, 0, work->r, D);
 
@@ -716,7 +717,7 @@ _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
 
     nmod_mat_window_clear(We);
     nmod_mat_window_clear(Wi);
-    nmod_mat_clear(work);
+    _nmod_mat_krylov_work_clear(work, raw);
 
     return r;
 }
@@ -728,7 +729,7 @@ _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
         const slong * shift, const slong * degrees, slong chunk)
 {
     _nmod_mat_krylov_elim_t E;
-    nmod_mat_t work, We, Wi;
+    nmod_mat_t raw, work, We, Wi;
     slong r, ne, D = V->c;
 
     if (op->D != D)
@@ -738,7 +739,8 @@ _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
 
     chunk = _nmod_mat_krylov_chunk(chunk, V->r, D);
     ne = _nmod_mat_krylov_elim_nrows(D, chunk, 0);
-    nmod_mat_init(work, ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod.n);
+    _nmod_mat_krylov_work_init(work, raw,
+            ne + _nmod_mat_krylov_basis_iter_nrows(op, chunk), D, V->mod);
     nmod_mat_window_init(We, work, 0, 0, ne, D);
     nmod_mat_window_init(Wi, work, ne, 0, work->r, D);
 
@@ -752,7 +754,7 @@ _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
 
     nmod_mat_window_clear(We);
     nmod_mat_window_clear(Wi);
-    nmod_mat_clear(work);
+    _nmod_mat_krylov_work_clear(work, raw);
 
     return r;
 }

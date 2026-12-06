@@ -64,10 +64,19 @@ TEST_FUNCTION_START(nmod_mat_krylov_elim, state)
 
         if (lumode)
             _nmod_mat_krylov_elim_init_lu(E, D, B->mod, chunk,
-                    track ? bpos : NULL, n_randint(state, 2) ? Ww : NULL);
+                    track ? bpos : NULL, (j = n_randint(state, 2)) ? Ww : NULL);
         else
             _nmod_mat_krylov_elim_init_rref(E, D, B->mod, chunk,
-                    track ? G : NULL, n_randint(state, 2) ? Ww : NULL);
+                    track ? G : NULL, (j = n_randint(state, 2)) ? Ww : NULL);
+
+        /* blocks allocated by the engine: rows on 64 bytes */
+        for (i = 0; i < D; i++)
+            if (!j && ((size_t) nmod_mat_entry_ptr(E->W, i, 0) & 63) != 0)
+                TEST_FUNCTION_FAIL("alignment of W\n");
+        for (i = 0; i < chunk; i++)
+            if ((!j || E->aug) && D > 0
+                    && ((size_t) nmod_mat_entry_ptr(E->Xp, i, 0) & 63) != 0)
+                TEST_FUNCTION_FAIL("alignment of Xp\n");
 
         /* source rows: combinations of rk random rows, with zero and
            repeated rows */
