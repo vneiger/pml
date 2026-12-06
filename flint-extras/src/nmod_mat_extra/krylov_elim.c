@@ -107,6 +107,7 @@ _krylov_elim_init(_nmod_mat_krylov_elim_t E, slong D, nmod_t mod,
     E->bpos = bpos;
     E->k = 0;
     E->kk = 0;
+    E->r0 = 0;
     E->pending = 0;
 
     /* number of columns appended to the chunk to record row operations */
@@ -274,6 +275,7 @@ _nmod_mat_krylov_elim_reduce(char * indep, _nmod_mat_krylov_elim_t E,
 
     E->k = k;
     E->kk = kk;
+    E->r0 = r;
     E->pending = 1;
 
     return kk;
@@ -447,27 +449,28 @@ _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E)
 }
 
 /*
-    With C = B[:, piv] (piv = colperm[0..r), C is invertible) and T in the
-    row space of B: T = T[:, piv] C^-1 B, so that R = T[:, piv] C^-1. The
-    columns piv of T are gathered in place, in its first r columns, row by
-    row through one row of D entries. In the reduced mode, C^-1 =
-    G[0:r, 0:r] and R is one product; in the LU mode, C = Pi^T L U and
-    R Pi^T = T[:, piv] U^-1 L^-1 is obtained by two triangular solves with
-    the matrix on the right, U and L being read in the leading block of W.
+    Coefficients on the rows of W of rows in their span. In the reduced
+    mode W = [I_r | Wf] (permuted columns), so they are T[:, piv]; in the
+    LU mode W = [U | Wf], so they are T[:, piv] U^-1. With C = B[:, piv]:
+    in the reduced mode W = G B, so that the coefficients on B are c G; in
+    the LU mode, row t of L W is row bpos[t] of B (permuted columns), so
+    that those on B are x with x[bpos[t]] = (c L^-1)[t]. The relations
+    T = R B are the composition: one product in the reduced mode, two
+    triangular solves with the matrix on the right in the LU mode, U and L
+    being read in the leading block of W (each solve reads its triangle).
+    The columns piv of T are gathered in place, in its first r columns,
+    row by row through one row of D entries.
 */
 void
-_nmod_mat_krylov_elim_relations(nmod_mat_t R,
-        const _nmod_mat_krylov_elim_t E, nmod_mat_t T)
+_nmod_mat_krylov_elim_wcoeffs(nmod_mat_t T, const _nmod_mat_krylov_elim_t E)
 {
     slong n = T->r, r = E->r, D = E->D, i, t;
     nn_ptr v;
-    nmod_mat_t Tp;
+
+    FLINT_ASSERT(T->c == D);
 
     if (r == 0)
         return;
-
-    FLINT_ASSERT(T->c == D && R->r == n && R->c >= r);
-    FLINT_ASSERT(E->lumode ? E->bpos != NULL : E->G != NULL);
 
     v = _nmod_vec_init(D);
     for (i = 0; i < n; i++)
@@ -480,22 +483,45 @@ _nmod_mat_krylov_elim_relations(nmod_mat_t R,
     }
     _nmod_vec_clear(v);
 
-    nmod_mat_window_init(Tp, T, 0, 0, n, r);
+    if (E->lumode)
+    {
+        nmod_mat_t Tp, Uw;
+
+        nmod_mat_window_init(Tp, T, 0, 0, n, r);
+        nmod_mat_window_init(Uw, E->W, 0, 0, r, r);
+        nmod_mat_solve_triu_right(Tp, Uw, Tp, 0);
+        nmod_mat_window_clear(Uw);
+        nmod_mat_window_clear(Tp);
+    }
+}
+
+void
+_nmod_mat_krylov_elim_relations_wcoeffs(nmod_mat_t R,
+        const _nmod_mat_krylov_elim_t E, nmod_mat_t C)
+{
+    slong n = C->r, r = E->r, i, t;
+    nmod_mat_t Cp;
+
+    FLINT_ASSERT(C->c >= r && R->r == n && R->c >= r);
+    FLINT_ASSERT(E->lumode ? E->bpos != NULL : E->G != NULL);
+
+    if (r == 0)
+        return;
+
+    nmod_mat_window_init(Cp, C, 0, 0, n, r);
 
     if (E->lumode)
     {
-        nmod_mat_t LUw;
+        nmod_mat_t Lw;
 
-        /* x[bpos[t]] = (T[:, piv] U^-1 L^-1)[t], each solve reading its
-           triangle of W[0:r, 0:r] */
-        nmod_mat_window_init(LUw, E->W, 0, 0, r, r);
-        nmod_mat_solve_triu_right(Tp, LUw, Tp, 0);
-        nmod_mat_solve_tril_right(Tp, LUw, Tp, 1);
-        nmod_mat_window_clear(LUw);
+        /* x[bpos[t]] = (c L^-1)[t] */
+        nmod_mat_window_init(Lw, E->W, 0, 0, r, r);
+        nmod_mat_solve_tril_right(Cp, Lw, Cp, 1);
+        nmod_mat_window_clear(Lw);
 
         for (i = 0; i < n; i++)
         {
-            nn_srcptr y = nmod_mat_entry_ptr(Tp, i, 0);
+            nn_srcptr y = nmod_mat_entry_ptr(Cp, i, 0);
             nn_ptr z = nmod_mat_entry_ptr(R, i, 0);
             for (t = 0; t < r; t++)
                 z[E->bpos[t]] = y[t];
@@ -507,12 +533,56 @@ _nmod_mat_krylov_elim_relations(nmod_mat_t R,
 
         nmod_mat_window_init(Gw, E->G, 0, 0, r, r);
         nmod_mat_window_init(Rw, R, 0, 0, n, r);
-        nmod_mat_mul(Rw, Tp, Gw);
+        nmod_mat_mul(Rw, Cp, Gw);
         nmod_mat_window_clear(Rw);
         nmod_mat_window_clear(Gw);
     }
 
-    nmod_mat_window_clear(Tp);
+    nmod_mat_window_clear(Cp);
+}
+
+void
+_nmod_mat_krylov_elim_relations(nmod_mat_t R,
+        const _nmod_mat_krylov_elim_t E, nmod_mat_t T)
+{
+    if (E->r == 0)
+        return;
+
+    FLINT_ASSERT(T->c == E->D && R->r == T->r && R->c >= E->r);
+
+    _nmod_mat_krylov_elim_wcoeffs(T, E);
+    _nmod_mat_krylov_elim_relations_wcoeffs(R, E, T);
+}
+
+/*
+    LU mode: after the reduction, Xp[a, 0:r0] holds the coefficients of
+    row a of the chunk on the r0 rows of W before it (Xpiv U^-1, computed
+    for all the rows of the chunk), and the PLE output of the chunk
+    (columns r0..D of Xp, rows in the order Pc) holds in its rows t >= kk
+    the multipliers L[t, 0:kk] of the dependent row Pc[t] on the kk
+    echelon rows, which become the rows r0..r0+kk of W: nmod_mat_ple gives
+    the rows without pivot in increasing order, with L in their first kk
+    columns. The append does not modify Xp.
+*/
+void
+_nmod_mat_krylov_elim_chunk_coeffs(nn_ptr c, const _nmod_mat_krylov_elim_t E,
+        slong a)
+{
+    slong r0 = E->r0, kk = E->kk, k = E->k, t;
+
+    FLINT_ASSERT(E->lumode);
+    FLINT_ASSERT(a >= 0 && a < k);
+
+    /* PLE position of the row a, which must be dependent */
+    for (t = kk; t < k && E->Pc[t] != a; t++)
+        ;
+
+    FLINT_ASSERT(t < k);
+
+    if (r0 > 0)
+        memcpy(c, nmod_mat_entry_ptr(E->Xp, a, 0), r0 * sizeof(ulong));
+    if (kk > 0)
+        memcpy(c + r0, nmod_mat_entry_ptr(E->Xp, t, r0), kk * sizeof(ulong));
 }
 
 void

@@ -327,7 +327,7 @@ typedef struct
     /* last chunk reduced: rows k, rank kk, pivots Q (or Qc and Pc, LU
        mode) among the free columns, and the chunk positions of its
        independent rows (L) and their indices in B (bidx, LU mode) */
-    slong k, kk, aug;
+    slong k, kk, aug, r0;   /* r0: rank before this chunk */
     int pending;            /* reduced, not yet appended */
     nmod_mat_t Xp;          /* chunk x (D + aug): the chunk, reduced; a
                                window of the storage if aug = 0 */
@@ -394,6 +394,35 @@ void _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E);
 */
 void _nmod_mat_krylov_elim_relations(nmod_mat_t R,
         const _nmod_mat_krylov_elim_t E, nmod_mat_t T);
+
+/*
+    The two steps of the relations, for rows known by their coefficients
+    on the rows of W (the echelon form; W rows are never modified in the LU
+    mode): _wcoeffs writes in the first r = E->r columns of T (n x D, rows
+    in the span) the coefficients of its rows on the first r rows of W, in
+    place (the other columns of T are not written); _relations_wcoeffs
+    writes in the first r columns of R (n rows) the coefficients on B of
+    the rows c W for the rows c of the first r columns of C (n rows, at
+    least r columns, modified in the LU mode). The relations of T are the
+    composition. Same requirements as _nmod_mat_krylov_elim_relations.
+*/
+void _nmod_mat_krylov_elim_wcoeffs(nmod_mat_t T,
+        const _nmod_mat_krylov_elim_t E);
+void _nmod_mat_krylov_elim_relations_wcoeffs(nmod_mat_t R,
+        const _nmod_mat_krylov_elim_t E, nmod_mat_t C);
+
+/*
+    LU mode, after a reduction and before the next one (before or after
+    its append): for a row a of the chunk which is dependent (indep[a] =
+    0), writes in c (E->r0 + E->kk entries) its coefficients on the first
+    E->r0 + E->kk rows of W, read in the multipliers of the reduction
+    (E->r0: rank before the chunk; E->kk: rank of the chunk, these rows of
+    W being the ones appended for this chunk). With zeros beyond, it gives
+    the relations of the row through _nmod_mat_krylov_elim_relations_wcoeffs,
+    at the cost of one triangular solve instead of two.
+*/
+void _nmod_mat_krylov_elim_chunk_coeffs(nn_ptr c,
+        const _nmod_mat_krylov_elim_t E, slong a);
 
 /*
     Writes the pivot columns colperm[0..r) in piv (r entries, ignored if
