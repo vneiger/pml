@@ -52,24 +52,30 @@ _krylov_kernel_lu_wanted(slong m, slong D, nmod_t mod)
     With B the Krylov basis (r x D, full rank), piv r columns such that
     C = B[:, piv] is invertible, and T the target rows (m x D), which are
     in the span of B: T = T[:, piv] C^-1 B, so that the relations are
-    R = T[:, piv] C^-1 (JNSV 2017, Lemma 7.11). Either G = C^-1 is obtained
-    along the elimination (TRACK, reduced row echelon basis), and
-    R = T[:, piv] G, or the elimination gives a factorization C = Pi^T L U
-    (LU, row echelon basis), and R Pi^T = T[:, piv] U^-1 L^-1 is obtained by
-    two triangular solves with the matrix on the right.
+    R = T[:, piv] C^-1 (JNSV 2017, Lemma 7.11). They are given by the
+    elimination engine which computed B (_nmod_mat_krylov_elim_relations):
+    either G = C^-1 is obtained along the elimination (TRACK, reduced row
+    echelon basis), and R = T[:, piv] G, or the elimination gives a
+    factorization C = Pi^T L U (LU, row echelon basis), and R by two
+    triangular solves.
 */
 slong
 _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
         slong * deltas, const nmod_mat_t V, const _nmod_mat_krylov_op_t op,
         const slong * shift, const slong * degrees, slong chunk, int method)
 {
-    slong m = V->r, D = V->c, r, i, t;
-    slong * piv, * bpos = NULL;
+    slong m = V->r, D = V->c, r;
+    slong * bpos = NULL;
     int ok;
     nmod_mat_t B, T, G;
+    _nmod_mat_krylov_elim_t E;
 
     if (R->r != m)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_kernel: R must have V->r rows\n");
+
+    FLINT_ASSERT(method == _NMOD_MAT_KRYLOV_KERNEL_AUTO
+                 || method == _NMOD_MAT_KRYLOV_KERNEL_TRACK
+                 || method == _NMOD_MAT_KRYLOV_KERNEL_LU);
 
     if (method == _NMOD_MAT_KRYLOV_KERNEL_AUTO)
         method = _krylov_kernel_lu_wanted(m, D, V->mod)
@@ -77,20 +83,21 @@ _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
 
     nmod_mat_init(B, D, D, V->mod.n);
     nmod_mat_init(T, m, D, V->mod.n);
-    nmod_mat_init(G, D, D, V->mod.n);   /* G, or L and U */
-    piv = flint_malloc((D + 1) * sizeof(slong));
+    nmod_mat_init(G, D, D, V->mod.n);   /* G, or L */
+    chunk = _nmod_mat_krylov_chunk(chunk, m, D);
 
     if (method == _NMOD_MAT_KRYLOV_KERNEL_LU)
     {
         bpos = flint_malloc((D + 1) * sizeof(slong));
-        r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, deltas, T, G, bpos,
-                                           piv, &ok, V, op, shift, degrees, chunk);
+        _nmod_mat_krylov_elim_init_lu(E, D, V->mod, chunk, G, bpos);
     }
     else
     {
-        r = _nmod_mat_krylov_basis_iter(B, rows, exps, deltas, T, G, piv, &ok,
-                                        V, op, shift, degrees, chunk);
+        _nmod_mat_krylov_elim_init_rref(E, D, V->mod, chunk, G);
     }
+
+    r = _nmod_mat_krylov_basis_iter_elim(B, rows, exps, deltas, T, &ok, E,
+                                         V, op, shift, degrees);
 
     if (!ok)
     {
@@ -98,52 +105,16 @@ _nmod_mat_krylov_kernel(nmod_mat_t R, slong * rows, slong * exps,
     }
     else if (r > 0)
     {
-        nmod_mat_t Tp, Gw;
-
         if (R->c < r)
             flint_throw(FLINT_ERROR, "nmod_mat_krylov_kernel: R has too few columns\n");
 
-        nmod_mat_init(Tp, m, r, V->mod.n);
-        for (i = 0; i < m; i++)
-        {
-            nn_srcptr y = nmod_mat_entry_ptr(T, i, 0);
-            nn_ptr z = nmod_mat_entry_ptr(Tp, i, 0);
-            for (t = 0; t < r; t++)
-                z[t] = y[piv[t]];
-        }
-
-        nmod_mat_window_init(Gw, G, 0, 0, r, r);
-
-        if (method == _NMOD_MAT_KRYLOV_KERNEL_LU)
-        {
-            /* x[bpos[t]] = (T[:, piv] U^-1 L^-1)[t] */
-            nmod_mat_solve_triu_right(Tp, Gw, Tp, 0);
-            nmod_mat_solve_tril_right(Tp, Gw, Tp, 1);
-
-            for (i = 0; i < m; i++)
-            {
-                nn_srcptr y = nmod_mat_entry_ptr(Tp, i, 0);
-                nn_ptr z = nmod_mat_entry_ptr(R, i, 0);
-                for (t = 0; t < r; t++)
-                    z[bpos[t]] = y[t];
-            }
-        }
-        else
-        {
-            nmod_mat_t Rw;
-            nmod_mat_window_init(Rw, R, 0, 0, m, r);
-            nmod_mat_mul(Rw, Tp, Gw);
-            nmod_mat_window_clear(Rw);
-        }
-
-        nmod_mat_window_clear(Gw);
-        nmod_mat_clear(Tp);
+        _nmod_mat_krylov_elim_relations(R, E, T);
     }
 
+    _nmod_mat_krylov_elim_clear(E);
     nmod_mat_clear(G);
     nmod_mat_clear(B);
     nmod_mat_clear(T);
-    flint_free(piv);
     if (bpos != NULL)
         flint_free(bpos);
 

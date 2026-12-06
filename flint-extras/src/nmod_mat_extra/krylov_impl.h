@@ -199,6 +199,98 @@ slong _nmod_mat_rref_rows(nmod_mat_t X, slong lim, slong * Q, char * indep);
 slong _nmod_mat_row_rank_profile(char * indep, nmod_mat_t X);
 
 /*
+    Elimination engine (krylov_elim.c): incremental basis of the span of
+    rows of length D (prime modulus), fed by chunks of at most `chunk`
+    rows. A chunk is reduced by the basis and echelonized, which tells
+    which of its rows are independent (not in the span of the basis and of
+    the rows before them in the chunk); then these rows can be appended to
+    the basis, in their order in the chunk. The basis rows B (the appended
+    rows, in this order) are not stored: the engine keeps an echelon form W
+    of their span, with permuted columns, and optionally what gives the
+    coefficients on B of a vector of this span (relations). Two modes:
+      - reduced: W = [I_r | Wf], and G (D x D, or NULL) with
+        G[0:r, 0:r] = C^-1, where C = B[:, colperm[0..r)];
+      - LU: W = [U | Wf] with U upper triangular, and LU (D x D, or NULL)
+        holding the unit lower triangular L strictly below the diagonal of
+        its leading r x r block, and bpos (D entries), such that row t of
+        L U is row bpos[t] of C.
+    Rows, exponents, operators and orders are the caller's business.
+*/
+typedef struct
+{
+    slong D;                /* length of the rows */
+    nmod_t mod;
+    slong chunk;            /* maximal number of rows of a chunk */
+    int lumode;             /* 0: reduced, 1: LU */
+    slong r;                /* rank: number of basis rows */
+    slong * colperm;        /* column order of W, D entries; colperm[0..r)
+                               are the pivot columns */
+    nmod_mat_t W;           /* D x D, first r rows: the echelon form */
+    nmod_mat_struct * G;    /* reduced mode: see above, or NULL */
+    nmod_mat_struct * LU;   /* LU mode: see above, or NULL */
+    slong * bpos;           /* LU mode, with LU */
+    /* last chunk reduced: rows k, rank kk, pivots Q (or Qc and Pc, LU
+       mode) among the free columns, and the chunk positions of its
+       independent rows (L) and their indices in B (bidx, LU mode) */
+    slong k, kk, aug;
+    int pending;            /* reduced, not yet appended */
+    nmod_mat_t Xp;          /* chunk x (D + aug): the chunk, reduced */
+    slong * Q, * L, * orig_at, * cur_of;
+    slong * Pc, * Qc, * bidx;
+}
+_nmod_mat_krylov_elim_struct;
+
+typedef _nmod_mat_krylov_elim_struct _nmod_mat_krylov_elim_t[1];
+
+/* reduced mode, with G if not NULL (D x D); requires chunk >= 1 and
+   D >= 0 */
+void _nmod_mat_krylov_elim_init_rref(_nmod_mat_krylov_elim_t E, slong D,
+        nmod_t mod, slong chunk, nmod_mat_t G);
+/* LU mode, with LU (D x D) and bpos (D entries) if LU is not NULL;
+   requires chunk >= 1, D >= 0, and bpos not NULL if LU is not NULL */
+void _nmod_mat_krylov_elim_init_lu(_nmod_mat_krylov_elim_t E, slong D,
+        nmod_t mod, slong chunk, nmod_mat_t LU, slong * bpos);
+void _nmod_mat_krylov_elim_clear(_nmod_mat_krylov_elim_t E);
+
+/*
+    Reduces the rows of X (requires k x D with k <= E->chunk; X can be a
+    window) by the basis and echelonizes them, in order: indep[a] (k
+    entries) is set to 1 if row a of X is not in the span of the basis and
+    of the rows 0, ..., a-1 of X, and to 0 otherwise. Returns the number of
+    independent rows. X and the basis are not modified.
+*/
+slong _nmod_mat_krylov_elim_reduce(char * indep, _nmod_mat_krylov_elim_t E,
+        const nmod_mat_t X);
+
+/*
+    Appends to the basis the independent rows of the chunk given to the
+    last call to _nmod_mat_krylov_elim_reduce, in their order in the
+    chunk (E->r grows by their number). Requires a reduction not yet
+    appended (at most once after each reduction); without it, the reduction
+    only tests the rows.
+*/
+void _nmod_mat_krylov_elim_append(_nmod_mat_krylov_elim_t E);
+
+/*
+    Relations: with T (n x D) whose rows are in the row space of B, writes
+    in the first r = E->r columns of R (n rows, at least r columns) the
+    coefficients of the rows of T on the rows of B, that is,
+    T = R[:, 0:r] B; the other columns of R are not written. Requires T
+    with E->D columns, R with as many rows as T and at least r columns, and
+    G (reduced mode) or LU (LU mode); valid at any time, on the current
+    basis.
+*/
+void _nmod_mat_krylov_elim_relations(nmod_mat_t R,
+        const _nmod_mat_krylov_elim_t E, const nmod_mat_t T);
+
+/*
+    Writes the pivot columns colperm[0..r) in piv (r entries, ignored if
+    NULL); in LU mode with LU, writes U, the leading r x r block of W, on
+    and above the diagonal of the leading block of LU.
+*/
+void _nmod_mat_krylov_elim_export(slong * piv, _nmod_mat_krylov_elim_t E);
+
+/*
     Computes the row rank profile of K_{s,beta}(V, M) assuming the degree
     bounds are valid (that is, for each i, V_i M^{beta_i} is in the span of
     the rows which precede it in K_{s,beta}): returns its rank r, writes the
@@ -259,12 +351,29 @@ slong _nmod_mat_krylov_basis_iter(nmod_mat_t B, slong * rows, slong * exps,
     row bpos[t] of C (bpos: room for D entries). Then the relations of a
     row vector v in the row space of B are v = x B with
     x[bpos[t]] = (v[piv] U^-1 L^-1)[t]. LU can be NULL (then bpos is
-    ignored), for the basis only.
+    ignored), for the basis only; if LU is not NULL, bpos is required.
 */
 slong _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
         slong * deltas, nmod_mat_t T, nmod_mat_t LU, slong * bpos, slong * piv,
         int * ok, const nmod_mat_t V, const _nmod_mat_krylov_op_t op,
         const slong * shift, const slong * degrees, slong chunk);
+
+/*
+    The two functions above, on an elimination engine E set up by the
+    caller (requires E->D = V->c, either mode, no row appended yet), with
+    chunks of E->chunk rows: the outputs B, rows, exps, deltas, T and ok as above;
+    the basis rows of E are the rows of B, and the relations of T (or of
+    any vector in the row space of B) are then given by E. The number of
+    rows processed at once for the parameter chunk of these functions is
+    _nmod_mat_krylov_chunk(chunk, V->r, V->c).
+*/
+slong _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows,
+        slong * exps, slong * deltas, nmod_mat_t T, int * ok,
+        _nmod_mat_krylov_elim_t E, const nmod_mat_t V,
+        const _nmod_mat_krylov_op_t op, const slong * shift,
+        const slong * degrees);
+
+slong _nmod_mat_krylov_chunk(slong chunk, slong m, slong D);
 
 /*
     Same output (B, rows, exps, deltas, ok) by the Keller-Gehrig-type
@@ -296,7 +405,8 @@ slong _nmod_mat_krylov_basis_naive(nmod_mat_t B, slong * rows, slong * exps,
 
     The relations R = T[:, piv] C^{-1}, with C = B[:, piv] the r x r
     invertible submatrix of the basis B and T the target rows, are
-    obtained by one of two methods (the output is the same):
+    obtained by one of two methods (the output is the same; method must
+    be one of the three values below):
       - _NMOD_MAT_KRYLOV_KERNEL_TRACK: C^{-1} is maintained along the
         elimination (_nmod_mat_krylov_basis_iter with G), then one product
         T[:, piv] C^{-1}; extra cost about r^3 whatever m is;
