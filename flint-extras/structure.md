@@ -64,6 +64,16 @@ no implementation yet
   macOS (with configure): ok 
   tests: todo (seems to be mostly ok)
   
+- nmod_mpoly_extra
+  multivariate polynomials (FLINT's nmod_mpoly) as input and output of the
+  multivariate Krylov functions of nmod_mat_extra: Groebner bases of syzygy
+  modules as polynomials, multiplication matrices of K[X]^m/N from a reduced
+  Groebner basis (FGLM recurrence), change of order (FGLM) of
+  zero-dimensional ideals and of submodules of K[X]^m of finite codimension
+  tests: against FLINT's fmpz_mod_mpoly_buchberger_naive (ideals), the
+  multivariate Krylov kernel and the univariate Popov and Hermite forms
+  (modules)
+
 - nmod_poly_extra
   evaluation and interpolation at points in geometric sequence
   there used to be sd_fft functions, to be reintroduced (tests are still here)
