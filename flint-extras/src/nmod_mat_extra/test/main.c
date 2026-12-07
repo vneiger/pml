@@ -19,6 +19,7 @@
 #include "t-krylov_elim_coeffs.c"
 #include "t-mulmat.c"
 #include "t-multi_krylov.c"
+#include "t-multi_krylov_structured.c"
 #include "t-rand.c"
 #include "t-rref_rows.c"
 
@@ -36,6 +37,8 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mat_multi_krylov_kernel_mosaic_companion),
     TEST_FUNCTION(nmod_mat_multi_krylov),
     TEST_FUNCTION(nmod_mat_multi_krylov_operators),
+    TEST_FUNCTION(nmod_mat_multi_krylov_structured_operators),
+    TEST_FUNCTION(nmod_mat_multi_krylov_points),
     TEST_FUNCTION(nmod_mat_rand),
     TEST_FUNCTION(nmod_mat_rref_rows),
 };

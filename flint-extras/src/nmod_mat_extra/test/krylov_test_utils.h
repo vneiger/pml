@@ -17,7 +17,8 @@
     Helpers shared by the tests of the multivariate Krylov functions
     (moved from t-multi_krylov.c): random commuting matrices of seven
     families, degeneracies, random primes and orders, dense operators,
-    comparison of results.
+    comparison of results, the sort keys of the oracle, the structural
+    certificate.
 */
 
 #include <string.h>
@@ -347,6 +348,205 @@ _mkt_rand_order(ordering_t * ord, module_ordering_t * mord, slong ** shift,
         for (i = 0; i < m * r; i++)
             (*shift)[i] = n_randint(st, 4);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* sort keys (oracle of t-multi_krylov.c)                             */
+/* ------------------------------------------------------------------ */
+
+/* key of X^e eps_i: the order is the lexicographic order of the keys */
+static void
+_mkt_key(slong * key, ordering_t ord, module_ordering_t mord,
+        const slong * shift, slong r, const slong * e, slong i)
+{
+    slong k, j = 0, deg = 0, a[64];
+
+    for (k = 0; k < r; k++)
+        a[k] = e[k] + ((mord == MOD_ORD_TOP && shift) ? shift[i * r + k] : 0);
+    if (mord == MOD_ORD_POT)
+        key[j++] = i;
+    for (k = 0; k < r; k++)
+        deg += a[k];
+    if (ord != ORD_LEX)
+        key[j++] = deg;
+    if (ord == ORD_DEGREVLEX)
+        for (k = r - 1; k >= 0; k--)
+            key[j++] = -a[k];
+    else
+        for (k = 0; k < r; k++)
+            key[j++] = a[k];
+    key[j++] = mord == MOD_ORD_POT ? 0 : i;
+}
+
+/* ------------------------------------------------------------------ */
+/* structural certificate                                             */
+/* ------------------------------------------------------------------ */
+
+/*
+    0 if: the basis is strictly increasing, closed under division, of
+    full rank, with rows f_i or (row of the divisor by its first variable)
+    times M_k; the minimal monomials are increasing and exactly the
+    minimal monomials not in the basis; their rows, computed from the
+    basis rows, are R B; R is zero on the basis monomials larger than the
+    minimal one. These imply that the output is the monomial basis and
+    the reduced Groebner basis.
+*/
+static int
+_mkt_verify(const nmod_mat_multi_krylov_t res, const _nmod_mat_multi_krylov_order_t O,
+        const nmod_mat_struct * M, const nmod_mat_t F)
+{
+    slong r = res->nvars, m = res->m, D = res->D, nb = res->rank, nl = res->nlm;
+    slong t, j, k, l, y, ncand = 0;
+    slong * e = flint_malloc((r + 1) * sizeof(slong));
+    int ret = 0;
+    _nmod_mat_multi_krylov_table_t Tb, Tl;
+    nmod_mat_t Rows, Pr, Bc;
+
+    _nmod_mat_multi_krylov_table_init(Tb, r);
+    _nmod_mat_multi_krylov_table_init(Tl, r);
+    nmod_mat_init(Rows, nb + nl, D, F->mod.n);
+
+    if (nb > D)
+        ret = 1;
+    for (t = 0; t < nb && !ret; t++)
+    {
+        if (t > 0 && _nmod_mat_multi_krylov_order_cmp(O, res->bexp + (t - 1) * r,
+                    res->bpos[t - 1], res->bexp + t * r, res->bpos[t]) >= 0)
+            ret = 2;
+        y = _nmod_mat_multi_krylov_table_insert(Tb, res->bexp + t * r, res->bpos[t]);
+        Tb->row[y] = t;
+    }
+    nmod_mat_init_set(Bc, res->B);
+    if (!ret && nb > 0 && nmod_mat_rank(Bc) != nb)
+        ret = 3;
+    nmod_mat_clear(Bc);
+
+    /* rows of the basis and of the minimal monomials from their divisor
+       by the first variable */
+    for (t = 0; t < nb + nl && !ret; t++)
+    {
+        const slong * ex = (t < nb) ? res->bexp + t * r : res->lexp + (t - nb) * r;
+        slong pos = (t < nb) ? res->bpos[t] : res->lpos[t - nb], f = -1;
+
+        for (k = 0; k < r; k++)
+            if (ex[k] > 0)
+            {
+                f = k;
+                break;
+            }
+        if (f < 0)
+            _nmod_vec_set(nmod_mat_entry_ptr(Rows, t, 0), nmod_mat_entry_ptr(F, pos, 0), D);
+        else
+        {
+            nmod_mat_t S, Ou;
+            memcpy(e, ex, r * sizeof(slong));
+            e[f]--;
+            y = _nmod_mat_multi_krylov_table_find(Tb, e, pos);
+            if (y < 0)
+            {
+                ret = 4;
+                break;
+            }
+            nmod_mat_init(S, 1, D, F->mod.n);
+            nmod_mat_init(Ou, 1, D, F->mod.n);
+            _nmod_vec_set(nmod_mat_entry_ptr(S, 0, 0),
+                          nmod_mat_entry_ptr(res->B, Tb->row[y], 0), D);
+            nmod_mat_mul(Ou, S, M + f);
+            _nmod_vec_set(nmod_mat_entry_ptr(Rows, t, 0), nmod_mat_entry_ptr(Ou, 0, 0), D);
+            nmod_mat_clear(S);
+            nmod_mat_clear(Ou);
+        }
+        if (t < nb && !_nmod_vec_equal(nmod_mat_entry_ptr(Rows, t, 0),
+                                       nmod_mat_entry_ptr(res->B, t, 0), D))
+            ret = 5;
+    }
+
+    /* closed under division; minimal monomials */
+    for (t = 0; t < nb && !ret; t++)
+        for (k = 0; k < r && !ret; k++)
+        {
+            memcpy(e, res->bexp + t * r, r * sizeof(slong));
+            if (e[k] == 0)
+                continue;
+            e[k]--;
+            if (_nmod_mat_multi_krylov_table_find(Tb, e, res->bpos[t]) < 0)
+                ret = 6;
+        }
+    for (j = 0; j < nl && !ret; j++)
+    {
+        if (j > 0 && _nmod_mat_multi_krylov_order_cmp(O, res->lexp + (j - 1) * r,
+                    res->lpos[j - 1], res->lexp + j * r, res->lpos[j]) >= 0)
+            ret = 7;
+        if (_nmod_mat_multi_krylov_table_find(Tb, res->lexp + j * r, res->lpos[j]) >= 0)
+            ret = 8;
+        _nmod_mat_multi_krylov_table_insert(Tl, res->lexp + j * r, res->lpos[j]);
+    }
+    for (k = 0; k < r; k++)
+        e[k] = 0;
+    for (j = 0; j < m && !ret; j++)
+        if (_nmod_mat_multi_krylov_table_find(Tb, e, j) < 0)
+        {
+            ncand++;
+            if (_nmod_mat_multi_krylov_table_find(Tl, e, j) < 0)
+                ret = 9;
+        }
+    {
+        _nmod_mat_multi_krylov_table_t Tc;
+        _nmod_mat_multi_krylov_table_init(Tc, r);
+        for (t = 0; t < nb && !ret; t++)
+            for (k = 0; k < r && !ret; k++)
+            {
+                int ok = 1;
+                memcpy(e, res->bexp + t * r, r * sizeof(slong));
+                e[k]++;
+                if (_nmod_mat_multi_krylov_table_find(Tb, e, res->bpos[t]) >= 0
+                        || _nmod_mat_multi_krylov_table_find(Tc, e, res->bpos[t]) >= 0)
+                    continue;
+                for (l = 0; l < r && ok; l++)
+                {
+                    if (e[l] == 0)
+                        continue;
+                    e[l]--;
+                    ok = (_nmod_mat_multi_krylov_table_find(Tb, e, res->bpos[t]) >= 0);
+                    e[l]++;
+                }
+                if (!ok)
+                    continue;
+                _nmod_mat_multi_krylov_table_insert(Tc, e, res->bpos[t]);
+                ncand++;
+                if (_nmod_mat_multi_krylov_table_find(Tl, e, res->bpos[t]) < 0)
+                    ret = 10;
+            }
+        _nmod_mat_multi_krylov_table_clear(Tc);
+    }
+    if (!ret && ncand != nl)
+        ret = 11;
+
+    /* R B = rows of the minimal monomials, R zero on larger monomials */
+    if (!ret && nl > 0)
+    {
+        nmod_mat_t Tw;
+        nmod_mat_init(Pr, nl, D, F->mod.n);
+        if (nb > 0)
+            nmod_mat_mul(Pr, res->R, res->B);
+        nmod_mat_window_init(Tw, Rows, nb, 0, nb + nl, D);
+        if (!nmod_mat_equal(Pr, Tw))
+            ret = 12;
+        nmod_mat_window_clear(Tw);
+        nmod_mat_clear(Pr);
+        for (j = 0; j < nl && !ret; j++)
+            for (t = 0; t < nb; t++)
+                if (nmod_mat_entry(res->R, j, t) != 0
+                        && _nmod_mat_multi_krylov_order_cmp(O, res->bexp + t * r,
+                            res->bpos[t], res->lexp + j * r, res->lpos[j]) > 0)
+                    ret = 13;
+    }
+
+    _nmod_mat_multi_krylov_table_clear(Tb);
+    _nmod_mat_multi_krylov_table_clear(Tl);
+    nmod_mat_clear(Rows);
+    flint_free(e);
+    return ret;
 }
 
 #endif

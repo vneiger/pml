@@ -36,6 +36,8 @@ _nmod_mat_krylov_op_init_dense(_nmod_mat_krylov_op_t op, const nmod_mat_t M)
     op->off = NULL;
     op->R = NULL;
     op->top = op->upos = op->usrc = NULL;
+    op->nruns = 0;
+    op->run = NULL;
 }
 
 /* (eigenvalue, block size) */
@@ -115,6 +117,8 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
     op->M = NULL;
     op->R = NULL;
     op->top = op->upos = op->usrc = NULL;
+    op->nruns = 0;
+    op->run = NULL;
     op->logpow = 0;
     op->powruns = 0;
     op->predict = 1;
@@ -191,6 +195,8 @@ _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
     op->M = NULL;
     op->R = R;
     op->eig = NULL;
+    op->nruns = 0;
+    op->run = NULL;
     op->logpow = 0;
     op->powruns = 0;
     op->predict = 1;
@@ -271,6 +277,164 @@ _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
     }
 }
 
+/*
+    Local kind. P is read through nxt (nxt[s] = image of s, or -1): the
+    runs are the maximal sequences of consecutive sources whose images are
+    consecutive, by increasing source (a run may cross blocks: the copies
+    and additions are by position). The chains of P, walked from the
+    positions which are not images, give the height of each block (the
+    nilpotency index of P on it), and mpdeg is that of a Jordan matrix
+    whose blocks would have these sizes. The sizes are validated by a
+    throw, since the public functions pass them from the user; the pairs
+    come from the staircases built by the library and are only asserted.
+*/
+void
+_nmod_mat_krylov_op_init_local(_nmod_mat_krylov_op_t op, nn_srcptr eig,
+        const slong * sizes, slong nblocks, const slong * src,
+        const slong * dst, slong npairs, nmod_t mod)
+{
+    slong b, j, u, D, nr;
+    slong * off, * hoff, * nxt;
+    char * hasprev;
+    nn_ptr val = NULL;
+
+    if (nblocks < 0)
+        flint_throw(FLINT_ERROR,
+            "nmod_mat_krylov: the number of blocks must be nonnegative\n");
+
+    op->kind = _NMOD_MAT_KRYLOV_LOCAL;
+    op->mod = mod;
+    op->M = NULL;
+    op->R = NULL;
+    op->top = op->upos = op->usrc = NULL;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    op->nblocks = nblocks;
+    op->off = NULL;
+    op->eig = NULL;
+
+    off = flint_malloc((2 * nblocks + 2) * sizeof(slong));
+    hoff = off + nblocks + 1;
+    off[0] = 0;
+    for (b = 0; b < nblocks; b++)
+    {
+        slong t = (sizes == NULL) ? 1 : sizes[b];
+
+        if (t <= 0)
+        {
+            flint_free(off);
+            flint_throw(FLINT_ERROR,
+                "nmod_mat_krylov: block sizes must be positive\n");
+        }
+
+        off[b + 1] = off[b] + t;
+    }
+
+    D = off[nblocks];
+    op->D = D;
+
+    /* values of the blocks, reduced, then of the positions */
+    if (eig != NULL && nblocks > 0)
+    {
+        val = _nmod_vec_init(nblocks);
+        _nmod_vec_reduce(val, eig, nblocks, mod);
+        if (_nmod_vec_is_zero(val, nblocks))
+        {
+            _nmod_vec_clear(val);
+            val = NULL;
+        }
+        else
+        {
+            op->eig = _nmod_vec_init(D);
+            for (b = 0; b < nblocks; b++)
+                for (j = off[b]; j < off[b + 1]; j++)
+                    op->eig[j] = val[b];
+        }
+    }
+
+    nxt = flint_malloc((D + 1) * sizeof(slong));
+    hasprev = flint_calloc(D + 1, 1);
+    for (j = 0; j < D; j++)
+        nxt[j] = -1;
+    for (u = 0; u < npairs; u++)
+    {
+        FLINT_ASSERT(src[u] >= 0 && src[u] < D && dst[u] >= 0 && dst[u] < D);
+        FLINT_ASSERT(nxt[src[u]] == -1 && !hasprev[dst[u]]);
+        nxt[src[u]] = dst[u];
+        hasprev[dst[u]] = 1;
+    }
+
+    /* runs: a pair starts a new run unless it follows the previous one */
+    nr = 0;
+    for (j = 0; j < D; j++)
+        if (nxt[j] >= 0 && !(j > 0 && nxt[j - 1] >= 0 && nxt[j - 1] + 1 == nxt[j]))
+            nr++;
+
+    op->nruns = nr;
+    op->run = (nr > 0) ? flint_malloc(3 * nr * sizeof(slong)) : NULL;
+
+    nr = 0;
+    for (j = 0; j < D; j++)
+    {
+        if (nxt[j] < 0)
+            continue;
+
+        if (j > 0 && nxt[j - 1] >= 0 && nxt[j - 1] + 1 == nxt[j])
+        {
+            op->run[3 * (nr - 1) + 2]++;
+        }
+        else
+        {
+            op->run[3 * nr] = j;
+            op->run[3 * nr + 1] = nxt[j];
+            op->run[3 * nr + 2] = 1;
+            nr++;
+        }
+    }
+
+    /* heights of the blocks */
+    {
+#if FLINT_WANT_ASSERT
+        slong walked = 0;
+#endif
+        hoff[0] = 0;
+        for (b = 0; b < nblocks; b++)
+        {
+            slong h = 0, len, y;
+
+            for (j = off[b]; j < off[b + 1]; j++)
+            {
+                if (hasprev[j])
+                    continue;
+
+                len = 0;
+                for (y = j; y >= 0; y = nxt[y])
+                {
+                    FLINT_ASSERT(y >= off[b] && y < off[b + 1]);
+                    len++;
+                }
+#if FLINT_WANT_ASSERT
+                walked += len;
+#endif
+                h = FLINT_MAX(h, len);
+            }
+
+            hoff[b + 1] = hoff[b] + h;
+        }
+        /* every position is on a chain: no cycle */
+        FLINT_ASSERT(walked == D);
+    }
+
+    op->mpdeg = _krylov_jordan_minpoly_degree(val, hoff, nblocks);
+
+    if (val != NULL)
+        _nmod_vec_clear(val);
+    flint_free(off);
+    flint_free(nxt);
+    flint_free(hasprev);
+}
+
 void
 _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op)
 {
@@ -280,6 +444,8 @@ _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op)
         flint_free(op->off);
     if (op->top != NULL)
         flint_free(op->top);
+    if (op->run != NULL)
+        flint_free(op->run);
 }
 
 /*
@@ -442,6 +608,28 @@ _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
             tv = _nmod_vec_init(nb);
             _krylov_mosaic_apply_row(out, in, tv, op);
             _nmod_vec_clear(tv);
+            break;
+        }
+
+        case _NMOD_MAT_KRYLOV_LOCAL:
+        {
+            const slong * run = op->run;
+            slong u;
+
+            if (op->eig == NULL)
+            {
+                _nmod_vec_zero(out, op->D);
+                for (u = 0; u < op->nruns; u++)
+                    _nmod_vec_set(out + run[3 * u + 1], in + run[3 * u],
+                                  run[3 * u + 2]);
+            }
+            else
+            {
+                _nmod_vec_mul(out, op->eig, in, op->D, op->mod);
+                for (u = 0; u < op->nruns; u++)
+                    _nmod_vec_add(out + run[3 * u + 1], out + run[3 * u + 1],
+                                  in + run[3 * u], run[3 * u + 2], op->mod);
+            }
             break;
         }
 

@@ -1,0 +1,625 @@
+/*
+    Copyright (C) 2026 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
+#include <string.h>
+#include <flint/test_helpers.h>
+#include <flint/ulong_extras.h>
+#include <flint/fmpz.h>
+#include <flint/nmod_vec.h>
+#include <flint/nmod_mat.h>
+#include <flint/nmod_poly.h>
+#include "nmod_mat_extra/multi_krylov_impl.h"
+#include "krylov_test_utils.h"
+
+/*
+    Tests of the multivariate Krylov kernels for structured matrices. They
+    use the helpers of krylov_test_utils.h (_mkt_*: random primes,
+    matrices and orders, the sort keys of the oracle, the comparison of two
+    results and the structural certificate).
+*/
+
+/* ------------------------------------------------------------------ */
+/* inputs                                                             */
+/* ------------------------------------------------------------------ */
+
+/* random points, columns of pts (r x D): uniform, on a small grid, taken
+   in a small pool (repeated points), or with many zero coordinates */
+static void
+_mks_rand_points(nmod_mat_t pts, flint_rand_t st)
+{
+    slong r = pts->r, D = pts->c, i, j, k;
+    ulong p = pts->mod.n;
+    int kind = n_randint(st, 4);
+    slong pool = 1 + n_randint(st, FLINT_MAX(D / 2, 1));
+
+    for (j = 0; j < D; j++)
+        for (k = 0; k < r; k++)
+        {
+            ulong x;
+            if (kind == 1)
+                x = n_randint(st, FLINT_MIN(p, 3));
+            else if (kind == 3)
+                x = n_randint(st, 3) ? 0 : n_randint(st, p);
+            else
+                x = n_randint(st, p);
+            nmod_mat_entry(pts, k, j) = x;
+        }
+
+    if (kind == 2)
+        for (j = pool; j < D; j++)
+        {
+            i = n_randint(st, pool);
+            for (k = 0; k < r; k++)
+                nmod_mat_entry(pts, k, j) = nmod_mat_entry(pts, k, i);
+        }
+}
+
+/* index of e (r entries) among the t exponents of exps, or -1 */
+static slong
+_mks_find(const slong * exps, slong t, const slong * e, slong r)
+{
+    slong j;
+
+    for (j = 0; j < t; j++)
+        if (!memcmp(exps + j * r, e, r * sizeof(slong)))
+            return j;
+
+    return -1;
+}
+
+/*
+    random staircase of t >= 1 exponents in r variables, in random order,
+    written in exps (t r entries): grown from 0 by adding s + e_k whose
+    divisors are all present, with k in a random subset of the variables
+*/
+static void
+_mks_rand_staircase(slong * exps, slong t, slong r, flint_rand_t st)
+{
+    slong n = 1, k, l, j, tries;
+    slong e[64];
+    ulong vars = 0;
+
+    while (vars == 0)
+        vars = n_randint(st, UWORD(1) << r);
+
+    memset(exps, 0, t * r * sizeof(slong));
+
+    while (n < t)
+    {
+        int ok = 0;
+
+        for (tries = 0; tries < 50 && !ok; tries++)
+        {
+            j = n_randint(st, n);
+            k = n_randint(st, r);
+            if (!((vars >> k) & 1))
+                continue;
+            memcpy(e, exps + j * r, r * sizeof(slong));
+            e[k]++;
+            if (_mks_find(exps, n, e, r) >= 0)
+                continue;
+            ok = 1;
+            for (l = 0; l < r && ok; l++)
+            {
+                if (e[l] == 0)
+                    continue;
+                e[l]--;
+                ok = (_mks_find(exps, n, e, r) >= 0);
+                e[l]++;
+            }
+        }
+
+        if (!ok)
+        {
+            /* X_k^(a+1) with X_k^a the largest power of X_k present */
+            for (k = 0; !((vars >> k) & 1); k++)
+                ;
+            memset(e, 0, r * sizeof(slong));
+            while (_mks_find(exps, n, e, r) >= 0)
+                e[k]++;
+        }
+
+        memcpy(exps + n * r, e, r * sizeof(slong));
+        n++;
+    }
+
+    /* random order */
+    for (j = t - 1; j > 0; j--)
+    {
+        l = n_randint(st, j + 1);
+        memcpy(e, exps + j * r, r * sizeof(slong));
+        memcpy(exps + j * r, exps + l * r, r * sizeof(slong));
+        memcpy(exps + l * r, e, r * sizeof(slong));
+    }
+}
+
+/*
+    dense matrices of the local operators: M_k is block diagonal, its block
+    b being alpha_{b,k} I (pts == NULL: zero) plus ones at (j, j') with
+    exponent(j') = exponent(j) + e_k (sizes == NULL: all one, exps ==
+    NULL: all zero)
+*/
+static void
+_mks_local_dense(nmod_mat_struct * M, slong r, const nmod_mat_struct * pts,
+        const slong * exps, const slong * sizes, slong nblocks)
+{
+    slong k, b, o = 0, j, jj, l;
+
+    for (k = 0; k < r; k++)
+        nmod_mat_zero(M + k);
+
+    for (b = 0; b < nblocks; b++)
+    {
+        slong t = (sizes == NULL) ? 1 : sizes[b];
+
+        for (j = o; j < o + t; j++)
+            for (k = 0; k < r; k++)
+            {
+                nmod_mat_entry(M + k, j, j) = (pts == NULL) ? 0 : nmod_mat_entry(pts, k, b);
+                if (exps == NULL)
+                    continue;
+                for (jj = o; jj < o + t; jj++)
+                {
+                    int ok = 1;
+                    for (l = 0; l < r && ok; l++)
+                        ok = (exps[jj * r + l] == exps[j * r + l] + (l == k));
+                    if (ok)
+                        nmod_mat_entry(M + k, j, jj) = 1;
+                }
+            }
+
+        o += t;
+    }
+}
+
+/* random F (m x D), sometimes with a zero row or a row combination of two
+   others */
+static void
+_mks_rand_F(nmod_mat_t F, flint_rand_t st)
+{
+    slong m = F->r, D = F->c, j;
+
+    _mkt_rand_mat(F, st);
+    if (m > 0 && n_randint(st, 4) == 0)
+        for (j = 0; j < D; j++)
+            nmod_mat_entry(F, n_randint(st, m), j) = 0;
+    if (m > 2 && n_randint(st, 4) == 0)
+    {
+        ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);
+        for (j = 0; j < D; j++)
+            nmod_mat_entry(F, m - 1, j) = nmod_add(
+                nmod_mul(c1, nmod_mat_entry(F, 0, j), F->mod),
+                nmod_mul(c2, nmod_mat_entry(F, 1, j), F->mod), F->mod);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Buchberger-Moeller (Marinari-Moeller-Mora for multiplicities)      */
+/* ------------------------------------------------------------------ */
+
+/*
+    value of the functional "coefficient of (X - alpha)^s" at X^e:
+    prod_k binomial(e_k, s_k) alpha_k^(e_k - s_k) (alpha = column b of
+    pts)
+*/
+static ulong
+_mks_functional(const slong * e, const slong * s, const nmod_mat_t pts,
+        slong b, slong r)
+{
+    slong k;
+    ulong v = 1;
+    fmpz_t c;
+
+    fmpz_init(c);
+    for (k = 0; k < r && v != 0; k++)
+    {
+        if (e[k] < s[k])
+            v = 0;
+        else
+        {
+            fmpz_bin_uiui(c, e[k], s[k]);
+            v = nmod_mul(v, fmpz_fdiv_ui(c, pts->mod.n), pts->mod);
+            v = nmod_mul(v, nmod_pow_ui(nmod_mat_entry(pts, k, b),
+                                        e[k] - s[k], pts->mod), pts->mod);
+        }
+    }
+    fmpz_clear(c);
+
+    return v;
+}
+
+/*
+    The reduced Groebner basis for ord of the ideal of the polynomials p
+    with L_{b,s}(p) = 0 for all blocks b and s in S_b (exps, sizes as for
+    the local operators), by the algorithm of Buchberger and Moeller as
+    generalized by Marinari, Moeller and Mora: candidate monomials in
+    increasing order (sort keys of the oracle of t-multi_krylov.c), the
+    multiples of a leading monomial skipped, the vector of the values of
+    the functionals at the candidate reduced by an echelon basis which
+    tracks the coefficients on the normal set. res: normal set (bexp), its
+    vectors (B), leading monomials (lexp) and R.
+*/
+static void
+_mks_bm(nmod_mat_multi_krylov_t res, const nmod_mat_t pts, const slong * exps,
+        const slong * sizes, slong nblocks, ordering_t ord)
+{
+    slong r = pts->r, D = 0, b, j, k, t, l, nc = 0, cal = 64, nn = 0, nl = 0;
+    slong klen = r + 3, * cand, * key, * nexp, * lexp, * s, * blk, * e, * piv;
+    nmod_t mod = pts->mod;
+    ulong * ech, * coef, * v, * c, * rel, * bvec;
+
+    for (b = 0; b < nblocks; b++)
+        D += (sizes == NULL) ? 1 : sizes[b];
+
+    s = flint_calloc(D * r + 1, sizeof(slong));
+    if (exps != NULL)
+        memcpy(s, exps, D * r * sizeof(slong));
+    blk = flint_malloc((D + 1) * sizeof(slong));
+    for (b = 0, j = 0; b < nblocks; b++)
+        for (l = 0; l < ((sizes == NULL) ? 1 : sizes[b]); l++)
+            blk[j++] = b;
+
+    cand = flint_malloc(cal * r * sizeof(slong));
+    /* zero: the keys of an order have a fixed length, at most klen */
+    key = flint_calloc(2 * klen, sizeof(slong));
+    nexp = flint_malloc((D * r + 1) * sizeof(slong));
+    lexp = flint_malloc(((r * D + 1) * r + 1) * sizeof(slong));
+    e = flint_malloc((r + 1) * sizeof(slong));
+    piv = flint_malloc((D + 1) * sizeof(slong));
+    ech = flint_calloc(D * D + 1, sizeof(ulong));
+    coef = flint_calloc(D * D + 1, sizeof(ulong));
+    bvec = flint_calloc(D * D + 1, sizeof(ulong));
+    rel = flint_calloc((r * D + 1) * D + 1, sizeof(ulong));
+    v = flint_malloc((D + 1) * sizeof(ulong));
+    c = flint_malloc((D + 1) * sizeof(ulong));
+
+    memset(cand, 0, r * sizeof(slong));
+    nc = 1;
+
+    while (nc > 0)
+    {
+        slong best = 0, a;
+        int skip = 0;
+
+        /* smallest candidate */
+        for (a = 1; a < nc; a++)
+        {
+            _mkt_key(key, ord, MOD_ORD_TOP, NULL, r, cand + a * r, 0);
+            _mkt_key(key + klen, ord, MOD_ORD_TOP, NULL, r, cand + best * r, 0);
+            for (k = 0; k < klen && key[k] == key[klen + k]; k++)
+                ;
+            if (k < klen && key[k] < key[klen + k])
+                best = a;
+        }
+        memcpy(e, cand + best * r, r * sizeof(slong));
+        memmove(cand + best * r, cand + (best + 1) * r, (nc - best - 1) * r * sizeof(slong));
+        nc--;
+
+        /* already processed, or multiple of a leading monomial */
+        if (_mks_find(nexp, nn, e, r) >= 0)
+            continue;
+        for (l = 0; l < nl && !skip; l++)
+        {
+            skip = 1;
+            for (k = 0; k < r && skip; k++)
+                skip = (lexp[l * r + k] <= e[k]);
+        }
+        if (skip)
+            continue;
+
+        for (j = 0; j < D; j++)
+            v[j] = _mks_functional(e, s + j * r, pts, blk[j], r);
+
+        _nmod_vec_zero(c, D);
+        for (j = 0; j < nn; j++)
+        {
+            ulong x = v[piv[j]];
+            if (x == 0)
+                continue;
+            for (t = 0; t < D; t++)
+                v[t] = nmod_sub(v[t], nmod_mul(x, ech[j * D + t], mod), mod);
+            for (t = 0; t < nn; t++)
+                c[t] = nmod_add(c[t], nmod_mul(x, coef[j * D + t], mod), mod);
+        }
+        for (t = 0; t < D && v[t] == 0; t++)
+            ;
+
+        if (t == D)
+        {
+            /* e = sum_t c[t] (normal monomial t) on the functionals */
+            memcpy(lexp + nl * r, e, r * sizeof(slong));
+            _nmod_vec_set(rel + nl * D, c, nn);
+            nl++;
+        }
+        else
+        {
+            ulong inv = nmod_inv(v[t], mod);
+
+            for (j = 0; j < D; j++)
+                bvec[nn * D + j] = _mks_functional(e, s + j * r, pts, blk[j], r);
+            piv[nn] = t;
+            for (j = 0; j < D; j++)
+                ech[nn * D + j] = nmod_mul(v[j], inv, mod);
+            for (j = 0; j < nn; j++)
+                coef[nn * D + j] = nmod_mul(nmod_neg(c[j], mod), inv, mod);
+            coef[nn * D + nn] = inv;
+            memcpy(nexp + nn * r, e, r * sizeof(slong));
+            nn++;
+
+            for (k = 0; k < r; k++)
+            {
+                if (nc == cal)
+                {
+                    cal *= 2;
+                    cand = flint_realloc(cand, cal * r * sizeof(slong));
+                }
+                memcpy(cand + nc * r, e, r * sizeof(slong));
+                cand[nc * r + k]++;
+                nc++;
+            }
+        }
+    }
+
+    _nmod_mat_multi_krylov_fit(res, mod.n, r, 1, D, nn, nl, 1);
+    memcpy(res->bexp, nexp, nn * r * sizeof(slong));
+    memcpy(res->lexp, lexp, nl * r * sizeof(slong));
+    for (t = 0; t < nn; t++)
+    {
+        res->bpos[t] = 0;
+        _nmod_vec_set(nmod_mat_entry_ptr(res->B, t, 0), bvec + t * D, D);
+    }
+    for (l = 0; l < nl; l++)
+    {
+        res->lpos[l] = 0;
+        _nmod_vec_set(nmod_mat_entry_ptr(res->R, l, 0), rel + l * D, nn);
+    }
+
+    flint_free(s);
+    flint_free(blk);
+    flint_free(cand);
+    flint_free(key);
+    flint_free(nexp);
+    flint_free(lexp);
+    flint_free(e);
+    flint_free(piv);
+    flint_free(ech);
+    flint_free(coef);
+    flint_free(bvec);
+    flint_free(rel);
+    flint_free(v);
+    flint_free(c);
+}
+
+/* ------------------------------------------------------------------ */
+/* operators                                                          */
+/* ------------------------------------------------------------------ */
+
+/* apply_vec, the batch apply on windows (rows on 64 bytes, stride larger
+   than D) and on a matrix with stride D, and get_dense, against the dense
+   matrix Md of the operator; the degree of the minimal polynomial */
+static int
+_mks_check_op(const _nmod_mat_krylov_op_struct * op, const nmod_mat_t Md,
+        flint_rand_t st)
+{
+    slong D = Md->r, c = n_randint(st, 6), a;
+    ulong p = Md->mod.n;
+    int ret = 0;
+    nmod_mat_t In, Out, Ref, W, Wraw, Wi, Wo, G;
+    nmod_poly_t mp;
+
+    if (op->D != D)
+        return 1;
+
+    nmod_mat_init(In, c, D, p);
+    nmod_mat_init(Out, c, D, p);
+    nmod_mat_init(Ref, c, D, p);
+    _mkt_rand_mat(In, st);
+    nmod_mat_mul(Ref, In, Md);
+
+    for (a = 0; a < c && !ret; a++)
+    {
+        _nmod_mat_krylov_op_apply_vec(nmod_mat_entry_ptr(Out, a, 0),
+                                      nmod_mat_entry_ptr(In, a, 0), op);
+        if (!_nmod_vec_equal(nmod_mat_entry_ptr(Out, a, 0),
+                             nmod_mat_entry_ptr(Ref, a, 0), D))
+            ret = 2;
+    }
+
+    nmod_mat_zero(Out);
+    _nmod_mat_krylov_op_apply(Out, In, op);
+    if (!ret && !nmod_mat_equal(Out, Ref))
+        ret = 3;
+
+    _nmod_mat_krylov_work_init(W, Wraw, 2 * c, D, Md->mod);
+    nmod_mat_window_init(Wi, W, 0, 0, c, D);
+    nmod_mat_window_init(Wo, W, c, 0, 2 * c, D);
+    nmod_mat_set(Wi, In);
+    _nmod_mat_krylov_op_apply(Wo, Wi, op);
+    if (!ret && !nmod_mat_equal(Wo, Ref))
+        ret = 4;
+    nmod_mat_window_clear(Wi);
+    nmod_mat_window_clear(Wo);
+    _nmod_mat_krylov_work_clear(W, Wraw);
+
+    nmod_mat_init(G, D, D, p);
+    _nmod_mat_krylov_op_get_dense(G, op);
+    if (!ret && !nmod_mat_equal(G, Md))
+        ret = 5;
+    nmod_mat_clear(G);
+
+    nmod_poly_init(mp, p);
+    nmod_mat_minpoly(mp, Md);
+    if (!ret && nmod_poly_degree(mp) != op->mpdeg && !(D == 0 && op->mpdeg == 0))
+        ret = 6;
+    nmod_poly_clear(mp);
+
+    nmod_mat_clear(In);
+    nmod_mat_clear(Out);
+    nmod_mat_clear(Ref);
+    return ret;
+}
+
+TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_operators, state)
+{
+    slong iter;
+
+    /* local operators: random blocks, points and staircases */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r = 1 + n_randint(state, 4), nb = n_randint(state, 6), b, k, D, c;
+        ulong p = _mkt_prime(state);
+        slong * sizes = flint_malloc((nb + 1) * sizeof(slong)), * exps;
+        nmod_mat_t pts;
+        nmod_mat_struct M[4];
+        _nmod_mat_krylov_op_struct ops[4];
+
+        D = 0;
+        for (b = 0; b < nb; b++)
+        {
+            sizes[b] = 1 + n_randint(state, n_randint(state, 3) ? 6 : 24);
+            D += sizes[b];
+        }
+        exps = flint_malloc((D * r + 1) * sizeof(slong));
+        for (b = 0, c = 0; b < nb; c += sizes[b], b++)
+            _mks_rand_staircase(exps + c * r, sizes[b], r, state);
+        nmod_mat_init(pts, r, nb, p);
+        _mks_rand_points(pts, state);
+        if (n_randint(state, 4) == 0)
+            nmod_mat_zero(pts);
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        _mks_local_dense(M, r, pts, exps, sizes, nb);
+        if (!_mkt_commute(M, r))
+            TEST_FUNCTION_FAIL("local: dense matrices do not commute\n");
+
+        if (_nmod_mat_multi_krylov_ops_init_local(ops, r, pts, exps, sizes, nb, pts->mod) != D)
+            TEST_FUNCTION_FAIL("local: dimension\n");
+        for (k = 0; k < r; k++)
+            if ((c = _mks_check_op(ops + k, M + k, state)))
+                TEST_FUNCTION_FAIL("local operator (%wd), r %wd, D %wd, p %wu\n", c, r, D, p);
+        for (k = 0; k < r; k++)
+            _nmod_mat_krylov_op_clear(ops + k);
+
+        /* points: sizes and exponents NULL; staircase: pts NULL */
+        for (k = 0; k < r; k++)
+        {
+            nmod_mat_clear(M + k);
+            nmod_mat_init(M + k, nb, nb, p);
+        }
+        _mks_local_dense(M, r, pts, NULL, NULL, nb);
+        _nmod_mat_multi_krylov_ops_init_local(ops, r, pts, NULL, NULL, nb, pts->mod);
+        for (k = 0; k < r; k++)
+        {
+            if ((c = _mks_check_op(ops + k, M + k, state)))
+                TEST_FUNCTION_FAIL("points operator (%wd)\n", c);
+            _nmod_mat_krylov_op_clear(ops + k);
+        }
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        if (nb > 0)
+        {
+            for (k = 0; k < r; k++)
+                nmod_mat_init(M + k, sizes[0], sizes[0], p);
+            _mks_local_dense(M, r, NULL, exps, sizes, 1);
+            _nmod_mat_multi_krylov_ops_init_local(ops, r, NULL, exps, sizes, 1, pts->mod);
+            for (k = 0; k < r; k++)
+            {
+                if ((c = _mks_check_op(ops + k, M + k, state)))
+                    TEST_FUNCTION_FAIL("staircase operator (%wd)\n", c);
+                _nmod_mat_krylov_op_clear(ops + k);
+                nmod_mat_clear(M + k);
+            }
+        }
+
+        nmod_mat_clear(pts);
+        flint_free(sizes);
+        flint_free(exps);
+    }
+
+    TEST_FUNCTION_END(state);
+}
+
+/* ------------------------------------------------------------------ */
+/* points                                                             */
+/* ------------------------------------------------------------------ */
+
+TEST_FUNCTION_START(nmod_mat_multi_krylov_points, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r = 1 + n_randint(state, 4), D, m, k, j, c;
+        ulong p = _mkt_prime(state);
+        ordering_t ord;
+        module_ordering_t mord;
+        slong * shift;
+        nmod_mat_t pts, F;
+        nmod_mat_struct M[4];
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t ref, res;
+
+        D = n_randint(state, (r == 1) ? 30 : 25);
+        m = 1 + n_randint(state, 4);
+        nmod_mat_init(pts, r, D, p);
+        nmod_mat_init(F, m, D, p);
+        _mks_rand_points(pts, state);
+        _mks_rand_F(F, state);
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        _mks_local_dense(M, r, pts, NULL, NULL, D);
+
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+
+        /* against the dense matrices */
+        nmod_mat_multi_krylov_kernel(ref, F, M, r, ord, mord, shift);
+        nmod_mat_multi_krylov_kernel_points(res, F, pts, ord, mord, shift);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("points: kernel against dense (%wd), r %wd D %wd m %wd p %wu\n",
+                               c, r, D, m, p);
+        if ((c = _mkt_verify(res, O, M, F)))
+            TEST_FUNCTION_FAIL("points: certificate (%wd)\n", c);
+
+        /* vanishing ideal: against Buchberger-Moeller and the dense
+           matrices with F = (1, ..., 1) */
+        nmod_mat_multi_krylov_ideal_points(res, pts, ord);
+        _mks_bm(ref, pts, NULL, NULL, D, ord);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("points: ideal against Buchberger-Moeller (%wd), r %wd D %wd p %wu\n",
+                               c, r, D, p);
+        {
+            nmod_mat_t F1;
+            nmod_mat_init(F1, 1, D, p);
+            for (j = 0; j < D; j++)
+                nmod_mat_entry(F1, 0, j) = 1;
+            nmod_mat_multi_krylov_kernel(ref, F1, M, r, ord, MOD_ORD_TOP, NULL);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("points: ideal against dense (%wd)\n", c);
+            nmod_mat_clear(F1);
+        }
+
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        nmod_mat_clear(pts);
+        nmod_mat_clear(F);
+        flint_free(shift);
+    }
+
+    TEST_FUNCTION_END(state);
+}

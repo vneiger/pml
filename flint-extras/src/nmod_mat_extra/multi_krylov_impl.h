@@ -242,6 +242,23 @@ void _nmod_mat_mulmat_set_border(nmod_mat_mulmat_t Q,
         const _nmod_mat_multi_krylov_order_t O);
 
 /*
+    Local operators (krylov_impl.h) of the r = nvars variables, in
+    ops[0..r) (to be cleared by the caller), for nblocks blocks: block b
+    has the point alpha_b, column b of pts (nvars x nblocks; NULL: all
+    zero), and the staircase S_b of its sizes[b] exponent vectors (sizes
+    == NULL: all one), given in exps (D x nvars, row-major, the blocks one
+    after the other; exps == NULL: all zero, only with blocks of size
+    one), the position j of the block being the functional "coefficient
+    of (X - alpha_b)^s" for the exponent s of row j; operator k sends s to
+    s + e_k when it is in S_b. Throws if a size is not positive, if an
+    exponent is negative, or if a staircase has a repeated exponent or is
+    not closed under division. Returns D, the sum of the sizes.
+*/
+slong _nmod_mat_multi_krylov_ops_init_local(_nmod_mat_krylov_op_struct * ops,
+        slong nvars, const nmod_mat_struct * pts, const slong * exps,
+        const slong * sizes, slong nblocks, nmod_t mod);
+
+/*
     References for the tests (same output, with relations): the row rank
     profile of the explicit multi-Krylov matrix of all the monomials of
     total degree at most D, sorted by the order (small sizes only: it has

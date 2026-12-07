@@ -936,6 +936,51 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
 
 //@} // doxygen group: Multiplication matrices in a monomial basis
 
+/** @name Multivariate Krylov kernels for structured matrices
+ * \anchor MultiKrylovStructured
+ *
+ * The kernel of @ref MultiKrylov for commuting matrices `M_0, ...,
+ * M_{r-1}` given by their structure: no `D x D` matrix is formed, and a
+ * row is multiplied by `M_k` in `O(D)` operations. The output is that of
+ * ::nmod_mat_multi_krylov_kernel for the matrices `M_k` described below,
+ * with the same orders (`ord`, `mord`, `shift`), the same exceptions,
+ * and the modulus of `F`, which must be prime. The functions with
+ * `ideal` in their name take `m = 1` and the row `F` given below: the
+ * syzygies then form an ideal of `K[X_0, ..., X_{r-1}]`, whose reduced
+ * Groebner basis for `ord` is given by `res`: its elements are `nu_j -
+ * sum_t R[j,t] b_t`, with leading monomials `nu_j` (`lexp`) and the
+ * monomial basis `b_t` (`bexp`) as normal set.
+ *
+ * <b>Points.</b> `pts` is an `r x D` matrix whose column `j` is a point
+ * `alpha_j` of `K^r` (points may be repeated), and `M_k` is diagonal,
+ * with the `k`-th coordinates of the points. The row of `X^e eps_i` is
+ * `(F[i,j] alpha_j^e)_j`: the syzygies are the vectors `p` such that
+ * `sum_i F[i,j] p_i(alpha_j) = 0` for all `j`. With `F = (1, ..., 1)`, the
+ * vanishing ideal of the points, as computed by the Buchberger-Moeller
+ * algorithm; the rows `B` are then the values of the monomials of the
+ * basis at the points.
+ */
+//@{
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x D`)
+ * and the matrices `M_k` of the `nvars = pts->r` coordinates of the points
+ * given by the columns of `pts` (`nvars x D`, with the modulus of `F`). */
+void nmod_mat_multi_krylov_kernel_points(nmod_mat_multi_krylov_t res,
+                                         const nmod_mat_t F,
+                                         const nmod_mat_t pts,
+                                         ordering_t ord,
+                                         module_ordering_t mord,
+                                         const slong * shift);
+
+/** Reduced Groebner basis for `ord` of the vanishing ideal of the points
+ * given by the columns of `pts` (`F = (1, ..., 1)`, see @ref
+ * MultiKrylovStructured). */
+void nmod_mat_multi_krylov_ideal_points(nmod_mat_multi_krylov_t res,
+                                        const nmod_mat_t pts,
+                                        ordering_t ord);
+
+//@} // doxygen group: Multivariate Krylov kernels for structured matrices
+
 #ifdef __cplusplus
 }
 #endif
