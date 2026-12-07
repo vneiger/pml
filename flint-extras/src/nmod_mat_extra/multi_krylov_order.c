@@ -408,6 +408,21 @@ _sort_cmp(const void * x, const void * y, void * data)
 }
 
 void
+_nmod_mat_multi_krylov_sort(slong * idx, slong n, const slong * exp,
+        const slong * pos, const _nmod_mat_multi_krylov_order_t O)
+{
+    _sort_ctx_struct c;
+
+    if (n <= 1)
+        return;
+
+    c.O = O;
+    c.exp = exp;
+    c.pos = pos;
+    flint_sort(idx, n, sizeof(slong), _sort_cmp, &c);
+}
+
+void
 _nmod_mat_multi_krylov_sort_lm(nmod_mat_multi_krylov_t res,
         const _nmod_mat_multi_krylov_order_t O)
 {

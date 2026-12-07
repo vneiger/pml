@@ -699,14 +699,11 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
 /* public functions                                                   */
 /* ------------------------------------------------------------------ */
 
-static void
-_multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
-        const nmod_mat_struct * M, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift, int relations)
+void
+_nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift, slong m)
 {
-    slong k, i, D = F->c, m = F->r;
-    _nmod_mat_krylov_op_struct * ops;
-    _nmod_mat_multi_krylov_order_t O;
+    slong i;
 
     if (nvars < 1 || nvars >= FLINT_BITS)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
@@ -721,6 +718,18 @@ _multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         for (i = 0; i < m * nvars; i++)
             if (shift[i] < 0)
                 flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: negative shift entry\n");
+}
+
+static void
+_multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
+        const nmod_mat_struct * M, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift, int relations)
+{
+    slong k, D = F->c, m = F->r;
+    _nmod_mat_krylov_op_struct * ops;
+    _nmod_mat_multi_krylov_order_t O;
+
+    _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, m);
     for (k = 0; k < nvars; k++)
         if (M[k].r != D || M[k].c != D)
             flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: incompatible dimensions\n");
@@ -753,4 +762,107 @@ nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         module_ordering_t mord, const slong * shift)
 {
     _multi_krylov_public(res, F, M, nvars, ord, mord, shift, 1);
+}
+
+/*
+    Kernel, and the multiplication matrices Q of the quotient if Q is not
+    NULL, for the operators ops, which are cleared before Q is written (Q
+    can be the input to which ops and F refer). Q is obtained by the border
+    recurrence from the reduced Groebner basis in compact form (the minimal
+    monomials are the minimal generators of a module of finite
+    codimension, and R their normal forms on the basis): its cost, O(c D)
+    per monomial of the border for c chains, is negligible compared with
+    the kernel.
+*/
+static void
+_multi_krylov_kernel_ops(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_t Q, const nmod_mat_t F,
+        _nmod_mat_krylov_op_struct * ops, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    slong k;
+    int st;
+    _nmod_mat_multi_krylov_order_t O;
+
+    _nmod_mat_multi_krylov_order_init(O, ord, nvars, F->r, mord, shift);
+    _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
+            _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
+
+    for (k = 0; k < nvars; k++)
+        _nmod_mat_krylov_op_clear(ops + k);
+
+    if (Q != NULL)
+    {
+        st = _nmod_mat_mulmat_set_staircase(Q, res->lexp, res->lpos,
+                res->nlm, O, res->R->mod);
+        FLINT_ASSERT(st == 1);
+        (void) st;
+        _nmod_mat_mulmat_set_border(Q, res->lexp, res->lpos, res->nlm,
+                res->R, O);
+    }
+
+    _nmod_mat_multi_krylov_order_clear(O);
+}
+
+void
+nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_t Q, const nmod_mat_t F,
+        const nmod_mat_struct * M, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    slong k, D = F->c;
+    _nmod_mat_krylov_op_struct * ops;
+
+    _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
+    for (k = 0; k < nvars; k++)
+        if (M[k].r != D || M[k].c != D)
+            flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: incompatible dimensions\n");
+
+    ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
+    for (k = 0; k < nvars; k++)
+        _nmod_mat_krylov_op_init_dense(ops + k, M + k);
+    _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    flint_free(ops);
+}
+
+/*
+    The arrays of variable k have D entries (sizes, perm) and nchains[k]
+    rows (Mtop[k]): their dimensions are checked before the operators read
+    them, which then validate the sizes and the permutations. The operators
+    copy the chains and reference Mtop; F, Mtop, sizes, nchains and perm can
+    be the fields of Q, which is written once the operators are cleared.
+*/
+void
+nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_t Q, const nmod_mat_t F, const nmod_mat_struct * Mtop,
+        const slong * sizes, const slong * nchains, const slong * perm,
+        slong nvars, ordering_t ord, module_ordering_t mord,
+        const slong * shift)
+{
+    slong k, D = F->c;
+    _nmod_mat_krylov_op_struct * ops;
+
+    _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
+    for (k = 0; k < nvars; k++)
+        if (nchains[k] > D || Mtop[k].r != nchains[k] || Mtop[k].c != D)
+            flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov_kernel_mosaic_companion: "
+                        "incompatible dimensions\n");
+
+    ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
+    for (k = 0; k < nvars; k++)
+        _nmod_mat_krylov_op_init_mosaic_companion(ops + k, Mtop + k,
+                (sizes == NULL) ? NULL : sizes + k * D, nchains[k],
+                (perm == NULL) ? NULL : perm + k * D);
+    _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    flint_free(ops);
+}
+
+void
+nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_t Qout, const nmod_mat_mulmat_t Qin,
+        ordering_t ord, module_ordering_t mord, const slong * shift)
+{
+    nmod_mat_multi_krylov_kernel_mosaic_companion(res, Qout, Qin->F,
+            Qin->Mtop, Qin->sizes, Qin->nchains, Qin->perm, Qin->nvars,
+            ord, mord, shift);
 }
