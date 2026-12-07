@@ -18,7 +18,7 @@
     (moved from t-multi_krylov.c): random commuting matrices of seven
     families, degeneracies, random primes and orders, dense operators,
     comparison of results, the sort keys of the oracle, the structural
-    certificate.
+    certificate; and from t-krylov_basis.c, random Jordan descriptions.
 */
 
 #include <string.h>
@@ -547,6 +547,49 @@ _mkt_verify(const nmod_mat_multi_krylov_t res, const _nmod_mat_multi_krylov_orde
     nmod_mat_clear(Rows);
     flint_free(e);
     return ret;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jordan descriptions (univariate tests, t-krylov_basis.c)           */
+/* ------------------------------------------------------------------ */
+
+/* random Jordan matrix description with few distinct eigenvalues */
+static slong
+_rand_jordan(ulong * eig, slong * sizes, slong D, int kind,
+        flint_rand_t state, ulong p)
+{
+    slong nb = 0, left = D;
+    ulong vals[3];
+    slong t;
+
+    for (t = 0; t < 3; t++)
+        vals[t] = n_randint(state, p);
+
+    while (left > 0)
+    {
+        slong sz;
+
+        if (kind == 2)  /* diagonal */
+            sz = 1;
+        else
+        {
+            /* now and then blocks of 16 entries or more, on which FLINT's
+               vector functions run their SIMD kernels */
+            slong lim = 1 + n_randint(state, n_randint(state, 4) ? 6 : 40);
+            lim = FLINT_MIN(left, lim);
+            sz = 1 + n_randint(state, lim);
+        }
+
+        sizes[nb] = sz;
+        if (kind == 1)  /* nilpotent */
+            eig[nb] = 0;
+        else
+            eig[nb] = vals[n_randint(state, 3)];
+        left -= sz;
+        nb++;
+    }
+
+    return nb;
 }
 
 #endif

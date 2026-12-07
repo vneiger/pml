@@ -970,3 +970,263 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_staircase, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/* ------------------------------------------------------------------ */
+/* points with multiplicities                                         */
+/* ------------------------------------------------------------------ */
+
+/*
+    For r = 1, the univariate Jordan functions are the reference; the
+    random Jordan descriptions are those of the univariate tests
+    (_rand_jordan, moved from t-krylov_basis.c to krylov_test_utils.h).
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_jordan, state)
+{
+    slong iter;
+
+    /* random blocks */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r = 1 + n_randint(state, 4), nb, D, m, k, b, c, j, o, maxD;
+        ulong p = _mkt_prime(state);
+        ordering_t ord;
+        module_ordering_t mord;
+        slong * shift, * sizes, * exps;
+        nmod_mat_t pts, F, F1;
+        nmod_mat_struct M[4];
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t ref, res;
+
+        maxD = (r == 1) ? 30 : (r == 2) ? 25 : 20;
+        nb = n_randint(state, 7);
+        sizes = flint_malloc((nb + 1) * sizeof(slong));
+        D = 0;
+        for (b = 0; b < nb; b++)
+        {
+            sizes[b] = 1 + n_randint(state, n_randint(state, 3) ? 4 : 12);
+            if (D + sizes[b] > maxD)
+                break;
+            D += sizes[b];
+        }
+        nb = b;
+        exps = flint_malloc((D * r + 1) * sizeof(slong));
+        for (b = 0, o = 0; b < nb; o += sizes[b], b++)
+            _mks_rand_staircase(exps + o * r, sizes[b], r, state);
+        nmod_mat_init(pts, r, nb, p);
+        _mks_rand_points(pts, state);
+
+        m = 1 + n_randint(state, 4);
+        nmod_mat_init(F, m, D, p);
+        _mks_rand_F(F, state);
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        _mks_local_dense(M, r, pts, exps, sizes, nb);
+
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+
+        nmod_mat_multi_krylov_kernel(ref, F, M, r, ord, mord, shift);
+        nmod_mat_multi_krylov_kernel_jordan(res, F, pts, exps, sizes, ord, mord, shift);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("jordan: kernel against dense (%wd), r %wd D %wd nb %wd m %wd p %wu\n",
+                               c, r, D, nb, m, p);
+        if ((c = _mkt_verify(res, O, M, F)))
+            TEST_FUNCTION_FAIL("jordan: certificate (%wd)\n", c);
+
+        /* vanishing ideal with multiplicities: against Marinari-Moeller-Mora
+           and the dense matrices */
+        nmod_mat_multi_krylov_ideal_jordan(res, pts, exps, sizes, ord);
+        _mks_bm(ref, pts, exps, sizes, nb, ord);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("jordan: ideal against Marinari-Moeller-Mora (%wd), r %wd D %wd nb %wd p %wu\n",
+                               c, r, D, nb, p);
+        nmod_mat_init(F1, 1, D, p);
+        for (j = 0; j < D; j++)
+        {
+            for (k = 0; k < r && exps[j * r + k] == 0; k++)
+                ;
+            nmod_mat_entry(F1, 0, j) = (k == r);
+        }
+        nmod_mat_multi_krylov_kernel(ref, F1, M, r, ord, MOD_ORD_TOP, NULL);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("jordan: ideal against dense (%wd)\n", c);
+        nmod_mat_clear(F1);
+
+        /* sizes NULL: the points; one block at 0: the staircase */
+        if (nb > 0)
+        {
+            nmod_mat_t Fp, P0;
+
+            nmod_mat_init(Fp, m, nb, p);
+            _mks_rand_F(Fp, state);
+            nmod_mat_multi_krylov_kernel_jordan(res, Fp, pts, NULL, NULL, ord, mord, shift);
+            nmod_mat_multi_krylov_kernel_points(ref, Fp, pts, ord, mord, shift);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("jordan: sizes NULL against points (%wd)\n", c);
+            nmod_mat_clear(Fp);
+
+            nmod_mat_init(Fp, m, sizes[0], p);
+            nmod_mat_init(P0, r, 1, p);
+            _mks_rand_F(Fp, state);
+            nmod_mat_multi_krylov_kernel_jordan(res, Fp, P0, exps, sizes, ord, mord, shift);
+            nmod_mat_multi_krylov_kernel_staircase(ref, Fp, exps, r, ord, mord, shift);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("jordan: one block at 0 against staircase (%wd)\n", c);
+            nmod_mat_clear(Fp);
+            nmod_mat_clear(P0);
+        }
+
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        nmod_mat_clear(pts);
+        nmod_mat_clear(F);
+        flint_free(shift);
+        flint_free(sizes);
+        flint_free(exps);
+    }
+
+    /* r = 1: against the univariate Jordan functions, and the local
+       operator in the univariate algorithms against the Jordan operator */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong D = n_randint(state, 60), m = 1 + n_randint(state, 4), nb, b, l, o, i, j, t, rk, r1, r2;
+        ulong p = _mkt_prime(state);
+        module_ordering_t mord = n_randint(state, 2) ? MOD_ORD_POT : MOD_ORD_TOP;
+        ulong * eig = flint_malloc((D + 1) * sizeof(ulong));
+        slong * sizes = flint_malloc((D + 1) * sizeof(slong));
+        slong * exps = flint_malloc((D + 1) * sizeof(slong));
+        slong * shift = flint_malloc(m * sizeof(slong)), * ush = flint_malloc(m * sizeof(slong));
+        slong * rows = flint_malloc((D + 1) * sizeof(slong)), * rexp = flint_malloc((D + 1) * sizeof(slong));
+        slong * rows2 = flint_malloc((D + 1) * sizeof(slong)), * rexp2 = flint_malloc((D + 1) * sizeof(slong));
+        slong * deltas = flint_malloc(m * sizeof(slong)), * deltas2 = flint_malloc(m * sizeof(slong));
+        int ok1, ok2, method = n_randint(state, 3);
+        nmod_mat_t pts, F, R, R2, B;
+        nmod_mat_multi_krylov_t res;
+        _nmod_mat_krylov_op_t opj, opl;
+
+        nb = _rand_jordan(eig, sizes, D, n_randint(state, 3), state, p);
+        nmod_mat_init(pts, 1, nb, p);
+        for (b = 0; b < nb; b++)
+            nmod_mat_entry(pts, 0, b) = eig[b];
+        for (b = 0, o = 0; b < nb; o += sizes[b], b++)
+            for (l = 0; l < sizes[b]; l++)
+                exps[o + l] = l;
+        nmod_mat_init(F, m, D, p);
+        _mks_rand_F(F, state);
+        nmod_mat_init(R, m, D, p);
+        nmod_mat_init(R2, m, D, p);
+        nmod_mat_init(B, D, D, p);
+        for (i = 0; i < m; i++)
+        {
+            shift[i] = n_randint(state, 4) ? n_randint(state, D + 2) : 0;
+            ush[i] = (mord == MOD_ORD_POT) ? i * (D + 1) : shift[i];
+        }
+
+        nmod_mat_multi_krylov_init(res);
+        nmod_mat_multi_krylov_kernel_jordan(res, F, pts, exps, sizes,
+                n_randint(state, 2) ? ORD_LEX : ORD_DEGREVLEX, mord,
+                (mord == MOD_ORD_POT) ? NULL : shift);
+        rk = nmod_mat_krylov_kernel_jordan(R, rows, rexp, deltas, F, eig, sizes, nb, ush, NULL);
+
+        if (rk != res->rank || res->nlm != m)
+            TEST_FUNCTION_FAIL("jordan, r = 1: rank or number of minimal monomials\n");
+        for (t = 0; t < rk; t++)
+            if (res->bpos[t] != rows[t] || res->bexp[t] != rexp[t])
+                TEST_FUNCTION_FAIL("jordan, r = 1: profile\n");
+        for (j = 0; j < m; j++)
+        {
+            i = res->lpos[j];
+            if (res->lexp[j] != deltas[i])
+                TEST_FUNCTION_FAIL("jordan, r = 1: minimal degrees\n");
+            for (t = 0; t < rk; t++)
+                if (nmod_mat_entry(res->R, j, t) != nmod_mat_entry(R, i, t))
+                    TEST_FUNCTION_FAIL("jordan, r = 1: relations\n");
+        }
+        if (nmod_mat_krylov_basis_jordan(B, rows, rexp, F, eig, sizes, nb, ush, NULL) != rk)
+            TEST_FUNCTION_FAIL("jordan, r = 1: basis rank\n");
+        for (t = 0; t < rk; t++)
+            if (!_nmod_vec_equal(nmod_mat_entry_ptr(B, t, 0), nmod_mat_entry_ptr(res->B, t, 0), D))
+                TEST_FUNCTION_FAIL("jordan, r = 1: basis rows\n");
+
+        /* univariate algorithms on the local operator */
+        _nmod_mat_krylov_op_init_jordan(opj, eig, sizes, nb, F->mod);
+        _nmod_mat_multi_krylov_ops_init_local(opl, 1, pts, exps, sizes, nb, F->mod);
+        if (opl->mpdeg != opj->mpdeg)
+            TEST_FUNCTION_FAIL("jordan, r = 1: degree of the minimal polynomial\n");
+        r1 = _nmod_mat_krylov_kernel(R, rows, rexp, deltas, F, opj, ush, NULL,
+                n_randint(state, 2) ? 0 : 1 + n_randint(state, 8), method);
+        r2 = _nmod_mat_krylov_kernel(R2, rows2, rexp2, deltas2, F, opl, ush, NULL,
+                n_randint(state, 2) ? 0 : 1 + n_randint(state, 8), method);
+        if (r1 != r2 || memcmp(rows, rows2, r1 * sizeof(slong))
+                || memcmp(rexp, rexp2, r1 * sizeof(slong))
+                || memcmp(deltas, deltas2, m * sizeof(slong)))
+            TEST_FUNCTION_FAIL("jordan, r = 1: univariate kernel, local operator\n");
+        for (i = 0; i < m; i++)
+            if (!_nmod_vec_equal(nmod_mat_entry_ptr(R, i, 0), nmod_mat_entry_ptr(R2, i, 0), r1))
+                TEST_FUNCTION_FAIL("jordan, r = 1: univariate relations, local operator\n");
+        r1 = _nmod_mat_krylov_basis_doubling(B, rows, rexp, NULL, &ok1, F, opj, ush, NULL);
+        r2 = _nmod_mat_krylov_basis_doubling(B, rows2, rexp2, NULL, &ok2, F, opl, ush, NULL);
+        if (r1 != r2 || ok1 != ok2 || memcmp(rows, rows2, r1 * sizeof(slong))
+                || memcmp(rexp, rexp2, r1 * sizeof(slong)))
+            TEST_FUNCTION_FAIL("jordan, r = 1: doubling, local operator\n");
+
+        /* with degree bounds, valid or not: same kernel (or -1 for both),
+           same basis, deltas and flag */
+        {
+            slong * deg = flint_malloc(m * sizeof(slong));
+            slong ch = n_randint(state, 2) ? 0 : 1 + n_randint(state, 8);
+            nmod_mat_t B2;
+
+            for (i = 0; i < m; i++)
+                deg[i] = n_randint(state, D + 3);
+            r1 = _nmod_mat_krylov_kernel(R, rows, rexp, deltas, F, opj, ush, deg, ch, method);
+            r2 = _nmod_mat_krylov_kernel(R2, rows2, rexp2, deltas2, F, opl, ush, deg, ch, method);
+            if (r1 != r2 || (r1 >= 0 && (memcmp(rows, rows2, r1 * sizeof(slong))
+                    || memcmp(rexp, rexp2, r1 * sizeof(slong))
+                    || memcmp(deltas, deltas2, m * sizeof(slong)))))
+                TEST_FUNCTION_FAIL("jordan, r = 1: univariate kernel with degree bounds\n");
+            nmod_mat_init(B2, D, D, p);
+            r1 = _nmod_mat_krylov_basis_iter(B, rows, rexp, deltas, NULL, NULL, NULL, &ok1,
+                                             F, opj, ush, deg, ch);
+            r2 = _nmod_mat_krylov_basis_iter(B2, rows2, rexp2, deltas2, NULL, NULL, NULL, &ok2,
+                                             F, opl, ush, deg, ch);
+            if (r1 != r2 || ok1 != ok2 || memcmp(rows, rows2, r1 * sizeof(slong))
+                    || memcmp(rexp, rexp2, r1 * sizeof(slong))
+                    || memcmp(deltas, deltas2, m * sizeof(slong)))
+                TEST_FUNCTION_FAIL("jordan, r = 1: univariate basis with degree bounds\n");
+            for (t = 0; t < r1; t++)
+                if (!_nmod_vec_equal(nmod_mat_entry_ptr(B, t, 0), nmod_mat_entry_ptr(B2, t, 0), D))
+                    TEST_FUNCTION_FAIL("jordan, r = 1: univariate basis rows\n");
+            nmod_mat_clear(B2);
+            flint_free(deg);
+        }
+
+        _nmod_mat_krylov_op_clear(opj);
+        _nmod_mat_krylov_op_clear(opl);
+
+        nmod_mat_multi_krylov_clear(res);
+        nmod_mat_clear(pts);
+        nmod_mat_clear(F);
+        nmod_mat_clear(R);
+        nmod_mat_clear(R2);
+        nmod_mat_clear(B);
+        flint_free(eig);
+        flint_free(sizes);
+        flint_free(exps);
+        flint_free(shift);
+        flint_free(ush);
+        flint_free(rows);
+        flint_free(rexp);
+        flint_free(rows2);
+        flint_free(rexp2);
+        flint_free(deltas);
+        flint_free(deltas2);
+    }
+
+    TEST_FUNCTION_END(state);
+}

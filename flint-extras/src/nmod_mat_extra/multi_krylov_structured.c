@@ -233,3 +233,62 @@ nmod_mat_multi_krylov_kernel_staircase(nmod_mat_multi_krylov_t res,
     _kernel_local(res, F, nvars, NULL, exps, &D, (D > 0) ? 1 : 0, ord,
                   mord, shift);
 }
+
+void
+nmod_mat_multi_krylov_kernel_jordan(nmod_mat_multi_krylov_t res,
+        const nmod_mat_t F, const nmod_mat_t pts, const slong * exps,
+        const slong * sizes, ordering_t ord, module_ordering_t mord,
+        const slong * shift)
+{
+    _kernel_local(res, F, pts->r, pts, exps, sizes, pts->c, ord, mord, shift);
+}
+
+/* F: one at the position of the exponent 0 of each block */
+void
+nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
+        const nmod_mat_t pts, const slong * exps, const slong * sizes,
+        ordering_t ord)
+{
+    slong r = pts->r, nb = pts->c, D = 0, b, j, k, o;
+    nmod_mat_t F;
+
+    if (r < 1)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+    for (b = 0; b < nb; b++)
+    {
+        if (sizes != NULL && sizes[b] <= 0)
+            flint_throw(FLINT_ERROR,
+                "nmod_mat_multi_krylov: block sizes must be positive\n");
+        D += (sizes == NULL) ? 1 : sizes[b];
+    }
+
+    nmod_mat_init(F, 1, D, pts->mod.n);
+    for (b = 0, o = 0; b < nb; b++)
+    {
+        slong t = (sizes == NULL) ? 1 : sizes[b];
+
+        for (j = o; j < o + t; j++)
+        {
+            for (k = 0; k < r && (exps == NULL || exps[j * r + k] == 0); k++)
+                ;
+            if (k == r)
+                break;
+        }
+
+        /* a nonempty staircase contains 0 */
+        if (j == o + t)
+        {
+            nmod_mat_clear(F);
+            flint_throw(FLINT_ERROR,
+                "nmod_mat_multi_krylov: a staircase is not closed under division\n");
+        }
+
+        nmod_mat_entry(F, 0, j) = 1;
+        o += t;
+    }
+
+    nmod_mat_multi_krylov_kernel_jordan(res, F, pts, exps, sizes, ord,
+                                        MOD_ORD_TOP, NULL);
+
+    nmod_mat_clear(F);
+}
