@@ -221,3 +221,15 @@ nmod_mat_multi_krylov_ideal_points(nmod_mat_multi_krylov_t res,
 
     nmod_mat_clear(F);
 }
+
+void
+nmod_mat_multi_krylov_kernel_staircase(nmod_mat_multi_krylov_t res,
+        const nmod_mat_t F, const slong * exps, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    slong D = F->c;
+
+    /* one block at 0, none if D = 0 */
+    _kernel_local(res, F, nvars, NULL, exps, &D, (D > 0) ? 1 : 0, ord,
+                  mord, shift);
+}
