@@ -11,6 +11,7 @@
 */
 
 #include <string.h>
+#include <flint/long_extras.h>
 #include <flint/ulong_extras.h>
 #include <flint/nmod.h>
 #include <flint/nmod_vec.h>
@@ -436,6 +437,35 @@ _nmod_mat_krylov_op_init_local(_nmod_mat_krylov_op_t op, nn_srcptr eig,
 }
 
 void
+_nmod_mat_krylov_op_init_kronecker(_nmod_mat_krylov_op_t op,
+        const nmod_mat_t N)
+{
+    slong d = N->r, D;
+
+    if (N->r != N->c)
+        flint_throw(FLINT_ERROR, "nmod_mat_krylov: N must be square\n");
+    if (z_mul_checked(&D, d, d))
+        flint_throw(FLINT_ERROR, "nmod_mat_krylov: overflow of the "
+                    "dimension of I_d (x) N for d = %wd\n", d);
+
+    op->kind = _NMOD_MAT_KRYLOV_KRONECKER;
+    op->D = D;
+    op->mod = N->mod;
+    op->M = N;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->mpdeg = d;
+    op->predict = 1;
+    op->nblocks = 0;
+    op->eig = NULL;
+    op->off = NULL;
+    op->R = NULL;
+    op->top = op->upos = op->usrc = NULL;
+    op->nruns = 0;
+    op->run = NULL;
+}
+
+void
 _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op)
 {
     if (op->eig != NULL)
@@ -527,6 +557,52 @@ _krylov_op_apply_mosaic(nmod_mat_t Out, const nmod_mat_t In,
     }
 }
 
+/* A is set to the r x c matrix whose rows are the consecutive runs of c
+   entries from e: a view, not to be cleared */
+static void
+_krylov_view(nmod_mat_t A, nn_srcptr e, slong r, slong c, nmod_t mod)
+{
+    A->entries = (nn_ptr) e;
+    A->r = r;
+    A->c = c;
+    A->stride = c;
+    A->mod = mod;
+}
+
+/*
+    Kronecker kind, Out = In * (I_d (x) N): the c rows of In, as d x d
+    matrices stacked in a (c d) x d matrix, times N. In place if the rows
+    of In and of Out are contiguous (one row, or stride D); otherwise the
+    rows are copied to and from a block of 2 c D entries (2 c D copies,
+    against c d^3 = c D^{3/2} operations for the product).
+*/
+static void
+_krylov_op_apply_kronecker(nmod_mat_t Out, const nmod_mat_t In,
+        const _nmod_mat_krylov_op_struct * op)
+{
+    slong c = In->r, D = op->D, d = op->M->r, a;
+    nmod_mat_t X, Y;
+    nn_ptr t;
+
+    if (c == 1 || (In->stride == D && Out->stride == D))
+    {
+        _krylov_view(X, In->entries, c * d, d, op->mod);
+        _krylov_view(Y, Out->entries, c * d, d, op->mod);
+        nmod_mat_mul(Y, X, op->M);
+        return;
+    }
+
+    t = _nmod_vec_init(2 * c * D);
+    for (a = 0; a < c; a++)
+        _nmod_vec_set(t + a * D, nmod_mat_entry_ptr(In, a, 0), D);
+    _krylov_view(X, t, c * d, d, op->mod);
+    _krylov_view(Y, t + c * D, c * d, d, op->mod);
+    nmod_mat_mul(Y, X, op->M);
+    for (a = 0; a < c; a++)
+        _nmod_vec_set(nmod_mat_entry_ptr(Out, a, 0), t + (c + a) * D, D);
+    _nmod_vec_clear(t);
+}
+
 void
 _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op)
@@ -543,6 +619,8 @@ _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         nmod_mat_mul(Out, In, op->M);
     else if (op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION)
         _krylov_op_apply_mosaic(Out, In, op);
+    else if (op->kind == _NMOD_MAT_KRYLOV_KRONECKER)
+        _krylov_op_apply_kronecker(Out, In, op);
     else
         for (a = 0; a < In->r; a++)
             _nmod_mat_krylov_op_apply_vec(nmod_mat_entry_ptr(Out, a, 0),
@@ -630,6 +708,18 @@ _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
                     _nmod_vec_add(out + run[3 * u + 1], out + run[3 * u + 1],
                                   in + run[3 * u], run[3 * u + 2], op->mod);
             }
+            break;
+        }
+
+        case _NMOD_MAT_KRYLOV_KRONECKER:
+        {
+            nmod_mat_t X, Y;
+
+            if (op->D == 0)
+                break;
+            _krylov_view(X, in, op->M->r, op->M->r, op->mod);
+            _krylov_view(Y, out, op->M->r, op->M->r, op->mod);
+            nmod_mat_mul(Y, X, op->M);
             break;
         }
 

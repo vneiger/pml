@@ -11,6 +11,7 @@
 */
 
 #include <string.h>
+#include <flint/long_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
@@ -289,6 +290,77 @@ nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
 
     nmod_mat_multi_krylov_kernel_jordan(res, F, pts, exps, sizes, ord,
                                         MOD_ORD_TOP, NULL);
+
+    nmod_mat_clear(F);
+}
+
+/* ------------------------------------------------------------------ */
+/* Kronecker products I_d (x) N_k                                     */
+/* ------------------------------------------------------------------ */
+
+/* d, after checking that the N[k] are d x d with modulus n, and d^2 */
+static slong
+_kronecker_dim(slong * D, const nmod_mat_struct * N, slong nvars, ulong n)
+{
+    slong k, d = N[0].r;
+
+    for (k = 0; k < nvars; k++)
+    {
+        if (N[k].r != d || N[k].c != d)
+            flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices "
+                        "N[k] must be square, of the same size\n");
+        if (N[k].mod.n != n)
+            flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices "
+                        "N[k] and F must have the same modulus\n");
+    }
+    if (z_mul_checked(D, d, d))
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: overflow of d^2\n");
+
+    return d;
+}
+
+void
+nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
+        const nmod_mat_t F, const nmod_mat_struct * N, slong nvars,
+        ordering_t ord, module_ordering_t mord, const slong * shift)
+{
+    slong k, D;
+    _nmod_mat_krylov_op_struct * ops;
+
+    _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
+    _kronecker_dim(&D, N, nvars, F->mod.n);
+    if (D != F->c)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: F must have d^2 "
+                    "columns for d x d matrices N[k]\n");
+
+    ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
+    for (k = 0; k < nvars; k++)
+        _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
+
+    _kernel_ops(res, F, ops, nvars, ord, mord, shift);
+
+    for (k = 0; k < nvars; k++)
+        _nmod_mat_krylov_op_clear(ops + k);
+    flint_free(ops);
+}
+
+/* F = vec(I_d): the row of X^e is vec(N^e) */
+void
+nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
+        const nmod_mat_struct * N, slong nvars, ordering_t ord)
+{
+    slong d, D, a;
+    nmod_mat_t F;
+
+    if (nvars < 1)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+    d = _kronecker_dim(&D, N, nvars, N[0].mod.n);
+
+    nmod_mat_init(F, 1, D, N[0].mod.n);
+    for (a = 0; a < d; a++)
+        nmod_mat_entry(F, 0, a * d + a) = 1;
+
+    nmod_mat_multi_krylov_kernel_kronecker(res, F, N, nvars, ord, MOD_ORD_TOP, NULL);
 
     nmod_mat_clear(F);
 }

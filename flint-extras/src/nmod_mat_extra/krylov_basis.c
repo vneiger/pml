@@ -180,9 +180,9 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     char * state, * indep;
     int dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE);
     /* rows generated at the same step in one batch
-       (_nmod_mat_krylov_op_apply): dense and mosaic companion kinds; the
-       Jordan kinds apply the operator row by row from the source row,
-       without copies */
+       (_nmod_mat_krylov_op_apply): dense, mosaic companion and Kronecker
+       kinds (_nmod_mat_krylov_op_batch); the Jordan and local kinds apply
+       the operator row by row from the source row, without copies */
     int batch = _nmod_mat_krylov_op_batch(op);
     nmod_mat_t own, Wk, X, Xk, S, O, Sc, Oc;
     _krylov_pow_cache_struct C;

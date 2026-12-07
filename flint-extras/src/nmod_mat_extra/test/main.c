@@ -41,6 +41,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mat_multi_krylov_points),
     TEST_FUNCTION(nmod_mat_multi_krylov_staircase),
     TEST_FUNCTION(nmod_mat_multi_krylov_jordan),
+    TEST_FUNCTION(nmod_mat_multi_krylov_kronecker),
     TEST_FUNCTION(nmod_mat_rand),
     TEST_FUNCTION(nmod_mat_rref_rows),
 };

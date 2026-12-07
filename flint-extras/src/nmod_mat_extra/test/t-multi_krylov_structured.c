@@ -405,10 +405,11 @@ _mks_bm(nmod_mat_multi_krylov_t res, const nmod_mat_t pts, const slong * exps,
 
 /* apply_vec, the batch apply on windows (rows on 64 bytes, stride larger
    than D) and on a matrix with stride D, and get_dense, against the dense
-   matrix Md of the operator; the degree of the minimal polynomial */
+   matrix Md of the operator; the degree of the minimal polynomial (a
+   bound on it if mpbound is nonzero) */
 static int
 _mks_check_op(const _nmod_mat_krylov_op_struct * op, const nmod_mat_t Md,
-        flint_rand_t st)
+        int mpbound, flint_rand_t st)
 {
     slong D = Md->r, c = n_randint(st, 6), a;
     ulong p = Md->mod.n;
@@ -458,7 +459,9 @@ _mks_check_op(const _nmod_mat_krylov_op_struct * op, const nmod_mat_t Md,
 
     nmod_poly_init(mp, p);
     nmod_mat_minpoly(mp, Md);
-    if (!ret && nmod_poly_degree(mp) != op->mpdeg && !(D == 0 && op->mpdeg == 0))
+    if (!ret && !(D == 0 && op->mpdeg == 0)
+            && (mpbound ? nmod_poly_degree(mp) > op->mpdeg
+                        : nmod_poly_degree(mp) != op->mpdeg))
         ret = 6;
     nmod_poly_clear(mp);
 
@@ -505,7 +508,7 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_operators, state)
         if (_nmod_mat_multi_krylov_ops_init_local(ops, r, pts, exps, sizes, nb, pts->mod) != D)
             TEST_FUNCTION_FAIL("local: dimension\n");
         for (k = 0; k < r; k++)
-            if ((c = _mks_check_op(ops + k, M + k, state)))
+            if ((c = _mks_check_op(ops + k, M + k, 0, state)))
                 TEST_FUNCTION_FAIL("local operator (%wd), r %wd, D %wd, p %wu\n", c, r, D, p);
         for (k = 0; k < r; k++)
             _nmod_mat_krylov_op_clear(ops + k);
@@ -520,7 +523,7 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_operators, state)
         _nmod_mat_multi_krylov_ops_init_local(ops, r, pts, NULL, NULL, nb, pts->mod);
         for (k = 0; k < r; k++)
         {
-            if ((c = _mks_check_op(ops + k, M + k, state)))
+            if ((c = _mks_check_op(ops + k, M + k, 0, state)))
                 TEST_FUNCTION_FAIL("points operator (%wd)\n", c);
             _nmod_mat_krylov_op_clear(ops + k);
         }
@@ -534,7 +537,7 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_operators, state)
             _nmod_mat_multi_krylov_ops_init_local(ops, r, NULL, exps, sizes, 1, pts->mod);
             for (k = 0; k < r; k++)
             {
-                if ((c = _mks_check_op(ops + k, M + k, state)))
+                if ((c = _mks_check_op(ops + k, M + k, 0, state)))
                     TEST_FUNCTION_FAIL("staircase operator (%wd)\n", c);
                 _nmod_mat_krylov_op_clear(ops + k);
                 nmod_mat_clear(M + k);
@@ -1226,6 +1229,206 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_jordan, state)
         flint_free(rexp2);
         flint_free(deltas);
         flint_free(deltas2);
+    }
+
+    TEST_FUNCTION_END(state);
+}
+
+/* ------------------------------------------------------------------ */
+/* Kronecker products                                                 */
+/* ------------------------------------------------------------------ */
+
+/* M = I_d (x) N: M[a d + b, a d + c] = N[b, c] */
+static void
+_mks_kron_dense(nmod_mat_t M, const nmod_mat_t N)
+{
+    slong d = N->r, a, b, c;
+
+    nmod_mat_zero(M);
+    for (a = 0; a < d; a++)
+        for (b = 0; b < d; b++)
+            for (c = 0; c < d; c++)
+                nmod_mat_entry(M, a * d + b, a * d + c) = nmod_mat_entry(N, b, c);
+}
+
+/* P = N_0^e_0 ... N_{r-1}^e_{r-1} */
+static void
+_mks_mat_monomial(nmod_mat_t P, const nmod_mat_struct * N, const slong * e, slong r)
+{
+    slong k;
+    nmod_mat_t Q, T;
+
+    nmod_mat_init(Q, P->r, P->c, P->mod.n);
+    nmod_mat_init(T, P->r, P->c, P->mod.n);
+    nmod_mat_one(P);
+    for (k = 0; k < r; k++)
+    {
+        nmod_mat_pow(Q, N + k, e[k]);
+        nmod_mat_mul(T, P, Q);
+        nmod_mat_swap(T, P);
+    }
+    nmod_mat_clear(Q);
+    nmod_mat_clear(T);
+}
+
+TEST_FUNCTION_START(nmod_mat_multi_krylov_kronecker, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r = 1 + n_randint(state, 4), d, D, m, k, c, j, t, a;
+        ulong p = _mkt_prime(state);
+        int fam = n_randint(state, MKT_NFAM);
+        ordering_t ord;
+        module_ordering_t mord;
+        slong * shift;
+        nmod_mat_t F, F1, P, S, T;
+        nmod_mat_struct N[4], M[4];
+        _nmod_mat_krylov_op_struct ops[4];
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t ref, res;
+
+        d = n_randint(state, (r <= 2) ? 7 : 6);
+        if (n_randint(state, 10) == 0)
+            d = 1;
+        D = d * d;
+        m = 1 + n_randint(state, 4);
+
+        /* commuting N_k: the families of t-multi_krylov.c, sometimes with
+           some N_k = 0 or I */
+        for (k = 0; k < r; k++)
+            nmod_mat_init(N + k, d, d, p);
+        nmod_mat_init(F, 1, d, p);
+        _mkt_gen(N, F, fam, d, r, p, state);
+        nmod_mat_clear(F);
+        if (n_randint(state, 4) == 0)
+            nmod_mat_zero(N + n_randint(state, r));
+        if (n_randint(state, 4) == 0)
+            nmod_mat_one(N + n_randint(state, r));
+        if (!_mkt_commute(N, r))
+            TEST_FUNCTION_FAIL("kronecker: generated matrices do not commute\n");
+
+        for (k = 0; k < r; k++)
+        {
+            nmod_mat_init(M + k, D, D, p);
+            _mks_kron_dense(M + k, N + k);
+            _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
+            c = 0;
+            if (ops[k].mpdeg != d || (c = _mks_check_op(ops + k, M + k, 1, state)))
+                TEST_FUNCTION_FAIL("kronecker operator (%wd), d %wd p %wu\n", c, d, p);
+        }
+
+        nmod_mat_init(F, m, D, p);
+        _mks_rand_F(F, state);
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+
+        nmod_mat_multi_krylov_kernel(ref, F, M, r, ord, mord, shift);
+        nmod_mat_multi_krylov_kernel_kronecker(res, F, N, r, ord, mord, shift);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("kronecker: kernel against dense (%wd), r %wd d %wd m %wd fam %d p %wu\n",
+                               c, r, d, m, fam, p);
+        if ((c = _mkt_verify(res, O, M, F)))
+            TEST_FUNCTION_FAIL("kronecker: certificate (%wd)\n", c);
+
+        /* ideal of the relations: against the dense matrices with F =
+           vec(I_d); B holds the N^b, and p(N) = 0 for the Groebner basis */
+        nmod_mat_multi_krylov_ideal_kronecker(res, N, r, ord);
+        nmod_mat_init(F1, 1, D, p);
+        for (a = 0; a < d; a++)
+            nmod_mat_entry(F1, 0, a * d + a) = 1;
+        nmod_mat_multi_krylov_kernel(ref, F1, M, r, ord, MOD_ORD_TOP, NULL);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("kronecker: ideal against dense (%wd)\n", c);
+        nmod_mat_clear(F1);
+
+        nmod_mat_init(P, d, d, p);
+        nmod_mat_init(S, d, d, p);
+        nmod_mat_init(T, d, d, p);
+        for (t = 0; t < res->rank; t++)
+        {
+            _mks_mat_monomial(P, N, res->bexp + t * r, r);
+            for (a = 0; a < d; a++)
+                if (!_nmod_vec_equal(nmod_mat_entry_ptr(P, a, 0),
+                                     nmod_mat_entry_ptr(res->B, t, a * d), d))
+                    TEST_FUNCTION_FAIL("kronecker: basis rows are not the N^b\n");
+        }
+        for (j = 0; j < res->nlm; j++)
+        {
+            _mks_mat_monomial(S, N, res->lexp + j * r, r);
+            for (t = 0; t < res->rank; t++)
+            {
+                _mks_mat_monomial(P, N, res->bexp + t * r, r);
+                nmod_mat_scalar_mul(T, P, nmod_mat_entry(res->R, j, t));
+                nmod_mat_sub(S, S, T);
+            }
+            if (!nmod_mat_is_zero(S))
+                TEST_FUNCTION_FAIL("kronecker: p(N) != 0 for an element of the Groebner basis\n");
+        }
+        nmod_mat_clear(P);
+        nmod_mat_clear(S);
+        nmod_mat_clear(T);
+
+        /* r = 1: the univariate algorithms, Kronecker against dense */
+        if (r == 1)
+        {
+            slong * rows = flint_malloc((D + 1) * sizeof(slong)), * ex = flint_malloc((D + 1) * sizeof(slong));
+            slong * rows2 = flint_malloc((D + 1) * sizeof(slong)), * ex2 = flint_malloc((D + 1) * sizeof(slong));
+            slong * del = flint_malloc(m * sizeof(slong)), * del2 = flint_malloc(m * sizeof(slong));
+            slong * ush = flint_malloc(m * sizeof(slong)), r1, r2, i;
+            int method = n_randint(state, 3), ok1, ok2;
+            nmod_mat_t R1, R2, B;
+            _nmod_mat_krylov_op_t opd;
+
+            for (i = 0; i < m; i++)
+                ush[i] = n_randint(state, D + 2);
+            nmod_mat_init(R1, m, D, p);
+            nmod_mat_init(R2, m, D, p);
+            nmod_mat_init(B, D, D, p);
+            _nmod_mat_krylov_op_init_dense(opd, M);
+            r1 = _nmod_mat_krylov_kernel(R1, rows, ex, del, F, opd, ush, NULL,
+                    n_randint(state, 2) ? 0 : 1 + n_randint(state, 8), method);
+            r2 = _nmod_mat_krylov_kernel(R2, rows2, ex2, del2, F, ops, ush, NULL,
+                    n_randint(state, 2) ? 0 : 1 + n_randint(state, 8), method);
+            if (r1 != r2 || memcmp(rows, rows2, r1 * sizeof(slong))
+                    || memcmp(ex, ex2, r1 * sizeof(slong))
+                    || memcmp(del, del2, m * sizeof(slong)))
+                TEST_FUNCTION_FAIL("kronecker, r = 1: univariate kernel\n");
+            for (i = 0; i < m; i++)
+                if (!_nmod_vec_equal(nmod_mat_entry_ptr(R1, i, 0), nmod_mat_entry_ptr(R2, i, 0), r1))
+                    TEST_FUNCTION_FAIL("kronecker, r = 1: univariate relations\n");
+            r1 = _nmod_mat_krylov_basis_doubling(B, rows, ex, NULL, &ok1, F, opd, ush, NULL);
+            r2 = _nmod_mat_krylov_basis_doubling(B, rows2, ex2, NULL, &ok2, F, ops, ush, NULL);
+            if (r1 != r2 || ok1 != ok2 || memcmp(rows, rows2, r1 * sizeof(slong))
+                    || memcmp(ex, ex2, r1 * sizeof(slong)))
+                TEST_FUNCTION_FAIL("kronecker, r = 1: doubling\n");
+            _nmod_mat_krylov_op_clear(opd);
+            nmod_mat_clear(R1);
+            nmod_mat_clear(R2);
+            nmod_mat_clear(B);
+            flint_free(rows);
+            flint_free(ex);
+            flint_free(rows2);
+            flint_free(ex2);
+            flint_free(del);
+            flint_free(del2);
+            flint_free(ush);
+        }
+
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        for (k = 0; k < r; k++)
+        {
+            _nmod_mat_krylov_op_clear(ops + k);
+            nmod_mat_clear(M + k);
+            nmod_mat_clear(N + k);
+        }
+        nmod_mat_clear(F);
+        flint_free(shift);
     }
 
     TEST_FUNCTION_END(state);

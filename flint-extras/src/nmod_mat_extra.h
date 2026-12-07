@@ -941,7 +941,8 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
  *
  * The kernel of @ref MultiKrylov for commuting matrices `M_0, ...,
  * M_{r-1}` given by their structure: no `D x D` matrix is formed, and a
- * row is multiplied by `M_k` in `O(D)` operations. The output is that of
+ * row is multiplied by `M_k` in `O(D)` operations (`O(D^{3/2})` for the
+ * Kronecker products). The output is that of
  * ::nmod_mat_multi_krylov_kernel for the matrices `M_k` described below,
  * with the same orders (`ord`, `mord`, `shift`), the same exceptions,
  * and the modulus of `F`, which must be prime. The functions with
@@ -1008,6 +1009,18 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
  * ::nmod_mat_krylov_kernel_jordan for `eig` the row of `pts` and the same
  * sizes, and the two functions give the same output (for TOP with the
  * same shift, or POT and the shift `(0, D + 1, 2 (D + 1), ...)`).
+ *
+ * <b>Kronecker products.</b> `N[0], ..., N[r-1]` are `d x d` matrices
+ * which commute pairwise (not checked), `D = d^2`, and `M_k = I_d (x)
+ * N[k]`: a row of length `D` is a `d x d` matrix `A` stored row by row,
+ * and its product by `M_k` is `A N[k]`, also stored row by row (`d^3`
+ * operations; one product `(c d) x d` by `d x d` for `c` rows).
+ * Identifying the row `i` of `F` with the `d x d` matrix `F_i`, the row
+ * of `X^e eps_i` is `F_i N^e`, and the syzygies are the `p` such that
+ * `sum_i F_i p_i(N[0], ..., N[r-1]) = 0`. With `F` the identity matrix
+ * `I_d` stored row by row (`m = 1`), they form the ideal of the
+ * polynomials `p` such that `p(N[0], ..., N[r-1]) = 0`, and the rows `B`
+ * are the matrices `N^e` for the monomials `X^e` of the basis.
  */
 //@{
 
@@ -1094,6 +1107,28 @@ void nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
                                         const slong * exps,
                                         const slong * sizes,
                                         ordering_t ord);
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x
+ * d^2`) and the matrices `M_k = I_d (x) N[k]` for the `nvars` commuting
+ * `d x d` matrices `N[0], ..., N[nvars-1]`, with the modulus of `F`. An
+ * exception is raised if the `N[k]` are not all `d x d` or if `F` does
+ * not have `d^2` columns. */
+void nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
+                                            const nmod_mat_t F,
+                                            const nmod_mat_struct * N,
+                                            slong nvars,
+                                            ordering_t ord,
+                                            module_ordering_t mord,
+                                            const slong * shift);
+
+/** Reduced Groebner basis for `ord` of the ideal of the polynomials `p`
+ * such that `p(N[0], ..., N[nvars-1]) = 0`, for `nvars` commuting `d x d`
+ * matrices (`F` is `I_d` stored row by row, see @ref
+ * MultiKrylovStructured). */
+void nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
+                                           const nmod_mat_struct * N,
+                                           slong nvars,
+                                           ordering_t ord);
 
 //@} // doxygen group: Multivariate Krylov kernels for structured matrices
 

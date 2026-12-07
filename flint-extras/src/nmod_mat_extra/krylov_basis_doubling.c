@@ -25,14 +25,14 @@
     v(X) h(X) mod X^(D_b); h is computed by repeated squaring. Diagonal
     kind (all blocks of size 1): the D values h = x_b^(2^l) in one vector,
     so that squaring them and applying them are element-wise products.
-    Mosaic companion and local kinds: as the dense kind, from the dense
-    matrix (this is a reference algorithm).
+    Mosaic companion, local and Kronecker kinds: as the dense kind, from
+    the dense matrix (this is a reference algorithm).
 */
 typedef struct
 {
     const _nmod_mat_krylov_op_struct * op;
     slong q;                /* current exponent 2^l */
-    int dense;              /* dense, mosaic companion or local kind: Mp */
+    int dense;              /* not a Jordan kind: Mp */
     nmod_mat_t Mp;          /* dense: M^q */
     nn_ptr * h;             /* Jordan: per block, h of length size */
     nn_ptr hd;              /* diagonal: h of all blocks, length D */
@@ -50,7 +50,8 @@ _krylov_pow_init(_krylov_pow_struct * P, const _nmod_mat_krylov_op_struct * op)
     P->hd = NULL;
     P->dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE
                 || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
-                || op->kind == _NMOD_MAT_KRYLOV_LOCAL);
+                || op->kind == _NMOD_MAT_KRYLOV_LOCAL
+                || op->kind == _NMOD_MAT_KRYLOV_KRONECKER);
 
     if (op->kind == _NMOD_MAT_KRYLOV_DENSE)
     {
