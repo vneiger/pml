@@ -1433,3 +1433,143 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_kronecker, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/* ------------------------------------------------------------------ */
+/* medium sizes, blocked algorithm with explicit chunks               */
+/* ------------------------------------------------------------------ */
+
+/*
+    Each kind at D about 50 to 250 against the same matrices given dense;
+    the blocked algorithm called directly with small or large chunks, both
+    elimination methods, speculation on and off, kernel and basis only
+    (several batches per product at the full rank, and products of one
+    row and of several rows by the operators)
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_medium, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 8 * flint_test_multiplier(); iter++)
+    {
+        int kind = iter % 4, v;
+        slong r = 1 + n_randint(state, 3), m = 1 + n_randint(state, 3);
+        slong D = 0, nb = 0, k, b, o, c, d = 0;
+        ulong p = n_randint(state, 2) ? n_randprime(state, 30, 1) : n_randprime(state, 60, 1);
+        slong * sizes = NULL, * exps = NULL, * shift;
+        ordering_t ord;
+        module_ordering_t mord;
+        nmod_mat_t pts, F;
+        nmod_mat_struct M[3], N[3];
+        _nmod_mat_krylov_op_struct opd[3], ops[3];
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t ref, res;
+
+        nmod_mat_init(pts, r, 0, p);
+        if (kind == 0)
+        {
+            /* points */
+            nb = D = 50 + n_randint(state, 200);
+            nmod_mat_clear(pts);
+            nmod_mat_init(pts, r, nb, p);
+            if (n_randint(state, 4))
+                _mkt_rand_mat(pts, state);
+            else
+                _mks_rand_points(pts, state);
+        }
+        else if (kind == 1 || kind == 2)
+        {
+            /* one block at 0 (staircase), or several blocks */
+            slong target = 50 + n_randint(state, 150);
+            sizes = flint_malloc((target + 1) * sizeof(slong));
+            while (D < target)
+            {
+                sizes[nb] = (kind == 1) ? target
+                            : 1 + n_randint(state, FLINT_MIN(30, target - D));
+                D += sizes[nb++];
+            }
+            exps = flint_malloc((D * r + 1) * sizeof(slong));
+            for (b = 0, o = 0; b < nb; o += sizes[b], b++)
+                _mks_rand_staircase(exps + o * r, sizes[b], r, state);
+            nmod_mat_clear(pts);
+            nmod_mat_init(pts, r, nb, p);
+            if (kind == 2 && n_randint(state, 4))
+                _mkt_rand_mat(pts, state);
+            else if (kind == 2)
+                _mks_rand_points(pts, state);
+        }
+        else
+        {
+            nmod_mat_t Ft;
+            d = 8 + n_randint(state, 7);
+            D = d * d;
+            for (k = 0; k < r; k++)
+                nmod_mat_init(N + k, d, d, p);
+            nmod_mat_init(Ft, 1, d, p);
+            _mkt_gen(N, Ft, n_randint(state, MKT_NFAM), d, r, p, state);
+            nmod_mat_clear(Ft);
+        }
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        if (kind == 3)
+            for (k = 0; k < r; k++)
+            {
+                _mks_kron_dense(M + k, N + k);
+                _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
+            }
+        else
+        {
+            _mks_local_dense(M, r, pts, exps, sizes, nb);
+            _nmod_mat_multi_krylov_ops_init_local(ops, r, pts, exps, sizes, nb, pts->mod);
+        }
+        for (k = 0; k < r; k++)
+            _nmod_mat_krylov_op_init_dense(opd + k, M + k);
+
+        nmod_mat_init(F, m, D, p);
+        _mkt_rand_mat(F, state);
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+
+        _nmod_mat_multi_krylov_iter(ref, F, opd, O, 1, _NMOD_MAT_KRYLOV_KERNEL_LU, 0, 1, NULL);
+        if ((c = _mkt_verify(ref, O, M, F)))
+            TEST_FUNCTION_FAIL("medium: certificate (%wd)\n", c);
+
+        for (v = 0; v < 3; v++)
+        {
+            slong chunk = (v == 0) ? 1 + n_randint(state, 8) : (v == 1) ? 0 : 32;
+            int method = n_randint(state, 2) ? _NMOD_MAT_KRYLOV_KERNEL_LU
+                                             : _NMOD_MAT_KRYLOV_KERNEL_TRACK;
+            int spec = n_randint(state, 2);
+
+            _nmod_mat_multi_krylov_iter(res, F, ops, O, 1, method, chunk, spec, NULL);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("medium: kind %d against dense (%wd), r %wd D %wd m %wd "
+                                   "chunk %wd method %d spec %d\n",
+                                   kind, c, r, D, m, chunk, method, spec);
+            _nmod_mat_multi_krylov_iter(res, F, ops, O, 0, method, chunk, spec, NULL);
+            if ((c = _mkt_cmp(res, ref, 0)))
+                TEST_FUNCTION_FAIL("medium: kind %d, basis only (%wd)\n", kind, c);
+        }
+
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        for (k = 0; k < r; k++)
+        {
+            _nmod_mat_krylov_op_clear(ops + k);
+            _nmod_mat_krylov_op_clear(opd + k);
+            nmod_mat_clear(M + k);
+            if (kind == 3)
+                nmod_mat_clear(N + k);
+        }
+        nmod_mat_clear(pts);
+        nmod_mat_clear(F);
+        flint_free(shift);
+        flint_free(sizes);
+        flint_free(exps);
+    }
+
+    TEST_FUNCTION_END(state);
+}

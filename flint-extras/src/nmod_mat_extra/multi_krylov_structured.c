@@ -48,8 +48,10 @@ _kernel_ops(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
 
 /*
     NOTE: points, staircases and points with multiplicities all use the
-    local kind of operators (one kind instead of dedicated kinds, see
-    krylov_impl.h); this choice may be revisited.
+    local kind of operators (one kind instead of dedicated kinds; the
+    measurements which support it are in krylov_impl.h: the generation of
+    the rows is at most a few percent of the kernel); this choice may be
+    revisited.
 
     The staircases are put in a table of monomials (multi_krylov_order.c),
     with the block as position and the index j of the exponent in exps as

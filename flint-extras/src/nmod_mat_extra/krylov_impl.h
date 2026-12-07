@@ -76,7 +76,13 @@ extern "C" {
     NOTE: this one kind serves points, staircases (monomial quotients)
     and points with multiplicities, instead of dedicated kinds for each
     of them (for points, the diagonal kind would do the same products).
-    This choice may be revisited.
+    Measured with p-multi_krylov_structured (D = 1024 and 2048, 30-bit
+    prime, DEGREVLEX-TOP, two runs): points cost the same as with the
+    diagonal kind (within about 10%, either way); a box is 5 to 30%
+    faster than with the mosaic companion kind with zero top rows; the
+    generation of the rows is 2 to 6% of the time of the kernel, so that
+    dedicated kinds could gain at most that. This choice may be
+    revisited.
 
     Kronecker kind: M = I_d (x) N for a d x d matrix N, D = d^2: a row v
     is the d x d matrix A stored row by row (v[a d + c] = A[a, c]), and

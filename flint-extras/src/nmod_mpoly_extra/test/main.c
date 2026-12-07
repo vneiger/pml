@@ -13,6 +13,7 @@
 /* Include functions *********************************************************/
 
 #include "t-groebner_change_order.c"
+#include "t-groebner_points.c"
 #include "t-module_groebner_change_order.c"
 #include "t-mulmat_set_mpoly_groebner.c"
 #include "t-multi_krylov_get_mpoly.c"
@@ -22,6 +23,7 @@
 test_struct tests[] =
 {
     TEST_FUNCTION(nmod_mpoly_groebner_change_order),
+    TEST_FUNCTION(nmod_mpoly_groebner_points),
     TEST_FUNCTION(nmod_mpoly_module_groebner_change_order),
     TEST_FUNCTION(nmod_mpoly_module_groebner_univariate),
     TEST_FUNCTION(nmod_mpoly_module_groebner_ideal),
