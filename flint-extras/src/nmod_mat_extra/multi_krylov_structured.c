@@ -28,18 +28,22 @@
 /* common part                                                        */
 /* ------------------------------------------------------------------ */
 
-/* the kernel for the operators ops[0..nvars) (arguments checked) */
-static void
+/* the kernel for the operators ops[0..nvars) (arguments checked); returns
+   0 if the operators do not commute (res unchanged), 1 otherwise */
+static int
 _kernel_ops(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         const _nmod_mat_krylov_op_struct * ops, slong nvars, ordering_t ord,
         module_ordering_t mord, const slong * shift)
 {
+    int commute;
     _nmod_mat_multi_krylov_order_t O;
 
     _nmod_mat_multi_krylov_order_init(O, ord, nvars, F->r, mord, shift);
-    _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
+    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
             _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
     _nmod_mat_multi_krylov_order_clear(O);
+
+    return commute;
 }
 
 /* ------------------------------------------------------------------ */
@@ -169,6 +173,7 @@ _kernel_local(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         module_ordering_t mord, const slong * shift)
 {
     slong k, D = 0, b;
+    int commute;
     _nmod_mat_krylov_op_struct * ops;
 
     _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
@@ -189,11 +194,15 @@ _kernel_local(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
     ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
     _nmod_mat_multi_krylov_ops_init_local(ops, nvars, pts, exps, sizes,
                                           nblocks, F->mod);
-    _kernel_ops(res, F, ops, nvars, ord, mord, shift);
+    commute = _kernel_ops(res, F, ops, nvars, ord, mord, shift);
 
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_clear(ops + k);
     flint_free(ops);
+
+    /* the local operators commute */
+    FLINT_ASSERT(commute);
+    (void) commute;
 }
 
 void
@@ -321,12 +330,14 @@ _kronecker_dim(slong * D, const nmod_mat_struct * N, slong nvars, ulong n)
     return d;
 }
 
-void
-nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
-        const nmod_mat_t F, const nmod_mat_struct * N, slong nvars,
-        ordering_t ord, module_ordering_t mord, const slong * shift)
+/* checks and kernel, the value of _kernel_ops */
+static int
+_kernel_kronecker(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
+        const nmod_mat_struct * N, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
 {
     slong k, D;
+    int commute;
     _nmod_mat_krylov_op_struct * ops;
 
     _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
@@ -339,11 +350,22 @@ nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
 
-    _kernel_ops(res, F, ops, nvars, ord, mord, shift);
+    commute = _kernel_ops(res, F, ops, nvars, ord, mord, shift);
 
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_clear(ops + k);
     flint_free(ops);
+
+    return commute;
+}
+
+void
+nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
+        const nmod_mat_t F, const nmod_mat_struct * N, slong nvars,
+        ordering_t ord, module_ordering_t mord, const slong * shift)
+{
+    if (!_kernel_kronecker(res, F, N, nvars, ord, mord, shift))
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
 }
 
 /* F = vec(I_d): the row of X^e is vec(N^e) */
@@ -352,6 +374,7 @@ nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
         const nmod_mat_struct * N, slong nvars, ordering_t ord)
 {
     slong d, D, a;
+    int commute;
     nmod_mat_t F;
 
     if (nvars < 1)
@@ -362,7 +385,10 @@ nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
     for (a = 0; a < d; a++)
         nmod_mat_entry(F, 0, a * d + a) = 1;
 
-    nmod_mat_multi_krylov_kernel_kronecker(res, F, N, nvars, ord, MOD_ORD_TOP, NULL);
+    commute = _kernel_kronecker(res, F, N, nvars, ord, MOD_ORD_TOP, NULL);
 
     nmod_mat_clear(F);
+
+    if (!commute)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
 }

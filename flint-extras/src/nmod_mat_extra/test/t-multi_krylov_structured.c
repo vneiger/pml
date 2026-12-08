@@ -1573,3 +1573,130 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_structured_medium, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/*
+    Kronecker products I_d (x) N_k for N_k which may not commute
+    (_mkt_gen_noncommuting with D = d: random, a commuting family with one
+    entry changed, the pattern, or commuting); F random (m x d^2), or for
+    the pattern the matrix whose row 0 is that of its F (so that the rows
+    are those of the pattern, mostly for ORD_LEX). The iteration on the
+    Kronecker operators as in _mkt_check_iter; kernel_kronecker and
+    ideal_kronecker raise the exception of matrices which do not commute
+    exactly when the iteration with their parameters (F, or vec(I_d) with
+    TOP and no shift for the ideal) returns 0, always for the pattern with
+    ORD_LEX for kernel_kronecker, with res unchanged, and otherwise give
+    the output of the iteration. Coverage required: both outcomes for
+    kernel_kronecker and the iteration, and an exception of
+    ideal_kronecker, on matrices which do not commute.
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_kronecker_noncommuting, state)
+{
+    slong iter, nzero = 0, none = 0, nthrown = 0, nret = 0, nideal = 0;
+
+    flint_set_throw(_mkt_throw);
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r, d, D, m, k, a, j, bch;
+        int kind, comm, pattern, sd, si, thrown, c, bspec;
+        ulong p;
+        ordering_t ord;
+        module_ordering_t mord;
+        slong * shift;
+        nmod_mat_struct N[4];
+        nmod_mat_t F, Fd, F1;
+        _nmod_mat_krylov_op_struct ops[4];
+        _nmod_mat_multi_krylov_order_t O, O1;
+        nmod_mat_multi_krylov_t res, old, ref;
+
+        kind = n_randint(state, 4);
+        r = (kind == 2) ? 2 + n_randint(state, 3) : 1 + n_randint(state, 4);
+        d = (kind == 2) ? 5 + n_randint(state, 3) : 1 + n_randint(state, (r <= 2) ? 6 : 5);
+        D = d * d;
+        m = 1 + n_randint(state, 3);
+        p = _mkt_prime(state);
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(N + k, d, d, p);
+        nmod_mat_init(Fd, m, d, p);
+        _mkt_gen_noncommuting(N, Fd, kind, r, state);
+        comm = _mkt_commute(N, r);
+        nmod_mat_init(F, m, D, p);
+        if (kind == 2)
+        {
+            /* row 0 of the matrix of F_0 is the row 0 of Fd */
+            for (j = 0; j < d; j++)
+                nmod_mat_entry(F, 0, j) = nmod_mat_entry(Fd, 0, j);
+        }
+        else
+            _mks_rand_F(F, state);
+        nmod_mat_init(F1, 1, D, p);
+        for (a = 0; a < d; a++)
+            nmod_mat_entry(F1, 0, a * d + a) = 1;
+
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        if (kind == 2 && n_randint(state, 4) != 0)
+        {
+            ord = ORD_LEX;
+            flint_free(shift);
+            shift = NULL;
+        }
+        pattern = (kind == 2 && ord == ORD_LEX && shift == NULL);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        _nmod_mat_multi_krylov_order_init(O1, ord, r, 1, MOD_ORD_TOP, NULL);
+        for (k = 0; k < r; k++)
+            _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
+        nmod_mat_multi_krylov_init(res);
+        nmod_mat_multi_krylov_init(old);
+        nmod_mat_multi_krylov_init(ref);
+
+        if ((c = _mkt_check_iter(&nzero, &none, &bch, &bspec, F, ops, O, comm, pattern)))
+            TEST_FUNCTION_FAIL("iteration (%d): kind %d r %wd d %wd m %wd p %wu chunk %wd "
+                    "spec %d\n", c, kind, r, d, m, p, bch, bspec);
+
+        /* kernel_kronecker */
+        sd = _nmod_mat_multi_krylov_iter(ref, F, ops, O, 1, _NMOD_MAT_KRYLOV_KERNEL_LU,
+                                         0, 1, NULL);
+        if (pattern && sd != 0)
+            TEST_FUNCTION_FAIL("pattern not detected with the default parameters\n");
+        _mkt_set(old, res);
+        _MKT_CATCH(thrown, nmod_mat_multi_krylov_kernel_kronecker(res, F, N, r, ord, mord, shift));
+        if (thrown != !sd || (thrown && (!_mkt_commute_exception() || !_mkt_same(res, old)))
+                || (!thrown && _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("kernel_kronecker: exception %d, iteration %d\n", thrown, sd);
+        nthrown += thrown;
+        nret += (!thrown && !comm);
+
+        /* ideal_kronecker */
+        si = _nmod_mat_multi_krylov_iter(ref, F1, ops, O1, 1, _NMOD_MAT_KRYLOV_KERNEL_LU,
+                                         0, 1, NULL);
+        _mkt_set(old, res);
+        _MKT_CATCH(thrown, nmod_mat_multi_krylov_ideal_kronecker(res, N, r, ord));
+        if (thrown != !si || (thrown && (!_mkt_commute_exception() || !_mkt_same(res, old)))
+                || (!thrown && _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("ideal_kronecker: exception %d, iteration %d\n", thrown, si);
+        if (thrown && comm)
+            TEST_FUNCTION_FAIL("ideal_kronecker: exception for matrices which commute\n");
+        nideal += thrown;
+
+        _mkt_ops_clear(ops, r);
+        _nmod_mat_multi_krylov_order_clear(O);
+        _nmod_mat_multi_krylov_order_clear(O1);
+        nmod_mat_multi_krylov_clear(res);
+        nmod_mat_multi_krylov_clear(old);
+        nmod_mat_multi_krylov_clear(ref);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(N + k);
+        nmod_mat_clear(F);
+        nmod_mat_clear(Fd);
+        nmod_mat_clear(F1);
+        flint_free(shift);
+    }
+
+    if (nzero == 0 || none == 0 || nthrown == 0 || nret == 0 || nideal == 0)
+        TEST_FUNCTION_FAIL("coverage: iteration 0/1 %wd/%wd, kernel_kronecker "
+                "exception/return %wd/%wd, ideal_kronecker exception %wd\n",
+                nzero, none, nthrown, nret, nideal);
+
+    TEST_FUNCTION_END(state);
+}

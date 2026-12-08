@@ -166,16 +166,27 @@ void _nmod_mat_multi_krylov_stats_clear(_nmod_mat_multi_krylov_stats_struct * st
 /*
     Blocked iterative algorithm (see multi_krylov.c): the monomial basis,
     the minimal monomials and, if relations is nonzero, the relations R,
-    from the r = O->nvars operators ops[0..r) (same D, commuting: not
-    checked) and F (m x D, m = O->m), computed with chunks of at most
+    from the r = O->nvars operators ops[0..r) (same D, commuting) and F
+    (m x D, m = O->m), computed with chunks of at most
     _nmod_mat_krylov_chunk(chunk, m, D) rows. method: elimination in LU
     mode, the relations of the minimal monomials of a chunk being read in
     its multipliers (_NMOD_MAT_KRYLOV_KERNEL_LU), or in reduced mode with
     the transformation G (_NMOD_MAT_KRYLOV_KERNEL_TRACK); AUTO is LU
     (untuned). spec = 0 disables the speculative rows (tests). st can be
     NULL.
+
+    Returns 1, or 0 if the operators do not commute: a row of a chunk is
+    independent while the row of one of its divisors X^e / X_k was found
+    dependent in the same chunk, which is impossible for commuting
+    operators; res is then unchanged. Commutation is not checked
+    otherwise: for operators which do not commute, 0 is returned or res is
+    set to an output which is not specified (it depends on chunk and
+    spec), and in all cases the computation terminates and stays within
+    its memory (see multi_krylov.c). The return value and the output
+    (with R or not) do not depend on relations and method, which do not
+    change the chunks, their rows and which of them are independent.
 */
-void _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
+int _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
         const nmod_mat_t F, const _nmod_mat_krylov_op_struct * ops,
         const _nmod_mat_multi_krylov_order_t O, int relations, int method,
         slong chunk, int spec, _nmod_mat_multi_krylov_stats_struct * st);

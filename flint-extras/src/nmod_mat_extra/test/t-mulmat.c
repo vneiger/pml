@@ -584,3 +584,255 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_kernel_mosaic_companion, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/*
+    The pattern of _mkt_noncommuting_pattern (r >= 2 variables, D >= 5
+    positions, m rows of F) as mosaic companion matrices in Q (initialized):
+    X_0 has the chains (0, 3), (1), (2, 4), X_1 the chains (0, 1, 2), (3),
+    (4), both the chains (t) for t >= 5, and X_k, k >= 2, D chains of size
+    one; all the top rows are zero, and F = (c e_0, 0, ..., 0). The basis
+    (exp, pos), not read by the kernel, is left zero.
+*/
+static void
+_mkt_mulmat_pattern(nmod_mat_mulmat_t Q, slong r, slong m, slong D, ulong p,
+        ulong c)
+{
+    slong k, t;
+
+    Q->nvars = r;
+    Q->m = m;
+    Q->D = D;
+    Q->exp = flint_calloc(D * r + 1, sizeof(slong));
+    Q->pos = flint_calloc(D + 1, sizeof(slong));
+    Q->nchains = flint_malloc((r + 1) * sizeof(slong));
+    Q->sizes = flint_malloc((r * D + 1) * sizeof(slong));
+    Q->perm = flint_malloc((r * D + 1) * sizeof(slong));
+    Q->Mtop = flint_malloc(r * sizeof(nmod_mat_struct));
+    for (k = 0; k < r; k++)
+    {
+        slong * sz = Q->sizes + k * D, * pm = Q->perm + k * D, nc = 0, o = 0;
+
+        if (k == 0)
+        {
+            sz[nc++] = 2;
+            pm[o++] = 0;
+            pm[o++] = 3;
+            sz[nc++] = 1;
+            pm[o++] = 1;
+            sz[nc++] = 2;
+            pm[o++] = 2;
+            pm[o++] = 4;
+        }
+        else if (k == 1)
+        {
+            sz[nc++] = 3;
+            pm[o++] = 0;
+            pm[o++] = 1;
+            pm[o++] = 2;
+            sz[nc++] = 1;
+            pm[o++] = 3;
+            sz[nc++] = 1;
+            pm[o++] = 4;
+        }
+        for (t = (k <= 1) ? 5 : 0; t < D; t++)
+        {
+            sz[nc++] = 1;
+            pm[o++] = t;
+        }
+        Q->nchains[k] = nc;
+        nmod_mat_init(Q->Mtop + k, nc, D, p);
+    }
+    nmod_mat_clear(Q->F);
+    nmod_mat_init(Q->F, m, D, p);
+    nmod_mat_entry(Q->F, 0, 0) = c;
+}
+
+/*
+    Multiplication matrices which may not commute, for a random order:
+    those of a quotient (kernel_border on commuting matrices) with zero to
+    three entries of their top rows changed, or the pattern
+    (_mkt_mulmat_pattern, mostly for ORD_LEX). The iteration on their
+    operators as in _mkt_check_iter. kernel_mulmat (Qout NULL, another
+    one, or Qin) raises the exception of matrices which do not commute
+    exactly when the iteration with its parameters returns 0, always for
+    the pattern with ORD_LEX, with res and Qout unchanged, and otherwise
+    gives the output of the iteration; kernel_mosaic_companion on the data
+    conjugated by a random permutation (_mkt_mosaic_conj) does the same
+    against the iteration on the conjugated dense matrices, with the same
+    outcome. After an exception, the dense matrices do not commute and
+    nmod_mat_mulmat_probably_commute returns 0 in at most 40 calls.
+    Coverage required: both outcomes, on matrices which do not commute.
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_mulmat_noncommuting, state)
+{
+    slong iter, nzero = 0, none = 0, nthrown = 0, nret = 0;
+
+    flint_set_throw(_mkt_throw);
+
+    for (iter = 0; iter < 200 * flint_test_multiplier(); iter++)
+    {
+        slong r, D, m, k, c, Dq, t, bch;
+        int pat, comm, pattern, sd, sc, thrown, thrown2, bspec, nz;
+        ulong p;
+        ordering_t ord, ord2;
+        module_ordering_t mord, mord2;
+        slong * shift, * shift2, * sizes, * perm;
+        nmod_mat_struct M[4], Mt[4], N[4];
+        nmod_mat_t F, G;
+        _nmod_mat_krylov_op_struct ops[4];
+        _nmod_mat_multi_krylov_order_t O2;
+        nmod_mat_multi_krylov_t ref, refc, res, old;
+        nmod_mat_mulmat_t Q, Qtw, Qo;
+
+        pat = (n_randint(state, 4) == 0);
+        r = pat ? 2 + n_randint(state, 3) : 1 + n_randint(state, 4);
+        D = pat ? 5 + n_randint(state, 4)
+                : 1 + n_randint(state, (r == 1) ? 30 : (r == 2) ? 20 : (r == 3) ? 12 : 8);
+        m = 1 + n_randint(state, 3);
+        p = _mkt_prime(state);
+
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _mkt_rand_order(&ord2, &mord2, &shift2, r, m, state);
+        if (pat && n_randint(state, 4) != 0)
+        {
+            ord2 = ORD_LEX;
+            flint_free(shift2);
+            shift2 = NULL;
+        }
+        pattern = (pat && ord2 == ORD_LEX && shift2 == NULL);
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        nmod_mat_init(F, m, D, p);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(refc);
+        nmod_mat_multi_krylov_init(res);
+        nmod_mat_multi_krylov_init(old);
+        nmod_mat_mulmat_init(Q);
+        nmod_mat_mulmat_init(Qtw);
+        nmod_mat_mulmat_init(Qo);
+
+        /* Q and its twin Qtw */
+        if (pat)
+        {
+            ulong cf = 1 + n_randint(state, p - 1);
+            _mkt_mulmat_pattern(Q, r, m, D, p, cf);
+            _mkt_mulmat_pattern(Qtw, r, m, D, p, cf);
+        }
+        else
+        {
+            _mkt_gen_noncommuting(M, F, 3, r, state);
+            nmod_mat_multi_krylov_kernel_border(ref, Q, F, M, r, ord, mord, shift);
+            nmod_mat_multi_krylov_kernel_border(ref, Qtw, F, M, r, ord, mord, shift);
+            nz = (Q->D > 0) ? n_randint(state, 4) : 0;
+            for (t = 0; t < nz; t++)
+            {
+                slong b, j;
+                ulong a = 1 + n_randint(state, p - 1);
+
+                k = n_randint(state, r);
+                b = n_randint(state, Q->nchains[k]);
+                j = n_randint(state, Q->D);
+                nmod_mat_entry(Q->Mtop + k, b, j) = nmod_add(
+                        nmod_mat_entry(Q->Mtop + k, b, j), a, Q->F->mod);
+                nmod_mat_entry(Qtw->Mtop + k, b, j) = nmod_add(
+                        nmod_mat_entry(Qtw->Mtop + k, b, j), a, Q->F->mod);
+            }
+        }
+        Dq = Q->D;
+
+        /* the conjugated data and dense matrices (N, G) */
+        sizes = flint_malloc((r * Dq + 1) * sizeof(slong));
+        perm = flint_malloc((r * Dq + 1) * sizeof(slong));
+        _mkt_mosaic_conj(Mt, sizes, perm, G, N, Q, state);
+        comm = _mkt_commute(N, r);
+        if (pat && comm)
+            TEST_FUNCTION_FAIL("pattern: the matrices commute\n");
+
+        /* the iteration on the operators of Q */
+        _nmod_mat_multi_krylov_order_init(O2, ord2, r, m, mord2, shift2);
+        _nmod_mat_mulmat_ops_init(ops, Q);
+        if ((c = _mkt_check_iter(&nzero, &none, &bch, &bspec, Q->F, ops, O2, comm, pattern)))
+            TEST_FUNCTION_FAIL("iteration (%d): pattern %d r %wd D %wd m %wd p %wu "
+                    "chunk %wd spec %d\n", c, pat, r, Dq, m, p, bch, bspec);
+        sd = _nmod_mat_multi_krylov_iter(ref, Q->F, ops, O2, 1,
+                _NMOD_MAT_KRYLOV_KERNEL_LU, 0, 1, NULL);
+        _mkt_ops_clear(ops, r);
+        if (pattern && sd != 0)
+            TEST_FUNCTION_FAIL("pattern not detected with the default parameters\n");
+
+        /* kernel_mulmat, Qout NULL, then Qo */
+        for (c = 0; c < 2; c++)
+        {
+            _mkt_set(old, res);
+            _MKT_CATCH(thrown, nmod_mat_multi_krylov_kernel_mulmat(res, (c == 0) ? NULL : Qo,
+                        Q, ord2, mord2, shift2));
+            if (thrown != !sd || (thrown && (!_mkt_commute_exception()
+                            || !_mkt_same(res, old) || Qo->nvars != 0)))
+                TEST_FUNCTION_FAIL("kernel_mulmat %d: exception %d, iteration %d\n",
+                        c, thrown, sd);
+            if (!thrown && (_mkt_cmp(res, ref, 1) || (c == 1 && Qo->D != ref->rank)))
+                TEST_FUNCTION_FAIL("kernel_mulmat %d: not the output of the iteration\n", c);
+        }
+
+        /* kernel_mosaic_companion, conjugated data, against the dense
+           matrices */
+        _mkt_ops_dense(ops, N, r);
+        sc = _nmod_mat_multi_krylov_iter(refc, G, ops, O2, 1,
+                _NMOD_MAT_KRYLOV_KERNEL_LU, 0, 1, NULL);
+        _mkt_ops_clear(ops, r);
+        _mkt_set(old, res);
+        _MKT_CATCH(thrown2, nmod_mat_multi_krylov_kernel_mosaic_companion(res, NULL, G, Mt,
+                    sizes, Q->nchains, perm, r, ord2, mord2, shift2));
+        if (sc != sd || thrown2 != !sc || (thrown2 && (!_mkt_commute_exception()
+                        || !_mkt_same(res, old))))
+            TEST_FUNCTION_FAIL("kernel_mosaic_companion: exception %d, iterations %d %d\n",
+                    thrown2, sc, sd);
+        if (!thrown2 && _mkt_cmp(res, refc, 1))
+            TEST_FUNCTION_FAIL("kernel_mosaic_companion: not the output of the iteration\n");
+
+        /* Qout = Qin */
+        _MKT_CATCH(thrown, nmod_mat_multi_krylov_kernel_mulmat(res, Q, Q, ord2, mord2, shift2));
+        if (thrown != !sd || (thrown && !nmod_mat_mulmat_equal(Q, Qtw))
+                || (!thrown && (_mkt_cmp(res, ref, 1) || Q->D != ref->rank)))
+            TEST_FUNCTION_FAIL("kernel_mulmat, Qout = Qin: exception %d, iteration %d\n",
+                    thrown, sd);
+
+        if (thrown)
+        {
+            for (t = 0; t < 40 && nmod_mat_mulmat_probably_commute(Qtw, state); t++)
+                ;
+            if (comm || t == 40)
+                TEST_FUNCTION_FAIL("exception for matrices which commute (%d) or "
+                        "probably_commute 1 in 40 calls\n", comm);
+        }
+        nthrown += thrown;
+        nret += (!thrown && !comm);
+
+        for (k = 0; k < r; k++)
+        {
+            nmod_mat_clear(Mt + k);
+            nmod_mat_clear(N + k);
+            nmod_mat_clear(M + k);
+        }
+        nmod_mat_clear(G);
+        nmod_mat_clear(F);
+        flint_free(sizes);
+        flint_free(perm);
+        _nmod_mat_multi_krylov_order_clear(O2);
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(refc);
+        nmod_mat_multi_krylov_clear(res);
+        nmod_mat_multi_krylov_clear(old);
+        nmod_mat_mulmat_clear(Q);
+        nmod_mat_mulmat_clear(Qtw);
+        nmod_mat_mulmat_clear(Qo);
+        flint_free(shift);
+        flint_free(shift2);
+    }
+
+    if (nzero == 0 || none == 0 || nthrown == 0 || nret == 0)
+        TEST_FUNCTION_FAIL("coverage: iteration 0/1 %wd/%wd, kernel_mulmat "
+                "exception/return %wd/%wd\n", nzero, none, nthrown, nret);
+
+    TEST_FUNCTION_END(state);
+}

@@ -108,11 +108,12 @@ void nmod_mat_multi_krylov_get_mpoly(nmod_mpoly_struct * G,
  * Whether `G` is a Groebner basis is not checked: if it is not, the
  * matrices obtained do not commute (see @ref MulMat, and
  * ::nmod_mat_mulmat_probably_commute for an optional randomized check),
- * and the functions which take `Q` as input give an unspecified result
- * (without failing). An exception is raised if `ctx` does not have
- * between `1` and `FLINT_BITS - 1` variables, if `m < 1`, if a shift entry
- * is negative or a shift is given with `MOD_ORD_POT`, or if the first
- * exponent of a coordinate does not fit in an `slong`.
+ * and the functions which take `Q` as input raise an exception or give an
+ * output which is not specified (see @ref MultiKrylov). An exception is
+ * raised if `ctx` does not have between `1` and `FLINT_BITS - 1`
+ * variables, if `m < 1`, if a shift entry is negative or a shift is given
+ * with `MOD_ORD_POT`, or if the first exponent of a coordinate does not
+ * fit in an `slong`.
  *
  * Algorithm: the standard monomials are enumerated in increasing order
  * (a monomial whose divisors `X^e eps_i / X_k` are all standard is
@@ -158,9 +159,13 @@ int nmod_mat_mulmat_set_mpoly_groebner(nmod_mat_mulmat_t Q,
  * `nmod_mpoly_clear` on each, then `flint_free(*G)`), with the layout of
  * @ref MpolyGroebner, each element having a leading coefficient 1, sorted
  * by increasing leading monomial. Otherwise, returns 0 or -1 as
- * ::nmod_mat_mulmat_set_mpoly_module_groebner and sets `*G = NULL`, `*len
- * = 0`. The exceptions are those of
- * ::nmod_mat_mulmat_set_mpoly_module_groebner, for both orders.
+ * ::nmod_mat_mulmat_set_mpoly_module_groebner, or -2 if `Gin` is found not
+ * to be a Groebner basis (its multiplication matrices do not commute, which
+ * the kernel detects for some of these families, see @ref MultiKrylov),
+ * and sets `*G = NULL`, `*len = 0`. Whether `Gin` is a Groebner basis is
+ * not checked otherwise: for a family which is not one, either -2 or 1
+ * with an output which is not specified is returned. The exceptions are
+ * those of ::nmod_mat_mulmat_set_mpoly_module_groebner, for both orders.
  *
  * Algorithm: ::nmod_mat_mulmat_set_mpoly_module_groebner, then the
  * multivariate Krylov kernel with the multiplication matrices as mosaic

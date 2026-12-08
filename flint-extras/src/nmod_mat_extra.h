@@ -645,8 +645,20 @@ slong nmod_mat_krylov_kernel_mosaic_companion(nmod_mat_t R,
  * their rows `B` (`delta x D`), minimal monomials in increasing order
  * (`lexp`, `lpos`), and `R` (`nlm x delta`).
  *
- * The commutation of the `M_k` is not checked: the output is not specified
- * if they do not commute.
+ * <b>Commutation.</b> The commutation of the `M_k` is not checked
+ * beforehand. If they do not commute, the row of a monomial depends on the
+ * order of the products which form it, and the functions still terminate
+ * and stay within their memory: either the computation meets a state
+ * which is impossible for commuting matrices (a row found independent
+ * while the row of one of its divisors `X^e / X_k` was found dependent),
+ * and then raises an exception (`FLINT_ERROR`, "the matrices do not
+ * commute") after freeing its memory, `res` (and `Q` for the functions
+ * which set one) being unchanged; or it returns an output which is not
+ * specified. Which of the two happens is not specified either (the state
+ * can only be met on the rows computed speculatively, see the algorithm
+ * below): the exception proves that the matrices do not commute, while a
+ * normal return does not prove that they commute. For multiplication
+ * matrices, see ::nmod_mat_mulmat_probably_commute for a randomized check.
  *
  * For one variable (`r = 1`), use the univariate functions of @ref
  * KrylovMatrices instead: they compute powers of `M` and have their own
@@ -707,8 +719,9 @@ void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
  * `mord` and `shift`, and stores them in `res` (`R` is set to `0 x 0`), with
  * the modulus of `F`. The `M[k]` must have the modulus of `F`. An
  * exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a
- * matrix `M[k]` is not `D x D`, if a shift entry is negative, or if a shift
- * is given with `mord == MOD_ORD_POT`. */
+ * matrix `M[k]` is not `D x D`, if a shift entry is negative, if a shift
+ * is given with `mord == MOD_ORD_POT`, or if the matrices are found not to
+ * commute (see @ref MultiKrylov). */
 void nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res,
                                  const nmod_mat_t F,
                                  const nmod_mat_struct * M,
@@ -788,8 +801,9 @@ void nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res,
  * commute, `p -> sum_i F_i p_i(M)` is a morphism of `K[X]`-modules, onto
  * `K^D` by the chains, whose kernel contains `G` and has the standard
  * monomials of `G` as basis of the quotient). This is not checked by the
- * functions which take these matrices as input (their output is not
- * specified if the matrices do not commute); see
+ * functions which take these matrices as input: if the matrices do not
+ * commute, they raise an exception or return an output which is not
+ * specified (see @ref MultiKrylov); see also
  * ::nmod_mat_mulmat_probably_commute.
  *
  * The matrices are an input of the multivariate Krylov kernel, given by
@@ -897,14 +911,16 @@ void nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
  * ::nmod_mat_multi_krylov_kernel_border, in canonical form. A row is
  * multiplied by `M_k` in `O(nchains[k] D)` operations.
  *
- * The `M_k` must commute, which is not checked (the output is not
- * specified otherwise; see ::nmod_mat_mulmat_probably_commute), and have
- * the modulus of `F`, which must be prime. An exception is raised as by
- * ::nmod_mat_multi_krylov_basis for `nvars`, `mord` and `shift`, if for
- * some `k`, `nchains[k] > D` or `Mtop[k]` is not `nchains[k] x D`, and as
- * by ::nmod_mat_krylov_kernel_mosaic_companion if a size is not positive,
- * if the sizes of the chains of some `M_k` do not sum to `D`, or if some
- * `perm + k D` is not a permutation of `0, ..., D-1`. */
+ * The `M_k` must commute (if they do not, an exception is raised or the
+ * output is not specified, see @ref MultiKrylov and
+ * ::nmod_mat_mulmat_probably_commute), and have the modulus of `F`, which
+ * must be prime. An exception is raised as by
+ * ::nmod_mat_multi_krylov_basis for `nvars`, `mord`, `shift` and the
+ * commutation, if for some `k`, `nchains[k] > D` or `Mtop[k]` is not
+ * `nchains[k] x D`, and as by ::nmod_mat_krylov_kernel_mosaic_companion if
+ * a size is not positive, if the sizes of the chains of some `M_k` do not
+ * sum to `D`, or if some `perm + k D` is not a permutation of `0, ...,
+ * D-1`. */
 void nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
                                                    nmod_mat_mulmat_t Q,
                                                    const nmod_mat_t F,
@@ -1011,7 +1027,8 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
  * same shift, or POT and the shift `(0, D + 1, 2 (D + 1), ...)`).
  *
  * <b>Kronecker products.</b> `N[0], ..., N[r-1]` are `d x d` matrices
- * which commute pairwise (not checked), `D = d^2`, and `M_k = I_d (x)
+ * which commute pairwise (if they do not, neither do the `M_k`: see @ref
+ * MultiKrylov for what happens then), `D = d^2`, and `M_k = I_d (x)
  * N[k]`: a row of length `D` is a `d x d` matrix `A` stored row by row,
  * and its product by `M_k` is `A N[k]`, also stored row by row (`d^3`
  * operations; one product `(c d) x d` by `d x d` for `c` rows).
@@ -1111,8 +1128,9 @@ void nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
 /** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x
  * d^2`) and the matrices `M_k = I_d (x) N[k]` for the `nvars` commuting
  * `d x d` matrices `N[0], ..., N[nvars-1]`, with the modulus of `F`. An
- * exception is raised if the `N[k]` are not all `d x d` or if `F` does
- * not have `d^2` columns. */
+ * exception is raised if the `N[k]` are not all `d x d`, if `F` does not
+ * have `d^2` columns, or if the matrices are found not to commute (see
+ * @ref MultiKrylov). */
 void nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
                                             const nmod_mat_t F,
                                             const nmod_mat_struct * N,

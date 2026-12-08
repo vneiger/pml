@@ -755,3 +755,150 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_operators, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/* sizes of an output of a reference, any matrices: rank <= D, B (rank x D)
+   of full rank, R nlm x rank; 0 if they hold */
+static int
+_mkt_check_sizes(const nmod_mat_multi_krylov_t res, slong D)
+{
+    int ret = 0;
+    nmod_mat_t Bc;
+
+    if (res->rank < 0 || res->rank > D || res->B->r != res->rank || res->B->c != D
+            || res->R->r != res->nlm || res->R->c != res->rank)
+        return 1;
+    nmod_mat_init_set(Bc, res->B);
+    if (res->rank > 0 && nmod_mat_rank(Bc) != res->rank)
+        ret = 2;
+    nmod_mat_clear(Bc);
+    return ret;
+}
+
+/*
+    Matrices which may not commute (_mkt_gen_noncommuting: random, a
+    commuting family with one entry changed, the pattern which is always
+    detected for ORD_LEX, or commuting): the iteration as in
+    _mkt_check_iter (all chunk sizes, with and without speculation, both
+    methods and the basis alone); the public functions (basis, kernel,
+    kernel_border) raise the exception of matrices which do not commute
+    exactly when the iteration with their parameters (default chunk size,
+    speculation, LU) returns 0, always for the pattern with ORD_LEX, with
+    res and Q unchanged, and otherwise give the output of the iteration;
+    the references (naive and doubling) give an output of consistent sizes,
+    with independent basis rows. Coverage required: both outcomes, for the
+    iteration and the public functions, on matrices which do not commute.
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_noncommuting, state)
+{
+    slong iter, nzero = 0, none = 0, nthrown = 0, nret = 0;
+
+    flint_set_throw(_mkt_throw);
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r, D, m, k, bch;
+        int kind, comm, sd, thrown, c, pattern, bspec;
+        ulong p;
+        ordering_t ord;
+        module_ordering_t mord;
+        slong * shift;
+        nmod_mat_struct M[4];
+        nmod_mat_t F;
+        _nmod_mat_krylov_op_struct ops[4];
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t res, old, ref;
+        nmod_mat_mulmat_t Q;
+
+        kind = n_randint(state, 4);
+        r = (kind == 2) ? 2 + n_randint(state, 3) : 1 + n_randint(state, 4);
+        D = n_randint(state, (r == 1) ? 30 : (r == 2) ? 20 : (r == 3) ? 12 : 8);
+        if (kind == 2)
+            D = 5 + n_randint(state, 4);
+        m = 1 + n_randint(state, 3);
+        if (kind != 2 && n_randint(state, 10) == 0)
+            m = D + 1 + n_randint(state, 2);
+        p = _mkt_prime(state);
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        nmod_mat_init(F, m, D, p);
+        _mkt_gen_noncommuting(M, F, kind, r, state);
+        comm = _mkt_commute(M, r);
+        if (kind == 3 && !comm)
+            TEST_FUNCTION_FAIL("generated matrices do not commute\n");
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        if (kind == 2 && n_randint(state, 4) != 0)
+        {
+            ord = ORD_LEX;
+            flint_free(shift);
+            shift = NULL;
+        }
+        pattern = (kind == 2 && ord == ORD_LEX && shift == NULL);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        _mkt_ops_dense(ops, M, r);
+        nmod_mat_multi_krylov_init(res);
+        nmod_mat_multi_krylov_init(old);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_mulmat_init(Q);
+
+        if ((c = _mkt_check_iter(&nzero, &none, &bch, &bspec, F, ops, O, comm, pattern)))
+            TEST_FUNCTION_FAIL("iteration (%d): kind %d r %wd D %wd m %wd p %wu ord %d "
+                    "mord %d chunk %wd spec %d\n", c, kind, r, D, m, p, (int) ord,
+                    (int) mord, bch, bspec);
+
+        /* public functions, against the iteration with their parameters */
+        sd = _nmod_mat_multi_krylov_iter(ref, F, ops, O, 1, _NMOD_MAT_KRYLOV_KERNEL_LU,
+                                         0, 1, NULL);
+        if (pattern && sd != 0)
+            TEST_FUNCTION_FAIL("pattern not detected with the default parameters\n");
+        for (c = 0; c < 3; c++)
+        {
+            _mkt_set(old, res);
+            if (c == 0)
+                _MKT_CATCH(thrown, nmod_mat_multi_krylov_kernel(res, F, M, r, ord, mord, shift));
+            else if (c == 1)
+                _MKT_CATCH(thrown, nmod_mat_multi_krylov_basis(res, F, M, r, ord, mord, shift));
+            else
+                _MKT_CATCH(thrown, nmod_mat_multi_krylov_kernel_border(res, Q, F, M, r,
+                                                                       ord, mord, shift));
+            if (thrown != !sd)
+                TEST_FUNCTION_FAIL("public function %d: exception %d, iteration %d\n",
+                        c, thrown, sd);
+            if (thrown && (!_mkt_commute_exception() || !_mkt_same(res, old)
+                           || Q->nvars != 0))
+                TEST_FUNCTION_FAIL("public function %d: exception, or arguments changed\n", c);
+            if (!thrown && (_mkt_cmp(res, ref, c != 1) || (c == 2 && Q->D != ref->rank)))
+                TEST_FUNCTION_FAIL("public function %d: not the output of the iteration\n", c);
+            nthrown += thrown;
+            nret += (!thrown && !comm);
+        }
+
+        /* references */
+        if (r <= 3 && D <= ((r == 1) ? 12 : (r == 2) ? 9 : 6) && m <= 3)
+        {
+            _nmod_mat_multi_krylov_naive(res, F, ops, O);
+            if ((c = _mkt_check_sizes(res, D)))
+                TEST_FUNCTION_FAIL("naive: sizes (%d)\n", c);
+        }
+        _nmod_mat_multi_krylov_doubling(res, F, ops, O, n_randint(state, 2));
+        if ((c = _mkt_check_sizes(res, D)))
+            TEST_FUNCTION_FAIL("doubling: sizes (%d)\n", c);
+
+        _mkt_ops_clear(ops, r);
+        _nmod_mat_multi_krylov_order_clear(O);
+        nmod_mat_multi_krylov_clear(res);
+        nmod_mat_multi_krylov_clear(old);
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_mulmat_clear(Q);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        nmod_mat_clear(F);
+        flint_free(shift);
+    }
+
+    if (nzero == 0 || none == 0 || nthrown == 0 || nret == 0)
+        TEST_FUNCTION_FAIL("coverage: iteration 0/1 %wd/%wd, public functions "
+                "exception/return %wd/%wd\n", nzero, none, nthrown, nret);
+
+    TEST_FUNCTION_END(state);
+}

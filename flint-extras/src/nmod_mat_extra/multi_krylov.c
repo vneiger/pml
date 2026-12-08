@@ -83,6 +83,53 @@
     the rows kept for the relations (or their coefficients, D
     entries each) grow with the number of minimal monomials, which is not
     known in advance.
+
+    Operators which do not commute: the row of a monomial is then the
+    product along the divisors from which it is computed, which depends on
+    the path. The scheduling only reads which rows are independent, and
+    the sizes do not depend on the values: the basis has nb <= D monomials
+    (their rows are independent rows of the engine, of rank at most D); at
+    most m + r nb monomials are ever ready (eps_i, or X_k b for b in the
+    basis, each made ready once), which bounds the rows of the full-rank
+    step (cap) and the number of chunks (each one takes at least one ready
+    monomial, the candidate children not taken being dropped at the end of
+    each chunk); a chunk has at most `chunk` rows; the other arrays grow
+    on demand. So the iteration terminates and stays in its buffers, but
+    for one invariant which relies on the commutation: the independent
+    rows of the engine are those of the basis (nb == E->r), the relations
+    being written in R (nlm x nb) at the indices of the engine (bpos, or
+    the columns of G).
+
+    That invariant fails exactly when, after the reduction of a chunk:
+    (1) a monomial nu X_k of the chunk was taken speculatively, its
+        divisor nu being in the same chunk (not yet known to be in the
+        basis);
+    (2) the row of nu was found dependent (nu is a minimal monomial, or
+        was itself speculative and discarded);
+    (3) the row of nu X_k, computed as the row of nu times M_k (or from
+        another divisor in the chunk), was found independent of the rows
+        of the basis and of the rows before it in the chunk.
+    For commuting operators (3) cannot follow from (2): the row of nu is a
+    combination of rows of smaller monomials, whose multiples by X_k are
+    smaller than nu X_k, so that the row of nu X_k is in the span of the
+    rows before it. So when (1) to (3) are met, the iteration stops before
+    writing anything in res and returns 0, all its memory being freed; the
+    public functions on matrices (basis and kernel: dense, border,
+    mosaic_companion, mulmat, kronecker, ideal_kronecker) then raise the
+    exception FLINT_ERROR "nmod_mat_multi_krylov: the matrices do not
+    commute", and the change of order returns -2. This is a proof that the
+    operators do not commute.
+
+    It is not a test of commutation. The row of a ready monomial is
+    computed from a divisor in the basis, along one path, and a row which
+    differs from the one commuting operators would give only changes the
+    basis and the relations: nothing can detect it. Whether (1) to (3) are
+    met thus depends on the scheduling: the chunk size (which depends on
+    D), the budget of speculation (2 d + 1 <= |nu X_k|, speculation being
+    on in all public functions), the order on the monomials and the shift.
+    On random operators which do not commute, about 1% to 4% of the inputs
+    meet them; the others return an output which is not specified. The
+    local operators (points, staircases, Jordan) always commute.
 */
 
 /* growable array of rows of length D */
@@ -318,7 +365,7 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
     }
 }
 
-void
+int
 _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
         const nmod_mat_t F, const _nmod_mat_krylov_op_struct * ops,
         const _nmod_mat_multi_krylov_order_t O, int relations, int method,
@@ -330,7 +377,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     slong * C, * lev, * var, * src, * tmpl, * bx, * bpos, * e, * e2, * cnt;
     ulong * avail;
     char * indep;
-    int lumode;
+    int lumode, commute = 1;
     double tm = 0.0;
     nmod_t mod = F->mod;
     nmod_mat_t raw, work, Bm, X, S, Ow, We, G;
@@ -514,8 +561,11 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
 
             if (!_parents_in_basis(T, x))
             {
-                /* a divisor was found dependent in this chunk */
-                FLINT_ASSERT(!indep[a]);
+                /* a divisor was found dependent in this chunk: so is this
+                   row if the operators commute; if not, conditions (1) to
+                   (3) above are met: stop */
+                if (indep[a])
+                    break;
                 T->state[x] = ST_DEAD;
                 st->wasted++;
             }
@@ -548,6 +598,14 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
                         memcpy(t, nmod_mat_entry_ptr(Xn, a, 0), D * sizeof(ulong));
                 }
             }
+        }
+
+        if (a < n)
+        {
+            /* the operators do not commute: stop, res unchanged */
+            nmod_mat_window_clear(Xn);
+            commute = 0;
+            goto cleanup;
         }
 
         _nmod_mat_krylov_elim_append(E);
@@ -672,6 +730,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     }
     _TADD(st, t_rel, tm);
 
+cleanup:
     _nmod_mat_krylov_elim_clear(E);
     _nmod_mat_multi_krylov_table_clear(T);
     _nmod_mat_multi_krylov_heap_clear(H);
@@ -693,6 +752,8 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     flint_free(Rrows.a);
     if (st == &st0)
         _nmod_mat_multi_krylov_stats_clear(&st0);
+
+    return commute;
 }
 
 /* ------------------------------------------------------------------ */
@@ -726,6 +787,7 @@ _multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         module_ordering_t mord, const slong * shift, int relations)
 {
     slong k, D = F->c, m = F->r;
+    int commute;
     _nmod_mat_krylov_op_struct * ops;
     _nmod_mat_multi_krylov_order_t O;
 
@@ -739,13 +801,16 @@ _multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         _nmod_mat_krylov_op_init_dense(ops + k, M + k);
     _nmod_mat_multi_krylov_order_init(O, ord, nvars, m, mord, shift);
 
-    _nmod_mat_multi_krylov_iter(res, F, ops, O, relations,
+    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, relations,
             _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
 
     _nmod_mat_multi_krylov_order_clear(O);
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_clear(ops + k);
     flint_free(ops);
+
+    if (!commute)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
 }
 
 void
@@ -772,26 +837,27 @@ nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
     monomials are the minimal generators of a module of finite
     codimension, and R their normal forms on the basis): its cost, O(c D)
     per monomial of the border for c chains, is negligible compared with
-    the kernel.
+    the kernel. Returns the value of _nmod_mat_multi_krylov_iter: if 0
+    (the operators do not commute), res and Q are unchanged.
 */
-static void
+static int
 _multi_krylov_kernel_ops(nmod_mat_multi_krylov_t res,
         nmod_mat_mulmat_t Q, const nmod_mat_t F,
         _nmod_mat_krylov_op_struct * ops, slong nvars, ordering_t ord,
         module_ordering_t mord, const slong * shift)
 {
     slong k;
-    int st;
+    int st, commute;
     _nmod_mat_multi_krylov_order_t O;
 
     _nmod_mat_multi_krylov_order_init(O, ord, nvars, F->r, mord, shift);
-    _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
+    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
             _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
 
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_clear(ops + k);
 
-    if (Q != NULL)
+    if (commute && Q != NULL)
     {
         st = _nmod_mat_mulmat_set_staircase(Q, res->lexp, res->lpos,
                 res->nlm, O, res->R->mod);
@@ -802,6 +868,8 @@ _multi_krylov_kernel_ops(nmod_mat_multi_krylov_t res,
     }
 
     _nmod_mat_multi_krylov_order_clear(O);
+
+    return commute;
 }
 
 void
@@ -811,6 +879,7 @@ nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
         module_ordering_t mord, const slong * shift)
 {
     slong k, D = F->c;
+    int commute;
     _nmod_mat_krylov_op_struct * ops;
 
     _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
@@ -821,8 +890,11 @@ nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
     ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_init_dense(ops + k, M + k);
-    _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    commute = _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
     flint_free(ops);
+
+    if (!commute)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
 }
 
 /*
@@ -840,6 +912,7 @@ nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
         const slong * shift)
 {
     slong k, D = F->c;
+    int commute;
     _nmod_mat_krylov_op_struct * ops;
 
     _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, F->r);
@@ -853,8 +926,11 @@ nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
         _nmod_mat_krylov_op_init_mosaic_companion(ops + k, Mtop + k,
                 (sizes == NULL) ? NULL : sizes + k * D, nchains[k],
                 (perm == NULL) ? NULL : perm + k * D);
-    _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    commute = _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
     flint_free(ops);
+
+    if (!commute)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
 }
 
 void

@@ -18,9 +18,13 @@
     (moved from t-multi_krylov.c): random commuting matrices of seven
     families, degeneracies, random primes and orders, dense operators,
     comparison of results, the sort keys of the oracle, the structural
-    certificate; and from t-krylov_basis.c, random Jordan descriptions.
+    certificate; matrices which do not commute, with what the tests on
+    them need (expected exceptions, copy and shape of a result); and from
+    t-krylov_basis.c, random Jordan descriptions.
 */
 
+#include <setjmp.h>
+#include <stdarg.h>
 #include <string.h>
 #include <flint/ulong_extras.h>
 #include <flint/nmod_vec.h>
@@ -547,6 +551,338 @@ _mkt_verify(const nmod_mat_multi_krylov_t res, const _nmod_mat_multi_krylov_orde
     nmod_mat_clear(Rows);
     flint_free(e);
     return ret;
+}
+
+/* ------------------------------------------------------------------ */
+/* matrices which do not commute                                      */
+/* ------------------------------------------------------------------ */
+
+/*
+    Expected exceptions: flint_throw calls the handler installed by
+    flint_set_throw, which may jump back with longjmp (see FLINT's
+    documentation of flint_set_throw). _mkt_throw does so when armed by
+    _MKT_CATCH, recording the kind and the message of the exception, and
+    otherwise prints the message and aborts, as the default handler does;
+    it is installed by the tests which expect exceptions (FLINT cannot
+    restore its default handler).
+*/
+static jmp_buf _mkt_env;
+static int _mkt_armed = 0;
+static flint_err_t _mkt_exc;
+static char _mkt_msg[256];
+
+static void
+_mkt_throw(flint_err_t exc, const char * msg, va_list ap)
+{
+    if (!_mkt_armed)
+    {
+        flint_printf("FLINT exception:\n    ");
+        flint_vprintf(msg, ap);
+        va_end(ap);
+        flint_abort();
+    }
+    _mkt_armed = 0;
+    _mkt_exc = exc;
+    flint_vsnprintf(_mkt_msg, sizeof(_mkt_msg), msg, ap);
+    va_end(ap);
+    longjmp(_mkt_env, 1);
+}
+
+/* runs the statement stmt; thrown is set to 1 if it raised an exception,
+   to 0 otherwise */
+#define _MKT_CATCH(thrown, stmt)                \
+    do                                          \
+    {                                           \
+        _mkt_armed = 1;                         \
+        if (setjmp(_mkt_env) == 0)              \
+        {                                       \
+            stmt;                               \
+            _mkt_armed = 0;                     \
+            (thrown) = 0;                       \
+        }                                       \
+        else                                    \
+            (thrown) = 1;                       \
+    }                                           \
+    while (0)
+
+/* whether the exception caught is that of matrices which do not commute */
+static int
+_mkt_commute_exception(void)
+{
+    return _mkt_exc == FLINT_ERROR && strstr(_mkt_msg, "do not commute") != NULL;
+}
+
+/* a = b, all fields (R with its dimensions) */
+static void
+_mkt_set(nmod_mat_multi_krylov_t a, const nmod_mat_multi_krylov_t b)
+{
+    slong r = b->nvars;
+
+    _nmod_mat_multi_krylov_fit(a, b->B->mod.n, r, b->m, b->D, b->rank, b->nlm, 0);
+    if (b->rank > 0)
+    {
+        memcpy(a->bexp, b->bexp, b->rank * r * sizeof(slong));
+        memcpy(a->bpos, b->bpos, b->rank * sizeof(slong));
+    }
+    if (b->nlm > 0)
+    {
+        memcpy(a->lexp, b->lexp, b->nlm * r * sizeof(slong));
+        memcpy(a->lpos, b->lpos, b->nlm * sizeof(slong));
+    }
+    nmod_mat_set(a->B, b->B);
+    nmod_mat_clear(a->R);
+    nmod_mat_init_set(a->R, b->R);
+}
+
+/* whether a and b are equal, all fields (R with its dimensions) */
+static int
+_mkt_same(const nmod_mat_multi_krylov_t a, const nmod_mat_multi_krylov_t b)
+{
+    slong r = a->nvars;
+
+    if (a->nvars != b->nvars || a->m != b->m || a->D != b->D
+            || a->rank != b->rank || a->nlm != b->nlm
+            || a->B->mod.n != b->B->mod.n || a->R->mod.n != b->R->mod.n
+            || a->R->r != b->R->r || a->R->c != b->R->c
+            || !nmod_mat_equal(a->B, b->B) || !nmod_mat_equal(a->R, b->R))
+        return 0;
+    if (a->rank > 0 && (memcmp(a->bexp, b->bexp, a->rank * r * sizeof(slong))
+                        || memcmp(a->bpos, b->bpos, a->rank * sizeof(slong))))
+        return 0;
+    if (a->nlm > 0 && (memcmp(a->lexp, b->lexp, a->nlm * r * sizeof(slong))
+                       || memcmp(a->lpos, b->lpos, a->nlm * sizeof(slong))))
+        return 0;
+    return 1;
+}
+
+/*
+    0 if res has the shape of an output of the iteration for any operators
+    (commuting or not) for the order O, the dimension D and the modulus n,
+    with R if relations: at most D basis monomials, in increasing order,
+    their rows B (rank x D) of full rank, R (nlm x rank, or 0 x 0), the
+    minimal monomials in increasing order and the minimal generators of
+    the monomials outside the basis, which is a staircase (closed under
+    division): _nmod_mat_mulmat_set_staircase on them gives the basis.
+*/
+static int
+_mkt_check_shape(const nmod_mat_multi_krylov_t res,
+        const _nmod_mat_multi_krylov_order_t O, slong D, ulong n, int relations)
+{
+    slong r = O->nvars, nb = res->rank, nl = res->nlm, t;
+    int ret = 0;
+    nmod_t mod;
+    nmod_mat_t Bc;
+    nmod_mat_mulmat_t Q;
+
+    if (res->nvars != r || res->m != O->m || res->D != D || nb < 0 || nb > D
+            || nl < 0 || nl > r * nb + O->m)
+        return 1;
+    if (res->B->r != nb || res->B->c != D || res->B->mod.n != n || res->R->mod.n != n)
+        return 2;
+    if (relations ? (res->R->r != nl || res->R->c != nb)
+                  : (res->R->r != 0 || res->R->c != 0))
+        return 3;
+    for (t = 1; t < nb; t++)
+        if (_nmod_mat_multi_krylov_order_cmp(O, res->bexp + (t - 1) * r, res->bpos[t - 1],
+                    res->bexp + t * r, res->bpos[t]) >= 0)
+            return 4;
+    for (t = 1; t < nl; t++)
+        if (_nmod_mat_multi_krylov_order_cmp(O, res->lexp + (t - 1) * r, res->lpos[t - 1],
+                    res->lexp + t * r, res->lpos[t]) >= 0)
+            return 5;
+
+    nmod_mat_init_set(Bc, res->B);
+    if (nb > 0 && nmod_mat_rank(Bc) != nb)
+        ret = 6;
+    nmod_mat_clear(Bc);
+
+    nmod_init(&mod, n);
+    nmod_mat_mulmat_init(Q);
+    if (!ret && (_nmod_mat_mulmat_set_staircase(Q, res->lexp, res->lpos, nl, O, mod) != 1
+                 || Q->D != nb
+                 || (nb > 0 && (memcmp(Q->exp, res->bexp, nb * r * sizeof(slong))
+                                || memcmp(Q->pos, res->bpos, nb * sizeof(slong))))))
+        ret = 7;
+    nmod_mat_mulmat_clear(Q);
+
+    return ret;
+}
+
+/*
+    The iteration on the operators ops (r = O->nvars, dimension D, modulus
+    p) and F for the chunk sizes 1, 2, 3, 5, the default one and m + D + 5,
+    with and without speculation: the kernel in both methods and the basis
+    alone return the same value, 0 only if comm is zero, with speculation
+    and a chunk size of at least 2, and exactly then if pattern is nonzero;
+    res unchanged if 0 is returned; otherwise the same output for the
+    three (R for the kernels only), with the shape of _mkt_check_shape.
+    Adds the number of values 0 to nzero, and of values 1 if comm is zero
+    to none. Returns 0 if these hold, otherwise a code, the chunk size
+    being written in bad_chunk and the speculation in bad_spec.
+*/
+static int
+_mkt_check_iter(slong * nzero, slong * none, slong * bad_chunk, int * bad_spec,
+        const nmod_mat_t F, const _nmod_mat_krylov_op_struct * ops,
+        const _nmod_mat_multi_krylov_order_t O, int comm, int pattern)
+{
+    slong m = F->r, D = F->c, chunks[6], ch, eff;
+    ulong p = F->mod.n;
+    int spec, c, s[3], ret = 0;
+    nmod_mat_multi_krylov_t res[3], old;
+
+    chunks[0] = 1;
+    chunks[1] = 2;
+    chunks[2] = 3;
+    chunks[3] = 5;
+    chunks[4] = 0;
+    chunks[5] = m + D + 5;
+    for (c = 0; c < 3; c++)
+        nmod_mat_multi_krylov_init(res[c]);
+    nmod_mat_multi_krylov_init(old);
+
+    for (ch = 0; ch < 6 && !ret; ch++)
+        for (spec = 0; spec < 2 && !ret; spec++)
+        {
+            eff = _nmod_mat_krylov_chunk(chunks[ch], m, D);
+            *bad_chunk = chunks[ch];
+            *bad_spec = spec;
+
+            /* kernel LU, kernel TRACK, basis; res[c] holds the previous
+               output, or is empty */
+            for (c = 0; c < 3 && !ret; c++)
+            {
+                _mkt_set(old, res[c]);
+                s[c] = _nmod_mat_multi_krylov_iter(res[c], F, ops, O, c < 2,
+                        (c == 1) ? _NMOD_MAT_KRYLOV_KERNEL_TRACK : _NMOD_MAT_KRYLOV_KERNEL_LU,
+                        chunks[ch], spec, NULL);
+                if (s[c] == 0 && !_mkt_same(res[c], old))
+                    ret = 1;
+            }
+            if (!ret && (s[0] != s[1] || s[0] != s[2] || (s[0] != 0 && s[0] != 1)))
+                ret = 2;
+            if (!ret && s[0] == 0 && (comm || !spec || eff < 2))
+                ret = 3;
+            if (!ret && pattern && s[0] != !(spec && eff >= 2))
+                ret = 4;
+            if (!ret && s[0] == 1 && (_mkt_cmp(res[0], res[1], 1) || _mkt_cmp(res[0], res[2], 0)))
+                ret = 5;
+            if (!ret && s[0] == 1 && (_mkt_check_shape(res[0], O, D, p, 1)
+                                      || _mkt_check_shape(res[2], O, D, p, 0)))
+                ret = 6;
+            if (!ret)
+            {
+                *nzero += (s[0] == 0);
+                *none += (s[0] == 1 && !comm);
+            }
+        }
+
+    for (c = 0; c < 3; c++)
+        nmod_mat_multi_krylov_clear(res[c]);
+    nmod_mat_multi_krylov_clear(old);
+
+    return ret;
+}
+
+/*
+    Pattern of r >= 2 matrices D x D (D >= 5) which do not commute, and F
+    (m x D), up to nonzero scalars: e_0 M_1 = e_1, e_1 M_1 = e_2,
+    e_0 M_0 = e_3, e_2 M_0 = e_4, the other rows zero (and M_k = 0 for
+    k >= 2), F = (e_0, 0, ..., 0). The row of X_0 X_1 is zero (from both
+    divisors), and that of X_0 X_1^2 is e_4 from X_1^2, zero from X_0 X_1.
+    For ORD_LEX (TOP or POT), with speculation and a chunk size of at least
+    2, the chunks of eps_0 are [1], then [X_k] for k = r - 1, ..., 1 (the
+    candidates X_k^2 being too deep, and the multiples of X_k, k >= 2, not
+    ready), [X_1^2, X_1^3], [X_0], and [X_0 X_1, X_0 X_1^2]: X_0 X_1 is
+    found dependent and X_0 X_1^2, computed from X_1^2 in the basis,
+    independent, which is impossible for commuting matrices, so that the
+    iteration returns 0; with a chunk size of 1 or without speculation, it
+    returns 1. If conj is nonzero, the matrices are conjugated by a random
+    invertible matrix P, and F replaced by F P (the rows are multiplied by
+    P, which keeps which ones are independent).
+*/
+static void
+_mkt_noncommuting_pattern(nmod_mat_struct * M, nmod_mat_t F, slong r, int conj,
+        flint_rand_t st)
+{
+    slong D = F->c, k;
+    ulong p = F->mod.n;
+
+    for (k = 0; k < r; k++)
+        nmod_mat_zero(M + k);
+    nmod_mat_zero(F);
+    nmod_mat_entry(M + 1, 0, 1) = 1 + n_randint(st, p - 1);
+    nmod_mat_entry(M + 1, 1, 2) = 1 + n_randint(st, p - 1);
+    nmod_mat_entry(M + 0, 0, 3) = 1 + n_randint(st, p - 1);
+    nmod_mat_entry(M + 0, 2, 4) = 1 + n_randint(st, p - 1);
+    nmod_mat_entry(F, 0, 0) = 1 + n_randint(st, p - 1);
+
+    if (conj)
+    {
+        nmod_mat_t P, Pi, T, G;
+
+        nmod_mat_init(P, D, D, p);
+        nmod_mat_init(Pi, D, D, p);
+        nmod_mat_init(T, D, D, p);
+        nmod_mat_init(G, F->r, D, p);
+        _mkt_rand_inv(P, Pi, st);
+        for (k = 0; k < r; k++)
+        {
+            nmod_mat_mul(T, Pi, M + k);
+            nmod_mat_mul(M + k, T, P);
+        }
+        nmod_mat_mul(G, F, P);
+        nmod_mat_set(F, G);
+        nmod_mat_clear(P);
+        nmod_mat_clear(Pi);
+        nmod_mat_clear(T);
+        nmod_mat_clear(G);
+    }
+}
+
+/*
+    r matrices D x D and F (m x D) for the tests on matrices which may not
+    commute: kind 0, random (a third of the time, about three quarters of
+    the entries zero); kind 1, a family of _mkt_gen (sometimes degenerate)
+    with one entry of one matrix changed; kind 2, the pattern above (r >= 2,
+    D >= 5), conjugated half of the time; kind 3, a family of _mkt_gen
+    (commuting).
+*/
+static void
+_mkt_gen_noncommuting(nmod_mat_struct * M, nmod_mat_t F, int kind, slong r,
+        flint_rand_t st)
+{
+    slong D = F->c, k, i, j;
+    ulong p = F->mod.n;
+
+    if (kind == 0)
+    {
+        int sparse = (n_randint(st, 3) == 0);
+
+        _mkt_rand_mat(F, st);
+        for (k = 0; k < r; k++)
+            for (i = 0; i < D; i++)
+                for (j = 0; j < D; j++)
+                    nmod_mat_entry(M + k, i, j) = (sparse && n_randint(st, 4))
+                                                  ? 0 : n_randint(st, p);
+    }
+    else if (kind == 2)
+    {
+        _mkt_noncommuting_pattern(M, F, r, n_randint(st, 2), st);
+    }
+    else
+    {
+        _mkt_gen(M, F, n_randint(st, MKT_NFAM), D, r, p, st);
+        if (n_randint(st, 3) == 0)
+            _mkt_degenerate(M, F, r, st);
+        if (kind == 1 && D > 0)
+        {
+            k = n_randint(st, r);
+            i = n_randint(st, D);
+            j = n_randint(st, D);
+            nmod_mat_entry(M + k, i, j) = nmod_add(nmod_mat_entry(M + k, i, j),
+                    1 + n_randint(st, p - 1), F->mod);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
