@@ -90,6 +90,29 @@ extern "C" {
     product of the (c d) x d matrix of their stacked matrices A by N.
     With N_0, ..., N_{r-1} commuting, the M_k commute, and the row of
     X^e from vec(A) is vec(A N^e).
+
+    Lazy mosaic companion kind: the mosaic companion kind with top rows
+    made available on demand by a provider (for instance the border
+    recurrence from a Groebner basis, see mulmat.c), so that a top row is
+    only formed if some product needs it: since v M = shiftdrop(v) +
+    sum_b v[top of b] R_b, the row R_b is needed only if v is nonzero at
+    the top of chain b. Before each product (_nmod_mat_krylov_op_apply,
+    _nmod_mat_krylov_op_apply_vec), the operator calls the provider,
+    prepare(lazy, lazyvar, In), which must make available the row R_b of
+    each chain b at whose top some row of In is nonzero, as trow[b] (a
+    pointer to D entries, valid until the operator is cleared), and may
+    make all of them available at once: then R points to the t x D matrix
+    of the top rows, and trow[b] to its rows. A product is the mosaic
+    companion product if R is set, and otherwise, row by row, shiftdrop(v)
+    plus the sum of the rows trow[b] times v[top of b] over the tops where
+    v is nonzero (_nmod_vec_scalar_addmul_nmod); with R set, a single row
+    nonzero at fewer than half the tops also takes this sum (products of a
+    row by M are limited by the memory bandwidth, and this sum reads only
+    the rows it uses: measured 0.6 to 0.7 ns per entry and row read, against
+    0.4 for nmod_mat_nmod_vec_mul on all the rows, 31-bit prime, D = 2048 and
+    4096, Xeon with AVX-512 IFMA). The values are those of the mosaic
+    companion product with the same top rows (the rows not formed are
+    multiplied by zero).
 */
 
 #define _NMOD_MAT_KRYLOV_DENSE 0     /* dense matrix */
@@ -100,6 +123,8 @@ extern "C" {
 #define _NMOD_MAT_KRYLOV_LOCAL 5     /* local: value per block plus a
                                         nilpotent partial map */
 #define _NMOD_MAT_KRYLOV_KRONECKER 6 /* I_d (x) N */
+#define _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY 7 /* mosaic companion, top
+                                                    rows on demand */
 
 typedef struct
 {
@@ -127,19 +152,29 @@ typedef struct
                                    stops before its predicted rows, 0 never
                                    (max(1, f_i) only), 2 always (tests) */
     slong nblocks;              /* Jordan kinds: number of blocks; mosaic
-                                   companion kind: number of chains t */
+                                   companion kinds: number of chains t */
     nn_ptr eig;                 /* eigenvalues (reduced), NULL for SHIFT */
     slong * off;                /* block or chain offsets, nblocks + 1
                                    entries (chain order) */
     const nmod_mat_struct * R;  /* mosaic companion kind: the t x D matrix
                                    of the rows of M at the tops
-                                   (referenced) */
-    slong * top;                /* mosaic companion kind: position of the
+                                   (referenced); lazy kind: the same once
+                                   all are available (set by the
+                                   provider), NULL before */
+    slong * top;                /* mosaic companion kinds: position of the
                                    top of each chain (t entries) */
-    slong * upos, * usrc;       /* mosaic companion kind, chains not
+    slong * upos, * usrc;       /* mosaic companion kinds, chains not
                                    contiguous: (v M)[upos[u]] gets
                                    v[usrc[u]] for u < D - t; NULL if
                                    contiguous */
+    nn_srcptr * trow;           /* lazy kind: the top row of each chain
+                                   (t entries), NULL if not available yet;
+                                   referenced, written by the provider */
+    void * lazy;                /* lazy kind: the provider of the top rows */
+    void (* prepare)(void * lazy, slong var, const nmod_mat_struct * In);
+                                /* lazy kind: the function of the provider
+                                   called before a product by In */
+    slong lazyvar;              /* lazy kind: argument var of prepare */
     slong nruns;                /* local kind: number of runs of P */
     slong * run;                /* local kind: the runs, 3 nruns entries:
                                    (v M)[dst + l] gets v[src + l] for
@@ -196,6 +231,30 @@ void _nmod_mat_krylov_op_init_local(_nmod_mat_krylov_op_t op,
 void _nmod_mat_krylov_op_init_kronecker(_nmod_mat_krylov_op_t op,
         const nmod_mat_t N);
 
+/*
+    Lazy mosaic companion kind (see above): the chains as for
+    _nmod_mat_krylov_op_init_mosaic_companion (sizes and perm copied, same
+    throws, D the sum of the sizes, mpdeg = D, logpow ignored), for the
+    modulus mod, no top row available (R = NULL), trow the array of the
+    nchains pointers to the top rows (referenced, all NULL at first, then
+    written by the provider), and the provider: prepare(lazy, var, In) is
+    called before each product by In (see above), which it must not call
+    (it can form the rows by products through _nmod_mat_krylov_lazy_apply_vec).
+*/
+void _nmod_mat_krylov_op_init_mosaic_companion_lazy(_nmod_mat_krylov_op_t op,
+        const slong * sizes, slong nchains, const slong * perm, nmod_t mod,
+        nn_srcptr * trow, void * lazy,
+        void (* prepare)(void * lazy, slong var, const nmod_mat_struct * In),
+        slong var);
+
+/*
+    Lazy kind: out = in * M for one row (not overlapping), without calling
+    prepare: the top rows at the tops where in is nonzero must be
+    available (asserted), or R set.
+*/
+void _nmod_mat_krylov_lazy_apply_vec(nn_ptr out, nn_srcptr in,
+        const _nmod_mat_krylov_op_t op);
+
 void _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op);
 
 /* out = in * M, single row, out and in must not overlap (not the dense
@@ -207,8 +266,10 @@ void _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
     Out = In * M for c x D matrices (windows allowed), Out and In not
     overlapping, any kind: one product by M for the dense kind; for the
     mosaic companion kind, the tops of the c rows times R, in one product
-    or row by row (see krylov_op.c), plus shiftdrop; for the Kronecker
-    kind, one product by N (see krylov_op.c); row by row otherwise.
+    or row by row (see krylov_op.c), plus shiftdrop; for the lazy kind,
+    after the call to prepare, the same if R is set, and otherwise row by
+    row (see above); for the Kronecker kind, one product by N (see
+    krylov_op.c); row by row otherwise.
 */
 void _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op);
@@ -592,8 +653,8 @@ slong _nmod_mat_krylov_basis_iter_lu(nmod_mat_t B, slong * rows, slong * exps,
     at least _nmod_mat_krylov_basis_iter_nrows(op, E->chunk) rows, for the
     modulus of V: the chunk X in the first E->chunk rows and, for the
     operators whose rows are generated by batches
-    (_nmod_mat_krylov_op_batch: dense, mosaic companion and Kronecker
-    kinds), the sources S and the products O of at most E->chunk rows in
+    (_nmod_mat_krylov_op_batch: dense, mosaic companion (both kinds) and
+    Kronecker kinds), the sources S and the products O of at most E->chunk rows in
     the next 2 E->chunk rows. For these operators, the product of the
     c <= min(m, D) rows of T after the full rank is done in S and O if
     c <= E->chunk, and otherwise in a block of 2 c rows allocated for it
@@ -612,6 +673,7 @@ _nmod_mat_krylov_op_batch(const _nmod_mat_krylov_op_t op)
 {
     return op->kind == _NMOD_MAT_KRYLOV_DENSE
            || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
+           || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY
            || op->kind == _NMOD_MAT_KRYLOV_KRONECKER;
 }
 

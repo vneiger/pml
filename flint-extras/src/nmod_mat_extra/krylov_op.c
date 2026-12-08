@@ -39,6 +39,10 @@ _nmod_mat_krylov_op_init_dense(_nmod_mat_krylov_op_t op, const nmod_mat_t M)
     op->top = op->upos = op->usrc = NULL;
     op->nruns = 0;
     op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
 }
 
 /* (eigenvalue, block size) */
@@ -120,6 +124,10 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
     op->top = op->upos = op->usrc = NULL;
     op->nruns = 0;
     op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
     op->logpow = 0;
     op->powruns = 0;
     op->predict = 1;
@@ -172,35 +180,25 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
 }
 
 /*
-    Mosaic companion kind. With the chain order (chain b at o_b, ...,
+    Mosaic companion kinds. With the chain order (chain b at o_b, ...,
     o_b + d_b - 1 from bottom to top) and p(k) = perm[k], the top of chain
     b is p(o_b + d_b - 1), and for k not a top, (v M)[p(k + 1)] gets
     v[p(k)].
     The positions and R are validated by throws, since the public
     functions pass them from the user.
+
+    _krylov_mosaic_chains sets the fields of the chains (nblocks, off, D,
+    mpdeg, top, upos, usrc) of both kinds, checking the dimensions of R if
+    R is not NULL; the other fields are set by the caller.
 */
-void
-_nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
-        const nmod_mat_t R, const slong * sizes, slong nchains,
+static void
+_krylov_mosaic_chains(_nmod_mat_krylov_op_struct * op,
+        const nmod_mat_struct * R, const slong * sizes, slong nchains,
         const slong * perm)
 {
     slong b, k, u, D, t = nchains;
     int contig = 1;
 
-    if (nchains < 0)
-        flint_throw(FLINT_ERROR,
-            "nmod_mat_krylov: the number of chains must be nonnegative\n");
-
-    op->kind = _NMOD_MAT_KRYLOV_MOSAIC_COMPANION;
-    op->mod = R->mod;
-    op->M = NULL;
-    op->R = R;
-    op->eig = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
     op->nblocks = t;
     op->off = flint_malloc((t + 1) * sizeof(slong));
     op->off[0] = 0;
@@ -224,7 +222,7 @@ _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
     /* the minimal polynomial is not known */
     op->mpdeg = D;
 
-    if (R->r != t || R->c != D)
+    if (R != NULL && (R->r != t || R->c != D))
     {
         flint_free(op->off);
         flint_throw(FLINT_ERROR,
@@ -278,6 +276,60 @@ _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
     }
 }
 
+void
+_nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
+        const nmod_mat_t R, const slong * sizes, slong nchains,
+        const slong * perm)
+{
+    if (nchains < 0)
+        flint_throw(FLINT_ERROR,
+            "nmod_mat_krylov: the number of chains must be nonnegative\n");
+
+    op->kind = _NMOD_MAT_KRYLOV_MOSAIC_COMPANION;
+    op->mod = R->mod;
+    op->M = NULL;
+    op->R = R;
+    op->eig = NULL;
+    op->nruns = 0;
+    op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    _krylov_mosaic_chains(op, R, sizes, nchains, perm);
+}
+
+void
+_nmod_mat_krylov_op_init_mosaic_companion_lazy(_nmod_mat_krylov_op_t op,
+        const slong * sizes, slong nchains, const slong * perm, nmod_t mod,
+        nn_srcptr * trow, void * lazy,
+        void (* prepare)(void * lazy, slong var, const nmod_mat_struct * In),
+        slong var)
+{
+    if (nchains < 0)
+        flint_throw(FLINT_ERROR,
+            "nmod_mat_krylov: the number of chains must be nonnegative\n");
+
+    op->kind = _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY;
+    op->mod = mod;
+    op->M = NULL;
+    op->R = NULL;
+    op->eig = NULL;
+    op->nruns = 0;
+    op->run = NULL;
+    op->trow = trow;
+    op->lazy = lazy;
+    op->prepare = prepare;
+    op->lazyvar = var;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    _krylov_mosaic_chains(op, NULL, sizes, nchains, perm);
+}
+
 /*
     Local kind. P is read through nxt (nxt[s] = image of s, or -1): the
     runs are the maximal sequences of consecutive sources whose images are
@@ -308,6 +360,10 @@ _nmod_mat_krylov_op_init_local(_nmod_mat_krylov_op_t op, nn_srcptr eig,
     op->M = NULL;
     op->R = NULL;
     op->top = op->upos = op->usrc = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
     op->logpow = 0;
     op->powruns = 0;
     op->predict = 1;
@@ -463,6 +519,10 @@ _nmod_mat_krylov_op_init_kronecker(_nmod_mat_krylov_op_t op,
     op->top = op->upos = op->usrc = NULL;
     op->nruns = 0;
     op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
 }
 
 void
@@ -603,6 +663,83 @@ _krylov_op_apply_kronecker(nmod_mat_t Out, const nmod_mat_t In,
     _nmod_vec_clear(t);
 }
 
+/*
+    Lazy kind, w = v M for one row, the top rows needed being available:
+    the mosaic companion product if R is set and v is nonzero at half of
+    the tops or more, and otherwise shiftdrop(v) plus the rows trow[b]
+    times v at the top of b, over the tops where v is nonzero (see
+    krylov_impl.h); tv: workspace of t entries for the former.
+*/
+static void
+_krylov_lazy_apply_row(nn_ptr w, nn_srcptr v, nn_ptr tv,
+        const _nmod_mat_krylov_op_struct * op)
+{
+    slong b, s = 0, t = op->nblocks, D = op->D;
+
+    if (op->R != NULL)
+    {
+        for (b = 0; b < t; b++)
+            s += (v[op->top[b]] != 0);
+        if (2 * s >= t)
+        {
+            _krylov_mosaic_apply_row(w, v, tv, op);
+            return;
+        }
+    }
+
+    _nmod_vec_zero(w, D);
+    for (b = 0; b < t; b++)
+    {
+        ulong c = v[op->top[b]];
+
+        if (c != 0)
+        {
+            FLINT_ASSERT(op->trow[b] != NULL);
+            _nmod_vec_scalar_addmul_nmod(w, op->trow[b], D, c, op->mod);
+        }
+    }
+    _krylov_mosaic_shiftdrop(w, v, op);
+}
+
+/* lazy kind, Out = In * M, the top rows needed being available: as the
+   mosaic companion kind if R is set and there are several rows,
+   otherwise row by row */
+static void
+_krylov_op_apply_lazy(nmod_mat_t Out, const nmod_mat_t In,
+        const _nmod_mat_krylov_op_struct * op)
+{
+    slong a;
+    nn_ptr tv;
+
+    if (op->R != NULL && In->r > 1)
+    {
+        _krylov_op_apply_mosaic(Out, In, op);
+        return;
+    }
+
+    tv = _nmod_vec_init(op->nblocks);
+    for (a = 0; a < In->r; a++)
+        _krylov_lazy_apply_row(nmod_mat_entry_ptr(Out, a, 0),
+                nmod_mat_entry_ptr(In, a, 0), tv, op);
+    _nmod_vec_clear(tv);
+}
+
+void
+_nmod_mat_krylov_lazy_apply_vec(nn_ptr out, nn_srcptr in,
+        const _nmod_mat_krylov_op_t op)
+{
+    nn_ptr tv;
+
+    FLINT_ASSERT(op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY);
+
+    if (op->D == 0)
+        return;
+
+    tv = _nmod_vec_init(op->nblocks);
+    _krylov_lazy_apply_row(out, in, tv, op);
+    _nmod_vec_clear(tv);
+}
+
 void
 _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op)
@@ -619,6 +756,11 @@ _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         nmod_mat_mul(Out, In, op->M);
     else if (op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION)
         _krylov_op_apply_mosaic(Out, In, op);
+    else if (op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY)
+    {
+        op->prepare(op->lazy, op->lazyvar, In);
+        _krylov_op_apply_lazy(Out, In, op);
+    }
     else if (op->kind == _NMOD_MAT_KRYLOV_KRONECKER)
         _krylov_op_apply_kronecker(Out, In, op);
     else
@@ -686,6 +828,18 @@ _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
             tv = _nmod_vec_init(nb);
             _krylov_mosaic_apply_row(out, in, tv, op);
             _nmod_vec_clear(tv);
+            break;
+        }
+
+        case _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY:
+        {
+            nmod_mat_t In;
+
+            if (op->D == 0)
+                break;
+            _krylov_view(In, in, 1, op->D, op->mod);
+            op->prepare(op->lazy, op->lazyvar, In);
+            _nmod_mat_krylov_lazy_apply_vec(out, in, op);
             break;
         }
 

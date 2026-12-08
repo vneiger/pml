@@ -15,12 +15,17 @@
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
 
+#if defined(NMOD_MAT_MULTI_KRYLOV_TIMINGS)
+#include <time.h>
+#endif
+
 /*
     Multiplication matrices in a monomial basis (see nmod_mat_extra.h,
     group MulMat): the type, the operators, the randomized commutation
     check, and the top rows from a reduced Groebner basis by the border
     recurrence (_nmod_mat_mulmat_set_staircase, then
-    _nmod_mat_mulmat_set_border).
+    _nmod_mat_mulmat_set_border), or on demand by the same recurrence
+    (_nmod_mat_mulmat_lazy_init and the operators it gives).
 */
 
 /* states of the entries of the tables of this file */
@@ -114,15 +119,14 @@ _mulmat_fit(nmod_mat_mulmat_t Q, slong nvars, slong m, slong D, ulong n)
 /*
     The chains of each variable in the basis Q->exp, Q->pos (closed under
     division, the basis monomials being the entries of T with state
-    MS_BASIS and row their index), and the top rows set to zero matrices
-    nchains[k] x D; e: workspace (r entries).
+    MS_BASIS and row their index); the top rows are left 0 x 0 (set by
+    _nmod_mat_mulmat_set_border); e: workspace (r entries).
 */
 static void
 _mulmat_chains(nmod_mat_mulmat_t Q, const _nmod_mat_multi_krylov_table_t T,
         slong * e)
 {
     slong r = Q->nvars, D = Q->D, k, t;
-    ulong n = Q->F->mod.n;
 
     for (k = 0; k < r; k++)
     {
@@ -151,8 +155,6 @@ _mulmat_chains(nmod_mat_mulmat_t Q, const _nmod_mat_multi_krylov_table_t T,
 
         FLINT_ASSERT(l == D);
         Q->nchains[k] = nch;
-        nmod_mat_clear(Q->Mtop + k);
-        nmod_mat_init(Q->Mtop + k, nch, D, n);
     }
 }
 
@@ -446,51 +448,64 @@ _nmod_mat_mulmat_set_staircase(nmod_mat_mulmat_t Q,
     return ret;
 }
 
+/* ------------------------------------------------------------------ */
+/* the border of the basis                                            */
+/* ------------------------------------------------------------------ */
+
 /*
-    Border recurrence (first step of the FGLM algorithm). The targets are
-    the pairs (k, b), b a chain of X_k,
-    numbered from toff[k]; the monomial of the target is X_k t, t the top
-    of b. Each monomial c of the border (row: its index a) has a list of
-    targets (thead[a], tnext), its normal form being written in the rows
-    of all of them; home[a] is the first one, from which it is read.
+    The monomials of the border at the tops of the chains, for Q set by
+    _nmod_mat_mulmat_set_staircase. The targets are the pairs (k, b), b a
+    chain of X_k, numbered g = toff[k] + b (tvar[g] = k, tch[g] = b); the
+    monomial of the target is X_k t, t the top of b. Each monomial of the
+    border has an index a: it is the entry blist[a] of T (state MS_BORDER,
+    row a), its targets are the list thead[a], tnext[thead[a]], ... (-1
+    ends it), whose last one, home[a], has the smallest index, and lmof[a]
+    is the index j of the leading monomial (lexp + j r, lpos[j]) equal to
+    it, or -1; bidx[g] is the index of the monomial of the target g. T also
+    has the basis monomials (state MS_BASIS, row: their index). Table
+    operations only: O(r D) of them.
 */
-void
-_nmod_mat_mulmat_set_border(nmod_mat_mulmat_t Q,
-        const slong * lexp, const slong * lpos, slong n, const nmod_mat_t N,
-        const _nmod_mat_multi_krylov_order_t O)
+typedef struct
 {
-    slong r = Q->nvars, D = Q->D, j, k, a, b, o, x, ntg, nbd;
-    slong * e, * toff, * tvar, * tch, * thead, * tnext, * home, * blist, * lmof;
+    slong ntg, nbd;
+    slong * toff;                       /* r + 1 entries */
+    slong * tvar, * tch, * tnext, * bidx;   /* ntg entries each */
+    slong * thead, * home, * blist, * lmof; /* nbd <= ntg entries each */
     _nmod_mat_multi_krylov_table_t T;
-    _nmod_mat_krylov_op_struct * ops;
+}
+_mulmat_border_struct;
 
-    FLINT_ASSERT(O->nvars == r && O->m == Q->m);
-    FLINT_ASSERT(N->r == n && N->c == D);
+static void
+_mulmat_border_init(_mulmat_border_struct * B, const nmod_mat_mulmat_t Q,
+        const slong * lexp, const slong * lpos, slong n)
+{
+    slong r = Q->nvars, D = Q->D, j, k, b, o, x, ntg, nbd;
+    slong * e = flint_malloc((r + 1) * sizeof(slong));
+    _nmod_mat_multi_krylov_table_struct * T = B->T;
 
-    e = flint_malloc((r + 1) * sizeof(slong));
-    toff = flint_malloc((r + 1) * sizeof(slong));
-    toff[0] = 0;
+    B->toff = flint_malloc((r + 1) * sizeof(slong));
+    B->toff[0] = 0;
     for (k = 0; k < r; k++)
-        toff[k + 1] = toff[k] + Q->nchains[k];
-    ntg = toff[r];
+        B->toff[k + 1] = B->toff[k] + Q->nchains[k];
+    ntg = B->ntg = B->toff[r];
 
     /* the border monomials have at most r D targets */
-    tvar = flint_malloc((3 * ntg + 1) * sizeof(slong));
-    tch = tvar + ntg;
-    tnext = tch + ntg;
-    thead = flint_malloc((4 * ntg + 1) * sizeof(slong));
-    home = thead + ntg;
-    blist = home + ntg;
-    lmof = blist + ntg;
+    B->tvar = flint_malloc((4 * ntg + 1) * sizeof(slong));
+    B->tch = B->tvar + ntg;
+    B->tnext = B->tch + ntg;
+    B->bidx = B->tnext + ntg;
+    B->thead = flint_malloc((4 * ntg + 1) * sizeof(slong));
+    B->home = B->thead + ntg;
+    B->blist = B->home + ntg;
+    B->lmof = B->blist + ntg;
 
     _mulmat_basis_table(T, Q);
 
-    /* border monomials and their targets */
     nbd = 0;
     for (k = 0; k < r; k++)
         for (b = 0, o = 0; b < Q->nchains[k]; b++)
         {
-            slong t, g = toff[k] + b;
+            slong t, g = B->toff[k] + b;
 
             o += Q->sizes[k * D + b];
             t = Q->perm[k * D + o - 1];
@@ -502,75 +517,137 @@ _nmod_mat_mulmat_set_border(nmod_mat_mulmat_t Q,
             {
                 T->state[x] = MS_BORDER;
                 T->row[x] = nbd;
-                blist[nbd] = x;
-                thead[nbd] = -1;
-                home[nbd] = g;
-                lmof[nbd] = -1;
+                B->blist[nbd] = x;
+                B->thead[nbd] = -1;
+                B->home[nbd] = g;
+                B->lmof[nbd] = -1;
                 nbd++;
             }
-            tvar[g] = k;
-            tch[g] = b;
-            tnext[g] = thead[T->row[x]];
-            thead[T->row[x]] = g;
+            B->tvar[g] = k;
+            B->tch[g] = b;
+            B->bidx[g] = T->row[x];
+            B->tnext[g] = B->thead[T->row[x]];
+            B->thead[T->row[x]] = g;
         }
+    B->nbd = nbd;
 
     /* the leading monomials (those of degree 0 are not in the border) */
     for (j = 0; j < n; j++)
     {
         x = _nmod_mat_multi_krylov_table_find(T, lexp + j * r, lpos[j]);
         if (x >= 0 && T->state[x] == MS_BORDER)
-            lmof[T->row[x]] = j;
+            B->lmof[T->row[x]] = j;
+    }
+
+    flint_free(e);
+}
+
+static void
+_mulmat_border_clear(_mulmat_border_struct * B)
+{
+    _nmod_mat_multi_krylov_table_clear(B->T);
+    flint_free(B->toff);
+    flint_free(B->tvar);
+    flint_free(B->thead);
+}
+
+/*
+    For the entry c of T, a monomial of the border which is not a leading
+    monomial: returns the variable X_l with the fewest chains (the first
+    one among those with as many) such that c / X_l is in the border (it
+    exists if the leading monomials generate the module of which Q is the
+    staircase, see multi_krylov_impl.h), and sets *y to the entry of c /
+    X_l; throws if there is none.
+*/
+static slong
+_mulmat_border_divisor(slong * y, _nmod_mat_multi_krylov_table_t T,
+        const slong * nchains, slong c)
+{
+    slong r = T->nvars, l, bl = -1, z;
+
+    *y = -1;
+    for (l = 0; l < r; l++)
+    {
+        if (T->exp[c * r + l] == 0)
+            continue;
+        z = _nmod_mat_multi_krylov_table_parent(T, c, l);
+        if (z < 0 || T->state[z] != MS_BORDER)
+            continue;
+        if (bl < 0 || nchains[l] < nchains[bl])
+        {
+            bl = l;
+            *y = z;
+        }
+    }
+
+    if (bl < 0)
+        flint_throw(FLINT_ERROR, "_nmod_mat_mulmat_set_border: "
+                    "a monomial of the border is neither a leading "
+                    "monomial nor a multiple of the border\n");
+
+    return bl;
+}
+
+/*
+    Border recurrence (first step of the FGLM algorithm): the monomials of
+    the border in increasing order, the normal form of each being written
+    in the rows of all its targets, and read from the row of its home
+    target.
+*/
+void
+_nmod_mat_mulmat_set_border(nmod_mat_mulmat_t Q,
+        const slong * lexp, const slong * lpos, slong n, const nmod_mat_t N,
+        const _nmod_mat_multi_krylov_order_t O)
+{
+    slong r = Q->nvars, D = Q->D, k, a;
+    slong * e;
+    _mulmat_border_struct B;
+    _nmod_mat_multi_krylov_table_struct * T = B.T;
+    _nmod_mat_krylov_op_struct * ops;
+
+    FLINT_ASSERT(O->nvars == r && O->m == Q->m);
+    FLINT_ASSERT(N->r == n && N->c == D);
+
+    e = flint_malloc((r + 1) * sizeof(slong));
+    _mulmat_border_init(&B, Q, lexp, lpos, n);
+
+    for (k = 0; k < r; k++)
+    {
+        nmod_mat_clear(Q->Mtop + k);
+        nmod_mat_init(Q->Mtop + k, Q->nchains[k], D, Q->F->mod.n);
     }
 
     /* increasing order; blist[a] then holds the table entry of the a-th
        smallest monomial of the border, whose index is T->row */
-    _nmod_mat_multi_krylov_sort(blist, nbd, T->exp, T->pos, O);
+    _nmod_mat_multi_krylov_sort(B.blist, B.nbd, T->exp, T->pos, O);
 
     ops = flint_malloc((r + 1) * sizeof(_nmod_mat_krylov_op_struct));
     _nmod_mat_mulmat_ops_init(ops, Q);
 
-    for (a = 0; a < nbd; a++)
+    for (a = 0; a < B.nbd; a++)
     {
-        slong c = blist[a], ic = T->row[c], g;
-        nn_ptr dst = nmod_mat_entry_ptr(Q->Mtop + tvar[home[ic]], tch[home[ic]], 0);
+        slong c = B.blist[a], ic = T->row[c], g, h = B.home[ic];
+        nn_ptr dst = nmod_mat_entry_ptr(Q->Mtop + B.tvar[h], B.tch[h], 0);
 
-        if (lmof[ic] >= 0)
+        if (B.lmof[ic] >= 0)
         {
             if (D > 0)
-                _nmod_vec_set(dst, nmod_mat_entry_ptr(N, lmof[ic], 0), D);
+                _nmod_vec_set(dst, nmod_mat_entry_ptr(N, B.lmof[ic], 0), D);
         }
         else
         {
             /* c = X_l y with y in the border (cheapest product) */
-            slong l, bl = -1, y, by = -1;
+            slong l, y;
 
-            for (l = 0; l < r; l++)
-            {
-                if (T->exp[c * r + l] == 0)
-                    continue;
-                y = _nmod_mat_multi_krylov_table_parent(T, c, l);
-                if (y < 0 || T->state[y] != MS_BORDER)
-                    continue;
-                if (bl < 0 || Q->nchains[l] < Q->nchains[bl])
-                {
-                    bl = l;
-                    by = y;
-                }
-            }
-
-            if (bl < 0)
-                flint_throw(FLINT_ERROR, "_nmod_mat_mulmat_set_border: "
-                            "a monomial of the border is neither a leading "
-                            "monomial nor a multiple of the border\n");
-
-            g = home[T->row[by]];
+            l = _mulmat_border_divisor(&y, T, Q->nchains, c);
+            g = B.home[T->row[y]];
             _nmod_mat_krylov_op_apply_vec(dst,
-                    nmod_mat_entry_ptr(Q->Mtop + tvar[g], tch[g], 0), ops + bl);
+                    nmod_mat_entry_ptr(Q->Mtop + B.tvar[g], B.tch[g], 0), ops + l);
         }
 
-        for (g = thead[ic]; g >= 0; g = tnext[g])
-            if (g != home[ic] && D > 0)
-                _nmod_vec_set(nmod_mat_entry_ptr(Q->Mtop + tvar[g], tch[g], 0), dst, D);
+        for (g = B.thead[ic]; g >= 0; g = B.tnext[g])
+            if (g != h && D > 0)
+                _nmod_vec_set(nmod_mat_entry_ptr(Q->Mtop + B.tvar[g], B.tch[g], 0), dst, D);
     }
 
     for (k = 0; k < r; k++)
@@ -580,9 +657,417 @@ _nmod_mat_mulmat_set_border(nmod_mat_mulmat_t Q,
     /* F: eps_i standard, or a generator of degree 0 */
     _mulmat_set_F(Q, T, lexp, lpos, n, N, e);
 
-    _nmod_mat_multi_krylov_table_clear(T);
+    _mulmat_border_clear(&B);
     flint_free(e);
-    flint_free(toff);
-    flint_free(tvar);
-    flint_free(thead);
+}
+
+/* ------------------------------------------------------------------ */
+/* top rows on demand                                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+    Provider of the lazy operators (see multi_krylov_impl.h). The normal
+    form NF(c) of a monomial c of the border (index a) is nf[a], once
+    formed: the row of N of a leading monomial (not copied), or computed by
+    the border recurrence NF(c) = NF(c / X_l) M_l, X_l = X_{bvar[a]},
+    c / X_l = the monomial of index bpar[a] (the choice of the eager
+    recurrence, so that the values are the same, also for a family which
+    is not a Groebner basis, see below). The top row of the target g = (k,
+    b) is trow[g] = nf[bidx[g]] once formed.
+
+    Order and termination. The product NF(y) M_l reads the rows of M_l at
+    the tops s of its chains where NF(y) is nonzero, that is NF(X_l s) if
+    X_l s is not standard. The support of the normal form of a monomial u
+    of the border is made of standard monomials smaller than u: for a
+    leading monomial, those of the tail of its element; for u = X_l y, the
+    monomials s of the support of NF(y), smaller than y, give X_l s < u,
+    which is standard or (in the border) has its support below X_l s, by
+    induction on the order. So the dependencies of NF(c) (NF(c / X_l) and
+    the NF(X_l s)) are monomials of the border smaller than c, the
+    recurrence only reads rows formed before, as in the eager recurrence
+    (which takes the monomials in increasing order, so that its other rows
+    are not read: zero and not yet formed rows give the same products), and
+    it does not use the Groebner property. The rows are formed by an
+    explicit stack instead of recursion (the chains of dependencies can
+    be as long as the number of monomials of the border): the monomial on
+    top is formed if its dependencies are, otherwise one missing
+    dependency is pushed (cur[a] keeps the position of the scan of the
+    tops, which only advances). An entry is pushed by prepare, or by the
+    filling of a variable (its missing targets, at most once per
+    variable), or as a missing dependency of the entry below it, a
+    smaller monomial; so above the entries pushed by prepare and by each
+    filling, the stack holds one decreasing run (at most nbd entries), and
+    it has at most (r + 1) nbd + 2 ntg + r entries. Each step pops the
+    entry on top (formed, or a marker), starts a filling (at most r
+    times), or pushes a missing dependency, which is formed before the
+    entry below it is examined again; so the process ends.
+
+    Variables: partial (top rows formed one by one, products as sums of
+    the rows used), being filled, or full (all top rows in R[k], a t x D
+    matrix of aligned rows, op->R set: mosaic companion products). A
+    variable is filled when a product needs half of its top rows or more
+    (the union of the tops where the rows of a batch are nonzero, or the
+    tops where NF(y) is nonzero in the recurrence): its missing targets are
+    pushed above a marker -(k + 1), whose pop copies into R[k] the rows
+    formed elsewhere. The rows computed for a variable being filled are
+    computed in its matrix R, the other ones in blocks of POOL_ROWS rows.
+    The threshold one half is not critical: the thresholds 1/4, 1/2, 3/4
+    and 1 form the same rows on 33 Groebner bases of polynomial systems
+    (DRL -> LEX, by simulation), except a few percent of them on the
+    cyclic and grid instances.
+*/
+
+#define LAZY_PARTIAL 0
+#define LAZY_FILLING 1
+#define LAZY_FULL 2
+
+#define POOL_ROWS 64
+
+static void
+_lazy_push(_nmod_mat_mulmat_lazy_struct * L, slong x)
+{
+    if (L->sp == L->salloc)
+    {
+        L->salloc = FLINT_MAX(64, 2 * L->salloc);
+        L->stack = flint_realloc(L->stack, L->salloc * sizeof(slong));
+    }
+    L->stack[L->sp++] = x;
+}
+
+/* a new row of D entries (not zeroed) */
+static nn_ptr
+_lazy_pool_row(_nmod_mat_mulmat_lazy_struct * L)
+{
+    if (L->npool == 0 || L->pooluse == POOL_ROWS)
+    {
+        if (L->npool == L->poolalloc)
+        {
+            L->poolalloc = FLINT_MAX(8, 2 * L->poolalloc);
+            L->pool = flint_realloc(L->pool, 2 * L->poolalloc * sizeof(nmod_mat_struct));
+        }
+        _nmod_mat_krylov_work_init(L->pool + 2 * L->npool,
+                L->pool + 2 * L->npool + 1, POOL_ROWS, L->D, L->mod);
+        L->npool++;
+        L->pooluse = 0;
+    }
+
+    return nmod_mat_entry_ptr(L->pool + 2 * (L->npool - 1), L->pooluse++, 0);
+}
+
+/* where NF of the monomial of index x is computed: the row of a target of
+   x in a variable being filled, or a new row */
+static nn_ptr
+_lazy_home(_nmod_mat_mulmat_lazy_struct * L, slong x)
+{
+    slong g, k;
+
+    for (g = L->thead[x]; g >= 0; g = L->tnext[g])
+    {
+        k = L->tvar[g];
+        if (L->vstate[k] == LAZY_FILLING)
+            return nmod_mat_entry_ptr(L->R + k, g - L->toff[k], 0);
+    }
+
+    return _lazy_pool_row(L);
+}
+
+/* NF of the monomial of index x is the row v: the top rows of its
+   targets */
+static void
+_lazy_set(_nmod_mat_mulmat_lazy_struct * L, slong x, nn_srcptr v)
+{
+    slong g;
+
+    L->nf[x] = v;
+    for (g = L->thead[x]; g >= 0; g = L->tnext[g])
+        if (L->trow[g] == NULL)
+            L->trow[g] = v;
+}
+
+/* variable k: R allocated, the marker and its missing targets pushed (the
+   first chain on top) */
+static void
+_lazy_start_fill(_nmod_mat_mulmat_lazy_struct * L, slong k)
+{
+    slong b, t = L->ops[k].nblocks, g0 = L->toff[k];
+
+    FLINT_ASSERT(L->vstate[k] == LAZY_PARTIAL);
+    L->vstate[k] = LAZY_FILLING;
+    _nmod_mat_krylov_work_init(L->R + k, L->Rraw + k, t, L->D, L->mod);
+    _lazy_push(L, -(k + 1));
+    for (b = t - 1; b >= 0; b--)
+        if (L->trow[g0 + b] == NULL)
+            _lazy_push(L, L->bidx[g0 + b]);
+}
+
+/* variable k, all its top rows formed: copied into R where they are not */
+static void
+_lazy_finish_fill(_nmod_mat_mulmat_lazy_struct * L, slong k)
+{
+    slong b, t = L->ops[k].nblocks, g0 = L->toff[k];
+
+    FLINT_ASSERT(L->vstate[k] == LAZY_FILLING);
+    for (b = 0; b < t; b++)
+    {
+        nn_ptr row = nmod_mat_entry_ptr(L->R + k, b, 0);
+
+        FLINT_ASSERT(L->trow[g0 + b] != NULL);
+        if (L->trow[g0 + b] != row)
+        {
+            if (L->D > 0)
+                _nmod_vec_set(row, L->trow[g0 + b], L->D);
+            L->trow[g0 + b] = row;
+        }
+    }
+    L->vstate[k] = LAZY_FULL;
+    L->ops[k].R = L->R + k;
+    L->nfull++;
+}
+
+/* processes the stack until it is empty (see above) */
+static void
+_lazy_run(_nmod_mat_mulmat_lazy_struct * L)
+{
+    while (L->sp > 0)
+    {
+        slong x = L->stack[L->sp - 1], y, l, t, b, s;
+        const _nmod_mat_krylov_op_struct * op;
+        nn_srcptr v;
+        nn_ptr dst;
+
+        if (x < 0)
+        {
+            L->sp--;
+            _lazy_finish_fill(L, -x - 1);
+            continue;
+        }
+
+        if (L->nf[x] != NULL)
+        {
+            L->sp--;
+            continue;
+        }
+
+        if (L->blm[x] >= 0)
+        {
+            L->sp--;
+            _lazy_set(L, x, nmod_mat_entry_ptr(L->N, L->blm[x], 0));
+            L->nread++;
+            continue;
+        }
+
+        y = L->bpar[x];
+        if (L->nf[y] == NULL)
+        {
+            _lazy_push(L, y);
+            continue;
+        }
+
+        l = L->bvar[x];
+        op = L->ops + l;
+        t = op->nblocks;
+        v = L->nf[y];
+
+        if (L->cur[x] < 0)
+        {
+            L->cur[x] = 0;
+            if (L->vstate[l] == LAZY_PARTIAL)
+            {
+                for (b = 0, s = 0; b < t; b++)
+                    s += (v[op->top[b]] != 0);
+                if (2 * s >= t && s > 0)
+                {
+                    _lazy_start_fill(L, l);
+                    continue;
+                }
+            }
+        }
+
+        if (L->vstate[l] != LAZY_FULL)
+        {
+            for (b = L->cur[x]; b < t; b++)
+                if (v[op->top[b]] != 0 && op->trow[b] == NULL)
+                    break;
+            L->cur[x] = b;
+            if (b < t)
+            {
+                _lazy_push(L, L->bidx[L->toff[l] + b]);
+                continue;
+            }
+        }
+
+        dst = _lazy_home(L, x);
+        _nmod_mat_krylov_lazy_apply_vec(dst, v, op);
+        L->sp--;
+        _lazy_set(L, x, dst);
+        L->nrec++;
+    }
+}
+
+/*
+    The function prepare of the operators (krylov_impl.h): the top rows of
+    X_k at the union of the tops where the rows of In are nonzero; X_k is
+    filled if they are half of its tops or more (the threshold, see above).
+*/
+static void
+_lazy_prepare(void * lazy, slong k, const nmod_mat_struct * In)
+{
+    _nmod_mat_mulmat_lazy_struct * L = lazy;
+    const _nmod_mat_krylov_op_struct * op = L->ops + k;
+    slong a, b, u = 0, t = op->nblocks, g0 = L->toff[k];
+#if defined(NMOD_MAT_MULTI_KRYLOV_TIMINGS)
+    double t0 = (double) clock() / CLOCKS_PER_SEC;
+#endif
+
+    if (L->vstate[k] == LAZY_FULL)
+        return;
+
+    FLINT_ASSERT(L->vstate[k] == LAZY_PARTIAL && L->sp == 0);
+
+    for (a = 0; a < In->r; a++)
+    {
+        nn_srcptr v = nmod_mat_entry_ptr(In, a, 0);
+
+        for (b = 0; b < t; b++)
+            if (v[op->top[b]] != 0 && !L->mark[b])
+            {
+                L->mark[b] = 1;
+                L->list[u++] = b;
+            }
+    }
+    for (a = 0; a < u; a++)
+        L->mark[L->list[a]] = 0;
+
+    if (2 * u >= t && u > 0)
+        _lazy_start_fill(L, k);
+    else
+        for (a = u - 1; a >= 0; a--)
+            if (L->trow[g0 + L->list[a]] == NULL)
+                _lazy_push(L, L->bidx[g0 + L->list[a]]);
+
+    _lazy_run(L);
+
+#if defined(NMOD_MAT_MULTI_KRYLOV_TIMINGS)
+    L->t_build += (double) clock() / CLOCKS_PER_SEC - t0;
+#endif
+}
+
+void
+_nmod_mat_mulmat_lazy_init(_nmod_mat_mulmat_lazy_t L, nmod_mat_mulmat_t Q,
+        const slong * lexp, const slong * lpos, slong n, const nmod_mat_t N)
+{
+    slong r = Q->nvars, D = Q->D, k, a, tmax = 0;
+    slong * e;
+    _mulmat_border_struct B;
+
+    FLINT_ASSERT(N->r == n && N->c == D);
+
+    e = flint_malloc((r + 1) * sizeof(slong));
+    _mulmat_border_init(&B, Q, lexp, lpos, n);
+
+    L->nvars = r;
+    L->D = D;
+    L->mod = Q->F->mod;
+    L->N = N;
+    L->ntg = B.ntg;
+    L->nbd = B.nbd;
+
+    /* the arrays of B which are kept: toff; tvar, tnext, bidx (block of
+       tvar); thead, lmof (block of thead) */
+    L->toff = B.toff;
+    L->tvar = B.tvar;
+    L->tnext = B.tnext;
+    L->bidx = B.bidx;
+    L->thead = B.thead;
+    L->blm = B.lmof;
+
+    /* recurrence: bvar, bpar; nf; cur */
+    L->bvar = flint_malloc((3 * B.nbd + 1) * sizeof(slong));
+    L->bpar = L->bvar + B.nbd;
+    L->cur = L->bpar + B.nbd;
+    for (a = 0; a < B.nbd; a++)
+    {
+        L->cur[a] = -1;
+        L->bvar[a] = L->bpar[a] = -1;
+        if (B.lmof[a] < 0)
+        {
+            slong y;
+
+            L->bvar[a] = _mulmat_border_divisor(&y, B.T, Q->nchains, B.blist[a]);
+            L->bpar[a] = B.T->row[y];
+        }
+    }
+    L->nf = flint_calloc(B.nbd + 1, sizeof(nn_srcptr));
+    L->trow = flint_calloc(B.ntg + 1, sizeof(nn_srcptr));
+
+    /* F: eps_i standard, or a generator of degree 0 */
+    _mulmat_set_F(Q, B.T, lexp, lpos, n, N, e);
+
+    /* the table is not needed any more */
+    _nmod_mat_multi_krylov_table_clear(B.T);
+
+    L->ops = flint_malloc((r + 1) * sizeof(_nmod_mat_krylov_op_struct));
+    L->R = flint_malloc((2 * r + 1) * sizeof(nmod_mat_struct));
+    L->Rraw = L->R + r;
+    L->vstate = flint_calloc(r + 1, sizeof(int));
+    for (k = 0; k < r; k++)
+    {
+        _nmod_mat_krylov_op_init_mosaic_companion_lazy(L->ops + k,
+                Q->sizes + k * D, Q->nchains[k], Q->perm + k * D, L->mod,
+                L->trow + L->toff[k], L, _lazy_prepare, k);
+        tmax = FLINT_MAX(tmax, Q->nchains[k]);
+    }
+
+    L->mark = flint_calloc(tmax + 1, 1);
+    L->list = flint_malloc((tmax + 1) * sizeof(slong));
+    L->stack = NULL;
+    L->sp = L->salloc = 0;
+    L->pool = NULL;
+    L->npool = L->poolalloc = L->pooluse = 0;
+    L->nread = L->nrec = L->nfull = 0;
+    L->t_build = 0.0;
+
+    flint_free(e);
+}
+
+void
+_nmod_mat_mulmat_lazy_clear(_nmod_mat_mulmat_lazy_t L)
+{
+    slong k;
+
+    for (k = 0; k < L->nvars; k++)
+    {
+        _nmod_mat_krylov_op_clear(L->ops + k);
+        if (L->vstate[k] != LAZY_PARTIAL)
+            _nmod_mat_krylov_work_clear(L->R + k, L->Rraw + k);
+    }
+    for (k = 0; k < L->npool; k++)
+        _nmod_mat_krylov_work_clear(L->pool + 2 * k, L->pool + 2 * k + 1);
+
+    flint_free(L->pool);
+    flint_free(L->ops);
+    flint_free(L->R);
+    flint_free(L->vstate);
+    flint_free(L->toff);
+    flint_free(L->tvar);
+    flint_free(L->thead);
+    flint_free(L->bvar);
+    flint_free(L->nf);
+    flint_free(L->trow);
+    flint_free(L->mark);
+    flint_free(L->list);
+    flint_free(L->stack);
+}
+
+void
+_nmod_mat_mulmat_lazy_fill(_nmod_mat_mulmat_lazy_t L)
+{
+    slong k;
+
+    for (k = 0; k < L->nvars; k++)
+        if (L->vstate[k] == LAZY_PARTIAL)
+        {
+            _lazy_start_fill(L, k);
+            _lazy_run(L);
+        }
 }

@@ -50,6 +50,7 @@ _krylov_pow_init(_krylov_pow_struct * P, const _nmod_mat_krylov_op_struct * op)
     P->hd = NULL;
     P->dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE
                 || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
+                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY
                 || op->kind == _NMOD_MAT_KRYLOV_LOCAL
                 || op->kind == _NMOD_MAT_KRYLOV_KRONECKER);
 
