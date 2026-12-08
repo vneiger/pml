@@ -14,8 +14,7 @@
 #include <flint/nmod.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_mpoly.h>
-#include "nmod_mat_extra/multi_krylov_impl.h"
-#include "nmod_mpoly_extra.h"
+#include "nmod_mpoly_extra/impl.h"
 
 /*
     The leading monomial of element j (lexp + j * r, lpos[j]) is the
@@ -70,33 +69,22 @@ _leading_terms(slong * lexp, slong * lpos, ulong * lc,
     and the minimality), the other terms give the normal forms of the
     leading monomials (row j of N: the element j without its leading term,
     divided by its leading coefficient, negated; each monomial must be
-    standard, found in a table of the basis), and the border recurrence the
-    other monomials of the border (_nmod_mat_mulmat_set_border).
+    standard, found in a table of the basis).
 */
 int
-nmod_mat_mulmat_set_mpoly_module_groebner(nmod_mat_mulmat_t Q,
-        const nmod_mpoly_struct * G, slong len, slong m,
-        module_ordering_t mord, const slong * shift, const nmod_mpoly_ctx_t ctx)
+_nmod_mat_mulmat_staircase_mpoly(nmod_mat_mulmat_t Q, slong * lexp,
+        slong * lpos, nmod_mat_t N, const nmod_mpoly_struct * G, slong len,
+        const _nmod_mat_multi_krylov_order_t O, const nmod_mpoly_ctx_t ctx)
 {
-    slong r = ctx->minfo->nvars, D, j, i, t, x;
-    slong * lexp, * lpos, * e;
+    slong r = O->nvars, m = O->m, D, j, i, t, x;
+    slong * e;
     ulong * lc;
     int ret;
     nmod_t mod = ctx->mod;
-    _nmod_mat_multi_krylov_order_t O;
     _nmod_mat_multi_krylov_table_t T;
-    nmod_mat_t N;
 
-    _nmod_mat_multi_krylov_check_order(r, ctx->minfo->ord, mord, shift, m);
-    if (m < 1)
-        flint_throw(FLINT_ERROR, "nmod_mat_mulmat_set_mpoly_module_groebner: "
-                    "m must be positive\n");
-
-    lexp = flint_malloc((len * r + 1) * sizeof(slong));
-    lpos = flint_malloc((len + 1) * sizeof(slong));
     lc = flint_malloc((len + 1) * sizeof(ulong));
     e = flint_malloc((r + 1) * sizeof(slong));
-    _nmod_mat_multi_krylov_order_init(O, ctx->minfo->ord, r, m, mord, shift);
 
     ret = _leading_terms(lexp, lpos, lc, G, len, m, O, ctx) ? 1 : -1;
 
@@ -113,6 +101,7 @@ nmod_mat_mulmat_set_mpoly_module_groebner(nmod_mat_mulmat_t Q,
             T->row[x] = t;
         }
 
+        nmod_mat_clear(N);
         nmod_mat_init(N, len, D, mod.n);
         for (j = 0; j < len && ret == 1; j++)
         {
@@ -142,18 +131,46 @@ nmod_mat_mulmat_set_mpoly_module_groebner(nmod_mat_mulmat_t Q,
             }
         }
 
-        if (ret == 1)
-            _nmod_mat_mulmat_set_border(Q, lexp, lpos, len, N, O);
-
-        nmod_mat_clear(N);
         _nmod_mat_multi_krylov_table_clear(T);
     }
 
+    flint_free(lc);
+    flint_free(e);
+
+    return ret;
+}
+
+/* then the other monomials of the border by the border recurrence
+   (_nmod_mat_mulmat_set_border) */
+int
+nmod_mat_mulmat_set_mpoly_module_groebner(nmod_mat_mulmat_t Q,
+        const nmod_mpoly_struct * G, slong len, slong m,
+        module_ordering_t mord, const slong * shift, const nmod_mpoly_ctx_t ctx)
+{
+    slong r = ctx->minfo->nvars;
+    slong * lexp, * lpos;
+    int ret;
+    _nmod_mat_multi_krylov_order_t O;
+    nmod_mat_t N;
+
+    _nmod_mat_multi_krylov_check_order(r, ctx->minfo->ord, mord, shift, m);
+    if (m < 1)
+        flint_throw(FLINT_ERROR, "nmod_mat_mulmat_set_mpoly_module_groebner: "
+                    "m must be positive\n");
+
+    lexp = flint_malloc((len * r + 1) * sizeof(slong));
+    lpos = flint_malloc((len + 1) * sizeof(slong));
+    _nmod_mat_multi_krylov_order_init(O, ctx->minfo->ord, r, m, mord, shift);
+    nmod_mat_init(N, 0, 0, ctx->mod.n);
+
+    ret = _nmod_mat_mulmat_staircase_mpoly(Q, lexp, lpos, N, G, len, O, ctx);
+    if (ret == 1)
+        _nmod_mat_mulmat_set_border(Q, lexp, lpos, len, N, O);
+
+    nmod_mat_clear(N);
     _nmod_mat_multi_krylov_order_clear(O);
     flint_free(lexp);
     flint_free(lpos);
-    flint_free(lc);
-    flint_free(e);
 
     return ret;
 }

@@ -529,4 +529,63 @@ _gt_module_get(slong * n, const nmod_mat_multi_krylov_t res, const nmod_mpoly_ct
     return G;
 }
 
+/* ------------------------------------------------------------------ */
+/* change of order with the matrices formed beforehand                */
+/* ------------------------------------------------------------------ */
+
+/*
+    The change of order of nmod_mpoly_module_groebner_change_order (same
+    arguments and outputs) with all the multiplication matrices formed
+    before the kernel: nmod_mat_mulmat_set_mpoly_module_groebner, the
+    kernel on their operators (_nmod_mat_mulmat_ops_init,
+    _nmod_mat_multi_krylov_iter: nmod_mat_multi_krylov_kernel_mulmat, -2
+    instead of its exception), nmod_mat_multi_krylov_get_mpoly (the
+    function before its top rows were formed on demand); the checks of the
+    contexts and of the target order are left to the caller.
+*/
+static int
+_gt_change_order_eager(nmod_mpoly_struct ** G, slong * len,
+        const nmod_mpoly_struct * Gin, slong lenin, slong m,
+        module_ordering_t mord, const slong * shift,
+        module_ordering_t mordin, const slong * shiftin,
+        const nmod_mpoly_ctx_t ctx, const nmod_mpoly_ctx_t ctxin)
+{
+    slong r = ctx->minfo->nvars, k;
+    int ret;
+    nmod_mat_mulmat_t Q;
+    nmod_mat_multi_krylov_t res;
+    _nmod_mat_krylov_op_struct * ops;
+    _nmod_mat_multi_krylov_order_t O;
+
+    *G = NULL;
+    *len = 0;
+    nmod_mat_mulmat_init(Q);
+    ret = nmod_mat_mulmat_set_mpoly_module_groebner(Q, Gin, lenin, m, mordin,
+            shiftin, ctxin);
+    if (ret == 1)
+    {
+        ops = flint_malloc(r * sizeof(_nmod_mat_krylov_op_struct));
+        _nmod_mat_mulmat_ops_init(ops, Q);
+        _nmod_mat_multi_krylov_order_init(O, ctx->minfo->ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(res);
+        if (_nmod_mat_multi_krylov_iter(res, Q->F, ops, O, 1,
+                    _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL))
+        {
+            *len = res->nlm;
+            *G = _gt_vec_init(res->nlm * m, ctx);
+            nmod_mat_multi_krylov_get_mpoly(*G, res, ctx);
+        }
+        else
+            ret = -2;
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        for (k = 0; k < r; k++)
+            _nmod_mat_krylov_op_clear(ops + k);
+        flint_free(ops);
+    }
+    nmod_mat_mulmat_clear(Q);
+
+    return ret;
+}
+
 #endif

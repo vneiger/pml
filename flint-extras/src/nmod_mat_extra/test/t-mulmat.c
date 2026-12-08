@@ -836,3 +836,229 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_mulmat_noncommuting, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/*
+    v: a random row of D entries: zero, a unit vector, sparse (a few
+    random entries) or dense, with probabilities 1/8, 1/4, 1/4, 3/8
+*/
+static void
+_mkt_rand_row(nn_ptr v, slong D, nmod_t mod, flint_rand_t state)
+{
+    slong j, c = n_randint(state, 8);
+
+    _nmod_vec_zero(v, D);
+    if (D == 0 || c == 0)
+        return;
+    if (c <= 2)
+        v[n_randint(state, D)] = 1 + n_randint(state, mod.n - 1);
+    else if (c <= 4)
+        for (j = n_randint(state, 4); j >= 0; j--)
+            v[n_randint(state, D)] = n_randint(state, mod.n);
+    else
+        _nmod_vec_rand(v, state, D, mod);
+}
+
+/*
+    Top rows on demand (_nmod_mat_mulmat_lazy_init), against the eager
+    matrices (_nmod_mat_mulmat_set_border) built from the same compact form
+    (lexp, lpos, N): the reduced Groebner basis of the kernel of random
+    commuting matrices, or the same with N perturbed in a random entry
+    below the leading monomial of its row (not a Groebner basis: the
+    matrices may not commute; the recurrence still gives the same rows).
+    F equal; products of random rows (zero, unit, sparse, dense) and of
+    batches of them, by random variables in a random order, equal to
+    those of the eager operators (single row, batch, and the row of a
+    batch through _nmod_mat_krylov_op_apply_vec); the kernel for another
+    random order (_nmod_mat_multi_krylov_iter, the two methods) on the
+    lazy operators: the same value as on the eager operators (0 if it
+    finds that the matrices do not commute), and if 1 the same output;
+    after _nmod_mat_mulmat_lazy_fill, the top rows equal to Mtop,
+    each normal form of the border formed once (nread + nrec = number of
+    monomials of the border).
+*/
+TEST_FUNCTION_START(nmod_mat_mulmat_lazy, state)
+{
+    slong iter, nrec_tot = 0, nfull_part = 0;
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r, D, m, k, c, nb, t, j, u, a;
+        int fam, perturb, round, s1, s2;
+        module_ordering_t mord, mord2;
+        ulong p;
+        ordering_t ord, ord2;
+        slong * shift, * shift2;
+        nmod_mat_struct M[4];
+        nmod_mat_t F, N, V, W1, W2;
+        nn_ptr v, w1, w2;
+        _nmod_mat_krylov_op_struct ops[4], eops[4];
+        _nmod_mat_multi_krylov_order_t O, O2;
+        nmod_mat_multi_krylov_t ref, res1, res2;
+        nmod_mat_mulmat_t Q1, Q2;
+        _nmod_mat_mulmat_lazy_t L;
+
+        r = 1 + n_randint(state, 4);
+        D = 1 + n_randint(state, (r == 1) ? 40 : (r == 2) ? 30 : (r == 3) ? 16 : 10);
+        if (n_randint(state, 30) == 0)
+            D = 1;
+        m = 1 + n_randint(state, 3);
+        fam = n_randint(state, MKT_NFAM);
+        p = _mkt_prime(state);
+        perturb = (n_randint(state, 3) == 0);
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        nmod_mat_init(F, m, D, p);
+        _mkt_gen(M, F, fam, D, r, p, state);
+        if (n_randint(state, 3) == 0)
+            _mkt_degenerate(M, F, r, state);
+
+        _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+        _mkt_rand_order(&ord2, &mord2, &shift2, r, m, state);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        _nmod_mat_multi_krylov_order_init(O2, ord2, r, m, mord2, shift2);
+        _mkt_ops_dense(ops, M, r);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res1);
+        nmod_mat_multi_krylov_init(res2);
+        nmod_mat_mulmat_init(Q1);
+        nmod_mat_mulmat_init(Q2);
+
+        _nmod_mat_multi_krylov_iter(ref, F, ops, O, 1, 0, 0, 1, NULL);
+        _mkt_ops_clear(ops, r);
+        nb = ref->rank;
+        nmod_mat_init_set(N, ref->R);
+
+        /* not a Groebner basis: N[j, t] changed for a basis monomial t
+           smaller than the leading monomial j */
+        if (perturb && ref->nlm > 0 && nb > 0)
+        {
+            j = n_randint(state, ref->nlm);
+            for (u = 0, t = -1; u < 4 * nb && t < 0; u++)
+            {
+                slong tt = n_randint(state, nb);
+                if (_nmod_mat_multi_krylov_order_cmp(O, ref->bexp + tt * r, ref->bpos[tt],
+                            ref->lexp + j * r, ref->lpos[j]) < 0)
+                    t = tt;
+            }
+            if (t >= 0)
+                nmod_mat_entry(N, j, t) = nmod_add(nmod_mat_entry(N, j, t),
+                        1 + n_randint(state, p - 1), N->mod);
+        }
+
+        /* eager and lazy */
+        if (_nmod_mat_mulmat_set_staircase(Q1, ref->lexp, ref->lpos, ref->nlm, O, F->mod) != 1
+                || _nmod_mat_mulmat_set_staircase(Q2, ref->lexp, ref->lpos, ref->nlm, O, F->mod) != 1)
+            TEST_FUNCTION_FAIL("set_staircase\n");
+        _nmod_mat_mulmat_set_border(Q1, ref->lexp, ref->lpos, ref->nlm, N, O);
+        _nmod_mat_mulmat_ops_init(eops, Q1);
+
+        for (round = 0; round < 3; round++)
+        {
+            _nmod_mat_mulmat_lazy_init(L, Q2, ref->lexp, ref->lpos, ref->nlm, N);
+            if (!nmod_mat_equal(Q1->F, Q2->F))
+                TEST_FUNCTION_FAIL("F\n");
+            for (k = 0; k < r; k++)
+                if (L->ops[k].kind != _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY
+                        || L->ops[k].D != nb || L->ops[k].nblocks != Q1->nchains[k]
+                        || !_nmod_mat_krylov_op_batch(L->ops + k))
+                    TEST_FUNCTION_FAIL("lazy operators\n");
+
+            if (round == 0)
+            {
+                /* products in a random order */
+                v = _nmod_vec_init(3 * nb + 1);
+                w1 = v + nb;
+                w2 = w1 + nb;
+                for (u = 0; u < 4 * r + 8; u++)
+                {
+                    k = n_randint(state, r);
+                    if (n_randint(state, 2))
+                    {
+                        _mkt_rand_row(v, nb, F->mod, state);
+                        _nmod_mat_krylov_op_apply_vec(w1, v, eops + k);
+                        _nmod_mat_krylov_op_apply_vec(w2, v, L->ops + k);
+                        if (!_nmod_vec_equal(w1, w2, nb))
+                            TEST_FUNCTION_FAIL("apply_vec: r %wd D %wd m %wd fam %d k %wd "
+                                    "perturb %d p %wu\n", r, nb, m, fam, k, perturb, p);
+                    }
+                    else
+                    {
+                        c = 1 + n_randint(state, 6);
+                        nmod_mat_init(V, c, nb, p);
+                        nmod_mat_init(W1, c, nb, p);
+                        nmod_mat_init(W2, c, nb, p);
+                        for (a = 0; a < c; a++)
+                            _mkt_rand_row(nmod_mat_entry_ptr(V, a, 0), nb, F->mod, state);
+                        _nmod_mat_krylov_op_apply(W1, V, eops + k);
+                        _nmod_mat_krylov_op_apply(W2, V, L->ops + k);
+                        if (!nmod_mat_equal(W1, W2))
+                            TEST_FUNCTION_FAIL("apply: r %wd D %wd m %wd fam %d k %wd c %wd "
+                                    "perturb %d p %wu\n", r, nb, m, fam, k, c, perturb, p);
+                        if (nb > 0)
+                        {
+                            a = n_randint(state, c);
+                            _nmod_mat_krylov_op_apply_vec(w2, nmod_mat_entry_ptr(V, a, 0), L->ops + k);
+                            if (!_nmod_vec_equal(nmod_mat_entry_ptr(W1, a, 0), w2, nb))
+                                TEST_FUNCTION_FAIL("apply_vec after apply\n");
+                        }
+                        nmod_mat_clear(V);
+                        nmod_mat_clear(W1);
+                        nmod_mat_clear(W2);
+                    }
+                }
+                _nmod_vec_clear(v);
+                for (k = 0; k < r; k++)
+                    nfull_part += (L->ops[k].R == NULL && L->nrec > 0);
+                nrec_tot += L->nrec;
+            }
+            else
+            {
+                /* the kernel for another order: the same value (0 if the
+                   matrices are found not to commute) and output */
+                s1 = _nmod_mat_multi_krylov_iter(res1, Q1->F, eops, O2, 1, round, 0, 1, NULL);
+                s2 = _nmod_mat_multi_krylov_iter(res2, Q2->F, L->ops, O2, 1, round, 0, 1, NULL);
+                c = 0;
+                if (s1 != s2 || (s1 == 1 && (c = _mkt_cmp(res1, res2, 1))))
+                    TEST_FUNCTION_FAIL("kernel (%d, values %d %d): r %wd D %wd m %wd fam %d "
+                            "ord %d mord %d p %wu method %d perturb %d\n", c, s1, s2, r, nb, m,
+                            fam, (int) ord2, (int) mord2, p, round, perturb);
+                nrec_tot += L->nrec;
+            }
+
+            /* all the top rows */
+            _nmod_mat_mulmat_lazy_fill(L);
+            for (k = 0; k < r; k++)
+                if (L->ops[k].R == NULL || !nmod_mat_equal(L->ops[k].R, Q1->Mtop + k))
+                    TEST_FUNCTION_FAIL("lazy_fill: top rows of X_%wd (r %wd D %wd m %wd fam %d "
+                            "perturb %d p %wu)\n", k, r, nb, m, fam, perturb, p);
+            if (L->nread + L->nrec != L->nbd || L->nfull > r)
+                TEST_FUNCTION_FAIL("lazy_fill: %wd + %wd normal forms for %wd monomials\n",
+                        L->nread, L->nrec, L->nbd);
+            _nmod_mat_mulmat_lazy_clear(L);
+        }
+
+        for (k = 0; k < r; k++)
+            _nmod_mat_krylov_op_clear(eops + k);
+        nmod_mat_clear(N);
+        nmod_mat_mulmat_clear(Q1);
+        nmod_mat_mulmat_clear(Q2);
+        _nmod_mat_multi_krylov_order_clear(O);
+        _nmod_mat_multi_krylov_order_clear(O2);
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res1);
+        nmod_mat_multi_krylov_clear(res2);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        nmod_mat_clear(F);
+        flint_free(shift);
+        flint_free(shift2);
+    }
+
+    /* the recurrence was used, with variables left partial */
+    if (nrec_tot == 0 || nfull_part == 0)
+        TEST_FUNCTION_FAIL("coverage: %wd normal forms by the recurrence, %wd "
+                "partial variables with the recurrence\n", nrec_tot, nfull_part);
+
+    TEST_FUNCTION_END(state);
+}

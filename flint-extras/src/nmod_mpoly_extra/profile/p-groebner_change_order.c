@@ -42,7 +42,11 @@
     multivariate Krylov kernel with these mosaic companion operators and F
     the coordinates of eps_0, ..., eps_{m-1} (nmod_mat_multi_krylov_kernel_mulmat,
     without the output matrices), conv = conversion to polynomials
-    (nmod_mat_multi_krylov_get_mpoly), total = the public function; rec =
+    (nmod_mat_multi_krylov_get_mpoly), total = the public function, which
+    forms only the top rows that the kernel uses (so that it can take less
+    than build + kernel + conv); formed = the normal forms of the border
+    which it forms (read in the basis + by the recurrence) out of the
+    monomials of the border, and the variables whose matrix it fills; rec =
     the multiplication matrices in the new basis by the border recurrence on
     the new Groebner basis in compact form (_nmod_mat_mulmat_set_staircase
     and _set_border, what nmod_mat_multi_krylov_kernel_mulmat does when they
@@ -60,8 +64,7 @@
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_mpoly.h>
-#include "nmod_mat_extra/multi_krylov_impl.h"
-#include "nmod_mpoly_extra.h"
+#include "nmod_mpoly_extra/impl.h"
 
 /* time of code in seconds: one run, or the mean of repeated runs until
    0.1 s (FLINT's timer has a resolution of 1 ms) */
@@ -221,6 +224,49 @@ _ordname(ordering_t o, module_ordering_t mord, slong m)
     return (o == ORD_LEX) ? "lex" : (o == ORD_DEGLEX) ? "dlex" : "drl";
 }
 
+/* what the change of order Gin (ctxin, mordin) -> ctx, mord (no shifts)
+   forms, by its internal steps: normal forms read in the basis (*nread)
+   and by the recurrence (*nrec), monomials of the border (*nbd),
+   variables filled (*nfull) */
+static void
+_formed(slong * nread, slong * nrec, slong * nbd, slong * nfull,
+        const nmod_mpoly_struct * Gin, slong nin, slong m,
+        module_ordering_t mord, module_ordering_t mordin,
+        const nmod_mpoly_ctx_t ctx, const nmod_mpoly_ctx_t ctxin)
+{
+    slong r = ctx->minfo->nvars;
+    slong * lexp = flint_malloc((nin * r + 1) * sizeof(slong));
+    slong * lpos = flint_malloc((nin + 1) * sizeof(slong));
+    nmod_mat_mulmat_t Q;
+    nmod_mat_t N;
+    nmod_mat_multi_krylov_t res;
+    _nmod_mat_multi_krylov_order_t Oin, O;
+    _nmod_mat_mulmat_lazy_t L;
+
+    _nmod_mat_multi_krylov_order_init(Oin, ctxin->minfo->ord, r, m, mordin, NULL);
+    _nmod_mat_multi_krylov_order_init(O, ctx->minfo->ord, r, m, mord, NULL);
+    nmod_mat_mulmat_init(Q);
+    nmod_mat_init(N, 0, 0, ctx->mod.n);
+    nmod_mat_multi_krylov_init(res);
+    if (_nmod_mat_mulmat_staircase_mpoly(Q, lexp, lpos, N, Gin, nin, Oin, ctxin) != 1)
+        flint_abort();
+    _nmod_mat_mulmat_lazy_init(L, Q, lexp, lpos, nin, N);
+    _nmod_mat_multi_krylov_iter(res, Q->F, L->ops, O, 1,
+            _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
+    *nread = L->nread;
+    *nrec = L->nrec;
+    *nbd = L->nbd;
+    *nfull = L->nfull;
+    _nmod_mat_mulmat_lazy_clear(L);
+    nmod_mat_multi_krylov_clear(res);
+    nmod_mat_clear(N);
+    nmod_mat_mulmat_clear(Q);
+    _nmod_mat_multi_krylov_order_clear(Oin);
+    _nmod_mat_multi_krylov_order_clear(O);
+    flint_free(lexp);
+    flint_free(lpos);
+}
+
 /* one change of order, Gin (ctxin, mordin) -> order of ctx with mord (no
    shifts; m = 1: the ideal functions); returns the output in *Gout,
    *nout */
@@ -230,7 +276,7 @@ _run(nmod_mpoly_struct ** Gout, slong * nout, const char * fam,
         module_ordering_t mord, module_ordering_t mordin,
         const nmod_mpoly_ctx_t ctx, const nmod_mpoly_ctx_t ctxin)
 {
-    slong r = ctx->minfo->nvars, k, D;
+    slong r = ctx->minfo->nvars, k, D, nread, nrec, nbd, nfull;
     double tb, tk, tc, tt, trec, tdense = -1.0;
     nmod_mat_mulmat_t Q, Q2, Q3;
     nmod_mat_multi_krylov_t res;
@@ -295,15 +341,18 @@ _run(nmod_mpoly_struct ** Gout, slong * nout, const char * fam,
         flint_free(M);
     }
 
+    _formed(&nread, &nrec, &nbd, &nfull, Gin, nin, m, mord, mordin, ctx, ctxin);
+
     chains[0] = '\0';
     for (k = 0; k < r; k++)
         flint_sprintf(chains + strlen(chains), "%s%wd", k ? "," : "", Q->nchains[k]);
 
     flint_printf("%-6s r=%wd %4s->%-4s D=%5wd in=%5wd out=%5wd chains=%-14s "
-                 "build %8.4f kernel %8.4f conv %8.4f total %8.4f | rec %8.4f | dense ",
+                 "build %8.4f kernel %8.4f conv %8.4f total %8.4f | formed %5wd+%-5wd/%5wd "
+                 "full %wd | rec %8.4f | dense ",
                  fam, r, _ordname(ctxin->minfo->ord, mordin, m),
                  _ordname(ctx->minfo->ord, mord, m), D, nin, *nout, chains,
-                 tb, tk, tc, tt, trec);
+                 tb, tk, tc, tt, nread, nrec, nbd, nfull, trec);
     if (tdense >= 0)
         flint_printf("%8.4f\n", tdense);
     else

@@ -34,6 +34,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mat_krylov_elim_coeffs),
     TEST_FUNCTION(nmod_mat_mulmat),
     TEST_FUNCTION(nmod_mat_mulmat_probably_commute),
+    TEST_FUNCTION(nmod_mat_mulmat_lazy),
     TEST_FUNCTION(nmod_mat_multi_krylov_kernel_mosaic_companion),
     TEST_FUNCTION(nmod_mat_multi_krylov_mulmat_noncommuting),
     TEST_FUNCTION(nmod_mat_multi_krylov),

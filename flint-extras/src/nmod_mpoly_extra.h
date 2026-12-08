@@ -167,13 +167,25 @@ int nmod_mat_mulmat_set_mpoly_groebner(nmod_mat_mulmat_t Q,
  * with an output which is not specified is returned. The exceptions are
  * those of ::nmod_mat_mulmat_set_mpoly_module_groebner, for both orders.
  *
- * Algorithm: ::nmod_mat_mulmat_set_mpoly_module_groebner, then the
- * multivariate Krylov kernel with the multiplication matrices as mosaic
- * companion operators and `F` the coordinates of `eps_0, ..., eps_{m-1}`
- * (::nmod_mat_multi_krylov_kernel_mulmat, target order), whose syzygy
- * module is `N`, converted by ::nmod_mat_multi_krylov_get_mpoly. Cost:
- * `O(r D^3)` operations, `D` being the dimension of `K[X]^m / N`; see
- * these functions.
+ * Algorithm: the multivariate Krylov kernel with the multiplication
+ * matrices as mosaic companion operators and `F` the coordinates of
+ * `eps_0, ..., eps_{m-1}` (target order), whose syzygy module is `N`,
+ * converted by ::nmod_mat_multi_krylov_get_mpoly: the result of
+ * ::nmod_mat_mulmat_set_mpoly_module_groebner followed by
+ * ::nmod_mat_multi_krylov_kernel_mulmat, except that the top rows of the
+ * matrices are formed on demand. The staircase, the chains and the normal
+ * forms of the leading monomials are computed first, with the checks
+ * above; then the products of the kernel form, by the border recurrence,
+ * only the top rows that they use (the row of `M_k` at the top of a chain
+ * is used only if a row multiplied by `M_k` is nonzero there), all those
+ * of `X_k` at once when a product uses half of them or more. For instance,
+ * from DEGREVLEX to LEX for an ideal in shape position, only the matrix of
+ * `X_{r-1}` is filled, and its top rows are often all normal forms of
+ * leading monomials of the input, read and not computed. The products
+ * are those of the matrices formed beforehand, so the result is the same
+ * (the value -2 included), at a cost which is at most about the same:
+ * `O(r D^3)` operations, `D` being the dimension of `K[X]^m / N`, and less
+ * memory when some top rows are not formed.
  */
 int nmod_mpoly_module_groebner_change_order(nmod_mpoly_struct ** G,
                                             slong * len,

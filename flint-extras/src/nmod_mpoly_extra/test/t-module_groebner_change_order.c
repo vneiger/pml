@@ -15,6 +15,7 @@
 #include <flint/nmod_poly_mat.h>
 #include "nmod_poly_mat_forms.h"
 #include "groebner_test_utils.h"
+#include "nmod_mpoly_extra/impl.h"
 
 /* F: sometimes a zero row (eps_i in the module), or a row combination
    of two others */
@@ -779,6 +780,329 @@ TEST_FUNCTION_START(nmod_mpoly_module_groebner_not_groebner, state)
 
     if (nneg == 0 || none == 0)
         TEST_FUNCTION_FAIL("coverage: -2 %wd times, 1 %wd times\n", nneg, none);
+
+    TEST_FUNCTION_END(state);
+}
+
+/* ------------------------------------------------------------------ */
+/* top rows on demand                                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+    The change of order on demand, by its internal steps, to count what
+    the random inputs exercise: cnt[0] += 1 if a normal form was formed by
+    the recurrence, cnt[1] if moreover a variable with chains was left
+    without its matrix, cnt[2] if a variable was filled and another one
+    left partial, cnt[3] if some top rows were never formed.
+*/
+static void
+_gt_lazy_count(slong * cnt, const nmod_mpoly_struct * Gin, slong lenin, slong m,
+        module_ordering_t mord, const slong * shift, module_ordering_t mordin,
+        const slong * shiftin, const nmod_mpoly_ctx_t ctx, const nmod_mpoly_ctx_t ctxin)
+{
+    slong r = ctx->minfo->nvars, k, partial = 0;
+    slong * lexp = flint_malloc((lenin * r + 1) * sizeof(slong));
+    slong * lpos = flint_malloc((lenin + 1) * sizeof(slong));
+    nmod_mat_mulmat_t Q;
+    nmod_mat_t N;
+    nmod_mat_multi_krylov_t res;
+    _nmod_mat_multi_krylov_order_t Oin, O;
+    _nmod_mat_mulmat_lazy_t L;
+
+    _nmod_mat_multi_krylov_order_init(Oin, ctxin->minfo->ord, r, m, mordin, shiftin);
+    nmod_mat_mulmat_init(Q);
+    nmod_mat_init(N, 0, 0, ctx->mod.n);
+    if (_nmod_mat_mulmat_staircase_mpoly(Q, lexp, lpos, N, Gin, lenin, Oin, ctxin) == 1)
+    {
+        _nmod_mat_mulmat_lazy_init(L, Q, lexp, lpos, lenin, N);
+        _nmod_mat_multi_krylov_order_init(O, ctx->minfo->ord, r, m, mord, shift);
+        nmod_mat_multi_krylov_init(res);
+        _nmod_mat_multi_krylov_iter(res, Q->F, L->ops, O, 1,
+                _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
+        for (k = 0; k < r; k++)
+            partial += (L->ops[k].R == NULL && L->ops[k].nblocks > 0);
+        cnt[0] += (L->nrec > 0);
+        cnt[1] += (L->nrec > 0 && partial > 0);
+        cnt[2] += (L->nfull > 0 && partial > 0);
+        cnt[3] += (L->nread + L->nrec < L->nbd);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        _nmod_mat_mulmat_lazy_clear(L);
+    }
+    nmod_mat_clear(N);
+    nmod_mat_mulmat_clear(Q);
+    _nmod_mat_multi_krylov_order_clear(Oin);
+    flint_free(lexp);
+    flint_free(lpos);
+}
+
+/*
+    The change of order, whose top rows are formed on demand, against the
+    same with all the matrices formed beforehand (_gt_change_order_eager):
+    the same return value and output, on
+      - submodules (m = 1 to 3) given by random commuting matrices (points,
+        points with multiplicities, cyclic) and F (sometimes a zero or a
+        dependent row; D = 0 to 23), reduced Groebner basis computed by the
+        kernel, random module orders (base order, TOP without or with a
+        shift, POT) for the input and the output;
+      - ideals from generators (the three kinds of _gt_rand_ideal, reduced
+        Groebner basis by FLINT's Buchberger algorithm), 1 to 4 variables;
+      - ideals of random commuting matrices, 1 to 4 variables, containing a
+        linear polynomial (one matrix replaced by a M_l + b, so that a
+        variable is not standard), or larger (D = 20 to 79), the points
+        having repeated coordinates (not in shape position for LEX) or
+        multiplicities (not radical);
+    from the reduced basis, from it permuted and scaled, on invalid
+    inputs (not of finite codimension: 0; a tail not reduced: -1), and on
+    families which are not Groebner bases (accepted, the matrices do not
+    commute): the reduced basis with one tail coefficient changed, and the
+    ideal of nmod_mpoly_module_groebner_not_groebner (also as a module),
+    on which both return -2 for LEX; on these, the same value, 1 or -2,
+    and if 1 the same output. Primes of 2 to 64 bits. At the end, the
+    inputs must have made the recurrence run with some variables left
+    partial, and some top rows not formed (_gt_lazy_count).
+*/
+TEST_FUNCTION_START(nmod_mpoly_module_groebner_change_order_lazy, state)
+{
+    slong iter, cnt[4] = {0, 0, 0, 0};
+    const char * vars[2] = {"x", "y"};
+    const char * gens[4] = {"y^4+6*y^3+y^2", "x*y^3+3*x^2",
+                            "x^3*y+6*x^3+4*x^2*y+x*y^2+3*x^2", "x^5+x^4+3*x^3+4*x^2"};
+
+    /* the ideal of nmod_mpoly_module_groebner_not_groebner, as the module
+       of the elements (g, 0, ..., 0) and eps_1, ..., eps_{m-1} */
+    {
+        slong m, i, j, nl, ne;
+        int o, mo, ret, rete;
+        nmod_mpoly_ctx_t ctxa, ctxb;
+        nmod_mpoly_struct * H, * GL, * GE;
+
+        nmod_mpoly_ctx_init(ctxa, 2, ORD_DEGREVLEX, 7);
+        for (o = 0; o < 3; o++)
+        {
+            nmod_mpoly_ctx_init(ctxb, 2, _gt_ord(o), 7);
+            for (m = 1; m <= 3; m++)
+                for (mo = 0; mo < ((m == 1) ? 1 : 2); mo++)
+                {
+                    module_ordering_t mb = mo ? MOD_ORD_POT : MOD_ORD_TOP;
+
+                    H = _gt_vec_init((3 + m) * m, ctxa);
+                    for (j = 0; j < 4; j++)
+                        nmod_mpoly_set_str_pretty(H + j * m, gens[j], vars, ctxa);
+                    for (i = 1; i < m; i++)
+                        nmod_mpoly_one(H + (3 + i) * m + i, ctxa);
+                    ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, H, 3 + m, m,
+                            mb, NULL, MOD_ORD_TOP, NULL, ctxb, ctxa);
+                    rete = _gt_change_order_eager(&GE, &ne, H, 3 + m, m, mb, NULL,
+                            MOD_ORD_TOP, NULL, ctxb, ctxa);
+                    if (ret != rete || (ret != 1 && ret != -2) || (o == 0 && ret != -2)
+                            || (ret == -2 && (GL != NULL || nl != 0 || GE != NULL))
+                            || (ret == 1 && (nl != ne || !_gt_module_equal(GL, GE, nl, m, ctxb))))
+                        TEST_FUNCTION_FAIL("not a Groebner basis, fixed: ord %d m %wd mord %d: "
+                                "%d, %d\n", o, m, mo, ret, rete);
+                    if (ret == 1)
+                    {
+                        _gt_vec_clear(GL, nl * m, ctxb);
+                        _gt_vec_clear(GE, ne * m, ctxb);
+                    }
+                    _gt_vec_clear(H, (3 + m) * m, ctxa);
+                }
+            nmod_mpoly_ctx_clear(ctxb);
+        }
+        nmod_mpoly_ctx_clear(ctxa);
+    }
+
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong r, m, D, k, l, i, j, na, nl, ne, nh;
+        int cas, kind, ret, rete;
+        ulong p = _gt_prime(state);
+        ulong * e;
+        ordering_t oa, ob;
+        module_ordering_t ma, mb;
+        slong * sa, * sb, * lpos;
+        nmod_mpoly_ctx_t ctxa, ctxb;
+        nmod_mpoly_struct * GA, * GL, * GE, * H;
+
+        cas = n_randint(state, 4);
+        r = 1 + n_randint(state, (cas == 0) ? 3 : 4);
+        m = (cas == 0) ? 1 + n_randint(state, 3) : 1;
+        _gt_rand_module_order(&oa, &ma, &sa, r, m, 1 + n_randint(state, 6), state);
+        _gt_rand_module_order(&ob, &mb, &sb, r, m, 1 + n_randint(state, 6), state);
+        nmod_mpoly_ctx_init(ctxa, r, oa, p);
+        nmod_mpoly_ctx_init(ctxb, r, ob, p);
+
+        if (cas == 1)
+        {
+            slong nf;
+            nmod_mpoly_struct * F = _gt_rand_ideal(&nf, n_randint(state, 3),
+                    (r <= 2) ? 24 : (r == 3) ? 18 : 12, ctxa, state);
+            GA = _gt_ref_groebner(&na, F, nf, ctxa);
+            _gt_vec_clear(F, nf, ctxa);
+            lpos = flint_calloc(na + 1, sizeof(slong));
+        }
+        else
+        {
+            nmod_mat_struct M[4];
+            nmod_mat_t F;
+            nmod_mat_multi_krylov_t res;
+
+            if (cas == 3)
+                D = 20 + n_randint(state, (r == 1) ? 60 : (r == 2) ? 50 : (r == 3) ? 30 : 20);
+            else
+                D = n_randint(state, (r == 1) ? 24 : (r == 2) ? 16 : (r == 3) ? 10 : 8);
+            kind = n_randint(state, 3);
+            for (k = 0; k < r; k++)
+                nmod_mat_init(M + k, D, D, p);
+            nmod_mat_init(F, m, D, p);
+            if (D > 0)
+                _gt_rand_matrices(M, F, kind, r, state);
+            if (cas == 0)
+                _gt_degenerate_rows(F, state);
+            if (cas == 2 && r >= 2)
+            {
+                /* M_k = a M_l + b: X_k - a X_l - b is in the ideal */
+                nmod_mat_t I;
+                k = n_randint(state, r);
+                l = (k + 1 + n_randint(state, r - 1)) % r;
+                nmod_mat_init(I, D, D, p);
+                nmod_mat_one(I);
+                nmod_mat_scalar_mul(M + k, M + l, n_randint(state, p));
+                nmod_mat_scalar_addmul_ui(M + k, M + k, I, n_randint(state, p));
+                nmod_mat_clear(I);
+            }
+            nmod_mat_multi_krylov_init(res);
+            nmod_mat_multi_krylov_kernel(res, F, M, r, oa, ma, sa);
+            GA = _gt_module_get(&na, res, ctxa);
+            lpos = flint_malloc((na + 1) * sizeof(slong));
+            for (j = 0; j < na; j++)
+                lpos[j] = res->lpos[j];
+            nmod_mat_multi_krylov_clear(res);
+            for (k = 0; k < r; k++)
+                nmod_mat_clear(M + k);
+            nmod_mat_clear(F);
+        }
+
+        /* reduced Groebner basis */
+        ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, GA, na, m, mb, sb,
+                ma, sa, ctxb, ctxa);
+        rete = _gt_change_order_eager(&GE, &ne, GA, na, m, mb, sb, ma, sa, ctxb, ctxa);
+        if (ret != 1 || rete != 1 || nl != ne || !_gt_module_equal(GL, GE, nl, m, ctxb))
+            TEST_FUNCTION_FAIL("on demand %d, beforehand %d (case %d r %wd m %wd orders "
+                    "(%d, %d, %s) -> (%d, %d, %s) p %wu)\n", ret, rete, cas, r, m,
+                    (int) oa, (int) ma, sa ? "shift" : "-", (int) ob, (int) mb,
+                    sb ? "shift" : "-", p);
+        _gt_vec_clear(GL, nl * m, ctxb);
+        _gt_vec_clear(GE, ne * m, ctxb);
+        _gt_lazy_count(cnt, GA, na, m, mb, sb, ma, sa, ctxb, ctxa);
+
+        /* permuted and scaled */
+        H = _gt_module_shuffle(GA, na, m, ctxa, state);
+        ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, H, na, m, mb, sb,
+                ma, sa, ctxb, ctxa);
+        rete = _gt_change_order_eager(&GE, &ne, H, na, m, mb, sb, ma, sa, ctxb, ctxa);
+        if (ret != 1 || rete != 1 || nl != ne || !_gt_module_equal(GL, GE, nl, m, ctxb))
+            TEST_FUNCTION_FAIL("permuted and scaled: %d, %d\n", ret, rete);
+        _gt_vec_clear(GL, nl * m, ctxb);
+        _gt_vec_clear(GE, ne * m, ctxb);
+        _gt_vec_clear(H, na * m, ctxa);
+
+        H = _gt_vec_init(na * m, ctxa);
+
+        /* not of finite codimension: without the leading monomials
+           X_k^a eps_i */
+        k = n_randint(state, r);
+        i = n_randint(state, m);
+        e = flint_malloc((r + 1) * sizeof(ulong));
+        for (j = 0, nh = 0; j < na; j++)
+        {
+            nmod_mpoly_get_term_exp_ui(e, GA + j * m + lpos[j], 0, ctxa);
+            for (l = 0; l < r && (l == k || e[l] == 0); l++)
+                ;
+            if (l == r && lpos[j] == i)
+                continue;
+            for (l = 0; l < m; l++)
+                nmod_mpoly_set(H + nh * m + l, GA + j * m + l, ctxa);
+            nh++;
+        }
+        flint_free(e);
+        ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, H, nh, m, mb, sb,
+                ma, sa, ctxb, ctxa);
+        rete = _gt_change_order_eager(&GE, &ne, H, nh, m, mb, sb, ma, sa, ctxb, ctxa);
+        if (ret != 0 || rete != 0 || GL != NULL || nl != 0 || GE != NULL)
+            TEST_FUNCTION_FAIL("not of finite codimension: %d, %d\n", ret, rete);
+
+        /* tail not reduced: g_last + g_first */
+        if (na >= 2)
+        {
+            for (j = 0; j < na * m; j++)
+                nmod_mpoly_set(H + j, GA + j, ctxa);
+            for (l = 0; l < m; l++)
+                nmod_mpoly_add(H + (na - 1) * m + l, H + (na - 1) * m + l, GA + l, ctxa);
+            ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, H, na, m, mb, sb,
+                    ma, sa, ctxb, ctxa);
+            rete = _gt_change_order_eager(&GE, &ne, H, na, m, mb, sb, ma, sa, ctxb, ctxa);
+            if (ret != -1 || rete != -1 || GL != NULL || nl != 0 || GE != NULL)
+                TEST_FUNCTION_FAIL("tail not reduced: %d, %d\n", ret, rete);
+        }
+
+        /* not a Groebner basis: one tail coefficient changed (the leading
+           term, of coefficient 1, is the first term of the coordinate
+           lpos[j]) */
+        for (j = 0; j < na * m; j++)
+            nmod_mpoly_set(H + j, GA + j, ctxa);
+        for (i = 0, j = -1; i < na && j < 0; i++)
+        {
+            slong u = (i + n_randint(state, na)) % na, len = 0;
+
+            for (l = 0; l < m; l++)
+                len += nmod_mpoly_length(H + u * m + l, ctxa);
+            if (len > 1)
+                j = u;
+        }
+        if (j >= 0)
+        {
+            slong t;
+
+            do
+            {
+                l = n_randint(state, m);
+                t = nmod_mpoly_length(H + j * m + l, ctxa);
+            }
+            while (t == 0 || (t == 1 && l == lpos[j]));
+            t = (l == lpos[j]) ? 1 + n_randint(state, t - 1) : n_randint(state, t);
+            e = flint_malloc((r + 1) * sizeof(ulong));
+            nmod_mpoly_get_term_exp_ui(e, H + j * m + l, t, ctxa);
+            nmod_mpoly_set_coeff_ui_ui(H + j * m + l,
+                    nmod_add(nmod_mpoly_get_term_coeff_ui(H + j * m + l, t, ctxa),
+                             1 + n_randint(state, p - 1), ctxa->mod), e, ctxa);
+            flint_free(e);
+            ret = nmod_mpoly_module_groebner_change_order(&GL, &nl, H, na, m, mb, sb,
+                    ma, sa, ctxb, ctxa);
+            rete = _gt_change_order_eager(&GE, &ne, H, na, m, mb, sb, ma, sa, ctxb, ctxa);
+            if (ret != rete || (ret != 1 && ret != -2)
+                    || (ret == -2 && (GL != NULL || nl != 0 || GE != NULL))
+                    || (ret == 1 && (nl != ne || !_gt_module_equal(GL, GE, nl, m, ctxb))))
+                TEST_FUNCTION_FAIL("not a Groebner basis: %d, %d (case %d r %wd m %wd p %wu)\n",
+                        ret, rete, cas, r, m, p);
+            if (ret == 1)
+            {
+                _gt_vec_clear(GL, nl * m, ctxb);
+                _gt_vec_clear(GE, ne * m, ctxb);
+            }
+        }
+
+        _gt_vec_clear(H, na * m, ctxa);
+        _gt_vec_clear(GA, na * m, ctxa);
+        flint_free(lpos);
+        nmod_mpoly_ctx_clear(ctxa);
+        nmod_mpoly_ctx_clear(ctxb);
+        flint_free(sa);
+        flint_free(sb);
+    }
+
+    if (cnt[0] == 0 || cnt[1] == 0 || cnt[2] == 0 || cnt[3] == 0)
+        TEST_FUNCTION_FAIL("coverage: %wd %wd %wd %wd\n", cnt[0], cnt[1], cnt[2], cnt[3]);
 
     TEST_FUNCTION_END(state);
 }

@@ -788,7 +788,8 @@ void nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res,
  * border, `c_l` being the number of chains of the variable `X_l` used,
  * which is chosen with the fewest chains. The multivariate Krylov
  * functions below give it for their output, for which this cost is
- * negligible compared with the kernel.
+ * negligible compared with the kernel. The change of order of
+ * nmod_mpoly_extra.h runs it only for the top rows that the kernel uses.
  *
  * <b>Commutation.</b> The recurrence can be run on any family `G` of
  * vectors with the shape of a reduced Groebner basis: leading monomials
