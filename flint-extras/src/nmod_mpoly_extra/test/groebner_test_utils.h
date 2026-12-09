@@ -16,13 +16,17 @@
 /*
     Helpers of the tests of nmod_mpoly_extra: random zero-dimensional
     ideals, the reference reduced Groebner bases (FLINT's Buchberger
-    algorithm over fmpz_mod_mpoly, then its autoreduction), comparisons.
+    algorithm over fmpz_mod_mpoly, then its autoreduction), comparisons;
+    random points and the dimension of the quotient for points with
+    multiplicities; random module orders; univariate polynomial matrices
+    as elements.
 */
 
 #include <string.h>
 #include <flint/ulong_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
+#include <flint/nmod_poly_mat.h>
 #include <flint/nmod_mpoly.h>
 #include <flint/fmpz_mod_mpoly.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
@@ -483,8 +487,169 @@ _gt_rand_kernel_ideal(slong * n, int kind, slong D, const nmod_mpoly_ctx_t ctx,
 }
 
 /* ------------------------------------------------------------------ */
+/* points                                                             */
+/* ------------------------------------------------------------------ */
+
+/* random points, columns of pts: uniform, or with coordinates in a small
+   set (repeated points, shared coordinates) */
+static void
+_gt_rand_points(nmod_mat_t pts, flint_rand_t st)
+{
+    slong i, j;
+    ulong g = pts->mod.n, c;
+
+    /* not in FLINT_MIN, which would draw it twice */
+    if (n_randint(st, 2) == 0)
+    {
+        c = 2 + n_randint(st, 4);
+        g = FLINT_MIN(g, c);
+    }
+
+    for (i = 0; i < pts->r; i++)
+        for (j = 0; j < pts->c; j++)
+            nmod_mat_entry(pts, i, j) = n_randint(st, g);
+}
+
+/* the values of the point j of pts */
+static void
+_gt_point(ulong * v, const nmod_mat_t pts, slong j)
+{
+    slong k;
+    for (k = 0; k < pts->r; k++)
+        v[k] = nmod_mat_entry(pts, k, j);
+}
+
+/* the exponent of the row j of exps (r columns; NULL: zero) */
+static void
+_gt_exp(slong * e, const slong * exps, slong j, slong r)
+{
+    slong k;
+    for (k = 0; k < r; k++)
+        e[k] = (exps == NULL) ? 0 : exps[j * r + k];
+}
+
+/*
+    The dimension of K[X]^m / N, N being the module of the points with
+    multiplicities given by F (m x D), pts (r x t), exps and sizes (as for
+    nmod_mpoly_module_interpolant_basis), computed without the Krylov
+    functions. By the Chinese remainder theorem, p -> (p(a + Y) mod
+    J(U_a))_a is onto the product over the distinct points a of K[Y] /
+    J(U_a), U_a being the union of the staircases S_b of the blocks b at
+    a and J(U_a) its monomial ideal; the dimension is the sum over a of
+    the rank of (q_0, ..., q_{m-1}) -> (sum_i q_i f_{i,b} mod J(S_b))_b,
+    the q_i in K[Y] / J(U_a) and b ranging over the blocks at a: the
+    matrix with a row for each (i, u), u in U_a, a column for each (b, s),
+    s in S_b, and the entry F[i,(b, s - u)] if s - u >= 0 (then in S_b),
+    zero otherwise. For one block at the point 0, this is the dimension
+    for the approximants of the f_i = sum_j F[i,j] Y^(s_j) modulo J(S).
+*/
+static slong
+_gt_local_dim(const nmod_mat_t F, const nmod_mat_t pts, const slong * exps,
+        const slong * sizes)
+{
+    slong r = pts->r, t = pts->c, m = F->r, dim = 0, nU, nB, col;
+    slong a, b, i, j, jj, k, l, u;
+    slong * off = flint_malloc((2 * t + 2) * sizeof(slong));
+    slong * blocks = off + t + 1;
+    slong * U = flint_malloc((F->c * r + 1) * sizeof(slong));
+    slong * e = flint_malloc((3 * r + 1) * sizeof(slong));
+    slong * d = e + r, * s = d + r;
+    char * done = flint_calloc(t + 1, 1);
+    nmod_mat_t A;
+
+    off[0] = 0;
+    for (b = 0; b < t; b++)
+        off[b + 1] = off[b] + ((sizes == NULL) ? 1 : sizes[b]);
+
+    for (a = 0; a < t; a++)
+    {
+        if (done[a])
+            continue;
+
+        /* the blocks at the point a, the union U of their staircases */
+        nB = nU = 0;
+        for (b = a; b < t; b++)
+        {
+            for (k = 0; k < r && nmod_mat_entry(pts, k, b) == nmod_mat_entry(pts, k, a); k++)
+                ;
+            if (k < r)
+                continue;
+            done[b] = 1;
+            blocks[nB++] = b;
+            for (j = off[b]; j < off[b + 1]; j++)
+            {
+                _gt_exp(e, exps, j, r);
+                for (u = 0; u < nU && memcmp(U + u * r, e, r * sizeof(slong)); u++)
+                    ;
+                if (u == nU)
+                    memcpy(U + r * nU++, e, r * sizeof(slong));
+            }
+        }
+
+        col = 0;
+        for (l = 0; l < nB; l++)
+            col += off[blocks[l] + 1] - off[blocks[l]];
+        nmod_mat_init(A, m * nU, col, F->mod.n);
+
+        col = 0;
+        for (l = 0; l < nB; l++)
+            for (b = blocks[l], j = off[b]; j < off[b + 1]; j++, col++)
+            {
+                _gt_exp(e, exps, j, r);
+                for (u = 0; u < nU; u++)
+                {
+                    for (k = 0; k < r && e[k] >= U[u * r + k]; k++)
+                        d[k] = e[k] - U[u * r + k];
+                    if (k < r)
+                        continue;
+                    for (jj = off[b]; jj < off[b + 1]; jj++)
+                    {
+                        _gt_exp(s, exps, jj, r);
+                        if (!memcmp(s, d, r * sizeof(slong)))
+                            break;
+                    }
+                    for (i = 0; i < m && jj < off[b + 1]; i++)
+                        nmod_mat_entry(A, i * nU + u, col) = nmod_mat_entry(F, i, jj);
+                }
+            }
+
+        dim += nmod_mat_rank(A);
+        nmod_mat_clear(A);
+    }
+
+    flint_free(off);
+    flint_free(U);
+    flint_free(e);
+    flint_free(done);
+    return dim;
+}
+
+/* ------------------------------------------------------------------ */
 /* modules                                                            */
 /* ------------------------------------------------------------------ */
+
+/* F: sometimes a zero row (eps_i in the module), or a row combination
+   of two others */
+static void
+_gt_degenerate_rows(nmod_mat_t F, flint_rand_t st)
+{
+    slong m = F->r, D = F->c, j, i;
+
+    if (m > 0 && n_randint(st, 4) == 0)
+    {
+        i = n_randint(st, m);
+        for (j = 0; j < D; j++)
+            nmod_mat_entry(F, i, j) = 0;
+    }
+    if (m > 2 && n_randint(st, 4) == 0)
+    {
+        ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);
+        for (j = 0; j < D; j++)
+            nmod_mat_entry(F, m - 1, j) = nmod_add(
+                nmod_mul(c1, nmod_mat_entry(F, 0, j), F->mod),
+                nmod_mul(c2, nmod_mat_entry(F, 1, j), F->mod), F->mod);
+    }
+}
 
 /* random module order for m positions: base order, then TOP without
    shift, TOP with a shift in [0, smax]^r (*shift allocated) or POT */
@@ -527,6 +692,46 @@ _gt_module_get(slong * n, const nmod_mat_multi_krylov_t res, const nmod_mpoly_ct
     nmod_mat_multi_krylov_get_mpoly(G, res, ctx);
     *n = res->nlm;
     return G;
+}
+
+/* ------------------------------------------------------------------ */
+/* one variable                                                       */
+/* ------------------------------------------------------------------ */
+
+/* the row rows[i] of P as element i of G (one variable) */
+static void
+_gt_from_poly_mat(nmod_mpoly_struct * G, const nmod_poly_mat_t P,
+        const slong * rows, const nmod_mpoly_ctx_t ctx)
+{
+    slong m = P->c, i, j;
+
+    for (i = 0; i < P->r; i++)
+        for (j = 0; j < m; j++)
+            nmod_mpoly_set_nmod_poly(G + i * m + j,
+                    nmod_poly_mat_entry(P, rows[i], j), 0, ctx);
+}
+
+/* rows of the shift-Popov form P (pivots on the diagonal) sorted by
+   increasing leading monomial for TOP: (deg P[i,i] + shift[i], i) */
+static void
+_gt_popov_order(slong * rows, const nmod_poly_mat_t P, const slong * shift)
+{
+    slong m = P->r, i, j, t;
+
+    for (i = 0; i < m; i++)
+        rows[i] = i;
+    for (i = 1; i < m; i++)
+        for (j = i; j > 0; j--)
+        {
+            slong a = rows[j - 1], b = rows[j];
+            slong da = nmod_poly_degree(nmod_poly_mat_entry(P, a, a)) + (shift ? shift[a] : 0);
+            slong db = nmod_poly_degree(nmod_poly_mat_entry(P, b, b)) + (shift ? shift[b] : 0);
+            if (da < db || (da == db && a < b))
+                break;
+            t = rows[j - 1];
+            rows[j - 1] = rows[j];
+            rows[j] = t;
+        }
 }
 
 /* ------------------------------------------------------------------ */

@@ -14,7 +14,9 @@
 
 #include "t-groebner_change_order.c"
 #include "t-groebner_points.c"
+#include "t-module_approximant_basis.c"
 #include "t-module_groebner_change_order.c"
+#include "t-module_interpolant_basis.c"
 #include "t-mulmat_set_mpoly_groebner.c"
 #include "t-multi_krylov_get_mpoly.c"
 
@@ -30,6 +32,8 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mpoly_module_groebner_ideal),
     TEST_FUNCTION(nmod_mpoly_module_groebner_invalid),
     TEST_FUNCTION(nmod_mpoly_module_groebner_not_groebner),
+    TEST_FUNCTION(nmod_mpoly_module_interpolant_basis),
+    TEST_FUNCTION(nmod_mpoly_module_approximant_basis),
     TEST_FUNCTION(nmod_mat_mulmat_set_mpoly_groebner),
     TEST_FUNCTION(nmod_mpoly_groebner_degenerate),
     TEST_FUNCTION(nmod_mpoly_groebner_commutation),

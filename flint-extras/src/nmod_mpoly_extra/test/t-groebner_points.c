@@ -13,28 +13,6 @@
 #include <flint/test_helpers.h>
 #include "groebner_test_utils.h"
 
-/* random points, columns of pts: uniform, or with coordinates in a small
-   set (repeated points, shared coordinates) */
-static void
-_gt_rand_points(nmod_mat_t pts, flint_rand_t st)
-{
-    slong i, j;
-    ulong g = n_randint(st, 2) ? pts->mod.n : FLINT_MIN(pts->mod.n, 2 + n_randint(st, 4));
-
-    for (i = 0; i < pts->r; i++)
-        for (j = 0; j < pts->c; j++)
-            nmod_mat_entry(pts, i, j) = n_randint(st, g);
-}
-
-/* the values of the point j of pts */
-static void
-_gt_point(ulong * v, const nmod_mat_t pts, slong j)
-{
-    slong k;
-    for (k = 0; k < pts->r; k++)
-        v[k] = nmod_mat_entry(pts, k, j);
-}
-
 /*
     The structured front ends of nmod_mat_extra, the polynomial layer and
     the change of order together, for random points (r = 1 to 4, D up to

@@ -68,14 +68,15 @@ no implementation yet
   multivariate polynomials (FLINT's nmod_mpoly) as input and output of the
   multivariate Krylov functions of nmod_mat_extra: Groebner bases of syzygy
   modules as polynomials, multiplication matrices of K[X]^m/N from a reduced
-  Groebner basis (FGLM recurrence), change of order (FGLM) of
+  Groebner basis (border recurrence), change of order of
   zero-dimensional ideals and of submodules of K[X]^m of finite codimension,
   Groebner bases for interpolation at points (vanishing ideals, possibly with
   multiplicities) and for multivariate Hermite-Pade approximation (modulo a
   box, a total degree or a monomial ideal)
   tests: against FLINT's fmpz_mod_mpoly_buchberger_naive (ideals), the
   multivariate Krylov kernel and the univariate Popov and Hermite forms
-  (modules)
+  (modules), the univariate approximant bases (approximation), and the
+  dimension of the quotient computed directly (points, approximation)
 
 - nmod_poly_extra
   evaluation and interpolation at points in geometric sequence

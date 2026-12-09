@@ -17,29 +17,6 @@
 #include "groebner_test_utils.h"
 #include "nmod_mpoly_extra/impl.h"
 
-/* F: sometimes a zero row (eps_i in the module), or a row combination
-   of two others */
-static void
-_gt_degenerate_rows(nmod_mat_t F, flint_rand_t st)
-{
-    slong m = F->r, D = F->c, j, i;
-
-    if (m > 0 && n_randint(st, 4) == 0)
-    {
-        i = n_randint(st, m);
-        for (j = 0; j < D; j++)
-            nmod_mat_entry(F, i, j) = 0;
-    }
-    if (m > 2 && n_randint(st, 4) == 0)
-    {
-        ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);
-        for (j = 0; j < D; j++)
-            nmod_mat_entry(F, m - 1, j) = nmod_add(
-                nmod_mul(c1, nmod_mat_entry(F, 0, j), F->mod),
-                nmod_mul(c2, nmod_mat_entry(F, 1, j), F->mod), F->mod);
-    }
-}
-
 /* H: the n elements of G (n * m polynomials) in random order, each
    multiplied by a random nonzero constant */
 static nmod_mpoly_struct *
@@ -166,19 +143,6 @@ TEST_FUNCTION_START(nmod_mpoly_module_groebner_change_order, state)
 /* one variable: Popov and Hermite forms                              */
 /* ------------------------------------------------------------------ */
 
-/* the row rows[i] of P as element i of G (one variable) */
-static void
-_gt_from_poly_mat(nmod_mpoly_struct * G, const nmod_poly_mat_t P,
-        const slong * rows, const nmod_mpoly_ctx_t ctx)
-{
-    slong m = P->c, i, j;
-
-    for (i = 0; i < P->r; i++)
-        for (j = 0; j < m; j++)
-            nmod_mpoly_set_nmod_poly(G + i * m + j,
-                    nmod_poly_mat_entry(P, rows[i], j), 0, ctx);
-}
-
 /* P set to the shift-Popov form (ROW_LOWER) of A, rows sorted by pivot
    index; returns the rank of A */
 static slong
@@ -192,29 +156,6 @@ _gt_popov(nmod_poly_mat_t P, const nmod_poly_mat_t A, const slong * shift)
         nmod_poly_mat_popov_from_weak_popov(P, shift, NULL, piv, ROW_LOWER);
     flint_free(piv);
     return rk;
-}
-
-/* rows of the shift-Popov form P (pivots on the diagonal) sorted by
-   increasing leading monomial for TOP: (deg P[i,i] + shift[i], i) */
-static void
-_gt_popov_order(slong * rows, const nmod_poly_mat_t P, const slong * shift)
-{
-    slong m = P->r, i, j, t;
-
-    for (i = 0; i < m; i++)
-        rows[i] = i;
-    for (i = 1; i < m; i++)
-        for (j = i; j > 0; j--)
-        {
-            slong a = rows[j - 1], b = rows[j];
-            slong da = nmod_poly_degree(nmod_poly_mat_entry(P, a, a)) + (shift ? shift[a] : 0);
-            slong db = nmod_poly_degree(nmod_poly_mat_entry(P, b, b)) + (shift ? shift[b] : 0);
-            if (da < db || (da == db && a < b))
-                break;
-            t = rows[j - 1];
-            rows[j - 1] = rows[j];
-            rows[j] = t;
-        }
 }
 
 /*
