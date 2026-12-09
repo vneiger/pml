@@ -71,7 +71,8 @@ no implementation yet
   Groebner basis (FGLM recurrence), change of order (FGLM) of
   zero-dimensional ideals and of submodules of K[X]^m of finite codimension,
   Groebner bases for interpolation at points (vanishing ideals, possibly with
-  multiplicities)
+  multiplicities) and for multivariate Hermite-Pade approximation (modulo a
+  box, a total degree or a monomial ideal)
   tests: against FLINT's fmpz_mod_mpoly_buchberger_naive (ideals), the
   multivariate Krylov kernel and the univariate Popov and Hermite forms
   (modules)
