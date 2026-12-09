@@ -17,9 +17,10 @@
  * Multivariate polynomials over `Z/pZ` (FLINT's `nmod_mpoly`), as input
  * and output of the multivariate Krylov functions of nmod_mat_extra.h:
  * Groebner bases of syzygy modules as polynomials, multiplication
- * matrices of a quotient from a reduced Groebner basis, and change of
+ * matrices of a quotient from a reduced Groebner basis, change of
  * order for zero-dimensional ideals and for submodules of `K[X]^m`
- * of finite codimension.
+ * of finite codimension, and Groebner bases for interpolation at points
+ * (vanishing ideals, possibly with multiplicities).
  */
 
 #include <flint/flint.h>
@@ -215,6 +216,80 @@ int nmod_mpoly_groebner_change_order(nmod_mpoly_struct ** G,
                                      const nmod_mpoly_ctx_t ctxin);
 
 //@} // doxygen group: Groebner bases as polynomials
+
+/** @name Interpolation at points
+ * \anchor MpolyStructured
+ *
+ * The syzygy modules of @ref MultiKrylovStructured for points and points
+ * with multiplicities, with polynomials as input and output.
+ * Each function below computes the reduced Groebner basis of such a
+ * module by the function of nmod_mat_extra.h which it names, for the
+ * module order given by the order of `ctx`, `mord` and `shift` (see @ref
+ * MultiKrylov; for an ideal, the order of `ctx`), and converts it by
+ * ::nmod_mat_multi_krylov_get_mpoly. The variables `X_0, ..., X_{r-1}` are
+ * those of `ctx` (see @ref MpolyGroebner), whose modulus must be prime
+ * (not checked). The output is as for
+ * ::nmod_mpoly_module_groebner_change_order: `*len` is set to the number
+ * of elements and `*G` to a new array of `*len * m` polynomials
+ * initialized for `ctx` (to be freed by the caller: `nmod_mpoly_clear` on
+ * each, then `flint_free(*G)`), with the layout of @ref MpolyGroebner,
+ * each element having a leading coefficient 1, sorted by increasing
+ * leading monomial (`m = 1` for an ideal). The exceptions are raised
+ * before the output is allocated.
+ */
+//@{
+
+/** Interpolation at points, possibly with multiplicities: sets `*G`,
+ * `*len` to the reduced Groebner basis of the module of
+ * ::nmod_mat_multi_krylov_kernel_jordan for `F` (`m x D`, `m = F->r`),
+ * `pts`, `exps` and `sizes` (see @ref MultiKrylovStructured): `pts` is `r
+ * x t`, block `b` has the point `alpha_b`, column `b` of `pts`, and the
+ * staircase `S_b` of the `sizes[b]` exponents given in `exps`, and `D` is
+ * the sum of the sizes. With `exps = sizes = NULL` (all the staircases
+ * are `{0}`, `D = t`), this is the module of the `p = (p_0, ...,
+ * p_{m-1})` such that `sum_i F[i,j] p_i(alpha_j) = 0` for `0 <= j < t`,
+ * the module of ::nmod_mat_multi_krylov_kernel_points. In general, with
+ * `f_{i,b}(Y) = sum_s F[i,(b,s)] Y^s` given by the block `b` of the row
+ * `i` of `F`, it is the module of the `p` such that `sum_i p_i(alpha_b +
+ * Y) f_{i,b}(Y)` is zero modulo the monomial ideal of `S_b`, for all `b`.
+ * Points may be repeated: the conditions of all the blocks are imposed.
+ * With no point (`t = 0`), the basis is `eps_0, ..., eps_{m-1}`; for `m =
+ * 0`, it is empty. An exception is raised if `pts` does not have `r` rows,
+ * if `F` or `pts` does not have the modulus of `ctx`, and as by
+ * ::nmod_mat_multi_krylov_kernel_jordan. */
+void nmod_mpoly_module_interpolant_basis(nmod_mpoly_struct ** G,
+                                       slong * len,
+                                       const nmod_mat_t F,
+                                       const nmod_mat_t pts,
+                                       const slong * exps,
+                                       const slong * sizes,
+                                       module_ordering_t mord,
+                                       const slong * shift,
+                                       const nmod_mpoly_ctx_t ctx);
+
+/** Vanishing ideal of points, possibly with multiplicities: sets `*G`,
+ * `*len` to the reduced Groebner basis for the order of `ctx` of the ideal
+ * of ::nmod_mat_multi_krylov_ideal_jordan for `pts`, `exps` and `sizes`,
+ * given as for ::nmod_mpoly_module_interpolant_basis: the ideal of the
+ * polynomials `p` such that, for all `b` and all `s` in `S_b`, the
+ * coefficient of `(X - alpha_b)^s` in `p` is zero (the module of
+ * ::nmod_mpoly_module_interpolant_basis for `m = 1` and `F` having a one at
+ * the exponent `0` of each block, and zeros elsewhere). With `exps =
+ * sizes = NULL`, this is the vanishing ideal of the points given by the
+ * columns of `pts`, the ideal of ::nmod_mat_multi_krylov_ideal_points.
+ * Points may be repeated: the conditions of all the blocks are imposed
+ * (without multiplicities, this is the ideal of the distinct points).
+ * With no point (`t = 0`), the basis is `1`. An exception is raised if
+ * `pts` does not have `r` rows or the modulus of `ctx`, and as by
+ * ::nmod_mat_multi_krylov_ideal_jordan. */
+void nmod_mpoly_groebner_vanishing_ideal(nmod_mpoly_struct ** G,
+                                slong * len,
+                                const nmod_mat_t pts,
+                                const slong * exps,
+                                const slong * sizes,
+                                const nmod_mpoly_ctx_t ctx);
+
+//@} // doxygen group: Interpolation at points
 
 #ifdef __cplusplus
 }

@@ -33,7 +33,7 @@ nmod_mpoly_module_groebner_change_order(nmod_mpoly_struct ** G, slong * len,
         module_ordering_t mordin, const slong * shiftin,
         const nmod_mpoly_ctx_t ctx, const nmod_mpoly_ctx_t ctxin)
 {
-    slong r = ctx->minfo->nvars, j;
+    slong r = ctx->minfo->nvars;
     slong * lexp, * lpos;
     int ret;
     nmod_mat_mulmat_t Q;
@@ -79,13 +79,7 @@ nmod_mpoly_module_groebner_change_order(nmod_mpoly_struct ** G, slong * len,
         _nmod_mat_multi_krylov_order_clear(O);
 
         if (ret == 1)
-        {
-            *len = res->nlm;
-            *G = flint_malloc((res->nlm * m + 1) * sizeof(nmod_mpoly_struct));
-            for (j = 0; j < res->nlm * m; j++)
-                nmod_mpoly_init(*G + j, ctx);
-            nmod_mat_multi_krylov_get_mpoly(*G, res, ctx);
-        }
+            _nmod_mat_multi_krylov_get_mpoly_vec(G, len, res, ctx);
         nmod_mat_multi_krylov_clear(res);
     }
 

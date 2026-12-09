@@ -12,7 +12,7 @@
 
 #include <flint/nmod.h>
 #include <flint/nmod_mpoly.h>
-#include "nmod_mpoly_extra.h"
+#include "nmod_mpoly_extra/impl.h"
 
 /*
     The terms are pushed by decreasing monomial for the order of the
@@ -68,4 +68,17 @@ nmod_mat_multi_krylov_get_mpoly(nmod_mpoly_struct * G,
     }
 
     flint_free(ue);
+}
+
+void
+_nmod_mat_multi_krylov_get_mpoly_vec(nmod_mpoly_struct ** G, slong * len,
+        const nmod_mat_multi_krylov_t res, const nmod_mpoly_ctx_t ctx)
+{
+    slong n = res->nlm * res->m, j;
+
+    *len = res->nlm;
+    *G = flint_malloc((n + 1) * sizeof(nmod_mpoly_struct));
+    for (j = 0; j < n; j++)
+        nmod_mpoly_init(*G + j, ctx);
+    nmod_mat_multi_krylov_get_mpoly(*G, res, ctx);
 }

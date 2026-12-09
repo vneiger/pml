@@ -47,6 +47,17 @@ int _nmod_mat_mulmat_staircase_mpoly(nmod_mat_mulmat_t Q, slong * lexp,
         slong * lpos, nmod_mat_t N, const nmod_mpoly_struct * G, slong len,
         const _nmod_mat_multi_krylov_order_t O, const nmod_mpoly_ctx_t ctx);
 
+/*
+    _nmod_mat_multi_krylov_get_mpoly_vec (multi_krylov_get_mpoly.c): the
+    output of the functions of nmod_mpoly_extra.h which return a Groebner
+    basis in a new array: sets *len = res->nlm and *G to a new array of
+    res->nlm * res->m polynomials initialized for ctx, set by
+    nmod_mat_multi_krylov_get_mpoly (whose conditions on res and ctx are
+    checked by the caller, so that it raises no exception).
+*/
+void _nmod_mat_multi_krylov_get_mpoly_vec(nmod_mpoly_struct ** G, slong * len,
+        const nmod_mat_multi_krylov_t res, const nmod_mpoly_ctx_t ctx);
+
 #ifdef __cplusplus
 }
 #endif

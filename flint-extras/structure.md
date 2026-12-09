@@ -69,7 +69,9 @@ no implementation yet
   multivariate Krylov functions of nmod_mat_extra: Groebner bases of syzygy
   modules as polynomials, multiplication matrices of K[X]^m/N from a reduced
   Groebner basis (FGLM recurrence), change of order (FGLM) of
-  zero-dimensional ideals and of submodules of K[X]^m of finite codimension
+  zero-dimensional ideals and of submodules of K[X]^m of finite codimension,
+  Groebner bases for interpolation at points (vanishing ideals, possibly with
+  multiplicities)
   tests: against FLINT's fmpz_mod_mpoly_buchberger_naive (ideals), the
   multivariate Krylov kernel and the univariate Popov and Hermite forms
   (modules)
