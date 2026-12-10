@@ -19,8 +19,10 @@
 #include <flint/perm.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
+#include <flint/mpoly_types.h>
 
 #include "pml.h"
+#include "module_ordering.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -403,6 +405,31 @@ int _nmod_mat_charpoly_lnz_block_krylov(nmod_poly_t cp, const nmod_mat_t A, slon
  * ::nmod_poly_mat_interpolant_basis_krylov and
  * ::nmod_poly_mat_mpade_basis_krylov.
  *
+ * <b>Mosaic companion matrices.</b> The functions with suffix
+ * `_mosaic_companion` take for `M` a matrix whose rows are unit vectors
+ * except `nchains` of them: the positions `0, ..., D-1` are split into
+ * `nchains` chains, chain `b` having `sizes[b] = d_b > 0` positions
+ * (`sizes == NULL`: all one), which are, from its bottom to its top,
+ * `perm[o_b], ..., perm[o_b + d_b - 1]` with `o_b = d_0 + ... + d_{b-1}`
+ * (`perm` is a permutation of `0, ..., D-1`; `perm == NULL`: the identity),
+ * and `D = d_0 + ... + d_{nchains-1}`. The row of `M` at a position which
+ * is not a top is the unit vector of the next position of its chain; the
+ * row at the top of chain `b` is row `b` of `Mtop` (`nchains x D`). With
+ * contiguous chains, `M` is a block companion matrix whose blocks have
+ * unequal sizes, hence the name, as for mosaic Hankel matrices; up to
+ * transposition and a permutation of the basis, it is a shifted Hessenberg
+ * matrix (Pernet and Storjohann, ISSAC 2007). This is the matrix of
+ * the multiplication by a variable `x` in a monomial basis closed under
+ * division, with one chain `c, x c, ..., x^{d-1} c` per monomial `c` of the
+ * basis not divisible by `x`; for example, with one chain per block, the
+ * block diagonal matrix of companion matrices. A row is multiplied by `M`
+ * in `O(nchains D)` operations. Identifying the chain `b` of columns of
+ * `V_i` with the coefficients of a polynomial of degree less than `d_b`,
+ * the matrix `diag(x^{d_b}) - Mtop(x)` (column `a` of row `b` of `Mtop(x)`
+ * being the polynomial of the entries of row `b` of `Mtop` on chain `a`) is
+ * the kernel basis of the unit vectors at the bottoms of the chains, for the
+ * shift `-d`.
+ *
  * <b>Conventions.</b>
  * - The modulus must be prime.
  * - `shift == NULL` means the zero shift; `degrees == NULL` means `beta[i] =
@@ -538,7 +565,591 @@ slong nmod_mat_krylov_kernel_jordan(nmod_mat_t R,
                                     const slong * shift,
                                     const slong * degrees);
 
+/** Same as ::nmod_mat_krylov_matrix, for a mosaic companion matrix `M`
+ * given by `Mtop`, `sizes`, `nchains` and `perm` (see @ref KrylovMatrices).
+ * An exception is raised if a size is not positive, if `Mtop` is not
+ * `nchains x D` or if `perm` is not a permutation. */
+void nmod_mat_krylov_matrix_mosaic_companion(nmod_mat_t K,
+                                             const nmod_mat_t V,
+                                             const nmod_mat_t Mtop,
+                                             const slong * sizes,
+                                             slong nchains,
+                                             const slong * perm,
+                                             const slong * shift,
+                                             const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_basis, for a mosaic companion matrix `M`
+ * (see ::nmod_mat_krylov_matrix_mosaic_companion). */
+slong nmod_mat_krylov_basis_mosaic_companion(nmod_mat_t B,
+                                             slong * rows,
+                                             slong * exps,
+                                             const nmod_mat_t V,
+                                             const nmod_mat_t Mtop,
+                                             const slong * sizes,
+                                             slong nchains,
+                                             const slong * perm,
+                                             const slong * shift,
+                                             const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_kernel, for a mosaic companion matrix `M`
+ * (see ::nmod_mat_krylov_matrix_mosaic_companion). */
+slong nmod_mat_krylov_kernel_mosaic_companion(nmod_mat_t R,
+                                              slong * rows,
+                                              slong * exps,
+                                              slong * deltas,
+                                              const nmod_mat_t V,
+                                              const nmod_mat_t Mtop,
+                                              const slong * sizes,
+                                              slong nchains,
+                                              const slong * perm,
+                                              const slong * shift,
+                                              const slong * degrees);
+
 //@} // doxygen group: Krylov matrices, bases and kernels
+
+/** @name Multivariate Krylov bases and kernels
+ * \anchor MultiKrylov
+ *
+ * Let `M_0, ..., M_{r-1}` be `D x D` matrices over `K = Z/pZ` which commute
+ * pairwise, and `F` an `m x D` matrix, with rows `f_0, ..., f_{m-1}`. The
+ * row of the monomial `X^e eps_i` of `K[X_0, ..., X_{r-1}]^m` is `f_i
+ * M_0^{e_0} ... M_{r-1}^{e_{r-1}}`, and the syzygies are the vectors `p =
+ * (p_0, ..., p_{m-1})` of polynomials such that `sum_i f_i p_i(M) = 0`;
+ * they form a submodule of `K[X]^m` of finite codimension.
+ *
+ * <b>Orders.</b> The monomials are compared by a module order built on a
+ * monomial order `ord` of `K[X]`: `ORD_LEX`, `ORD_DEGLEX` or
+ * `ORD_DEGREVLEX` (FLINT's `ordering_t`, with FLINT's meaning: `X_0` is the
+ * most significant variable), and a module ordering `mord` (see
+ * module_ordering.h, which also says how the shifts give the Schreyer
+ * orders). With `mord == MOD_ORD_TOP` (term over position, with shifts
+ * `s_i` in `N^r`): `X^a eps_i < X^b eps_j` iff `X^{a + s_i} < X^{b + s_j}`,
+ * or these are equal and `i < j`; `shift` is the `m x r` array
+ * (row-major, row `i` is `s_i`) or `NULL` for the zero shift. With
+ * `mord == MOD_ORD_POT` (position over term, no shift):
+ * `X^a eps_i < X^b eps_j` iff `i < j`, or `i = j` and `X^a < X^b`.
+ * On ties, the larger position is the larger monomial (as the ROW_LOWER
+ * pivots of @ref MatrixForms). For `r = 1`, TOP with shift `s` gives the
+ * priority `(s_i + e, i)` of @ref KrylovMatrices, and POT the Hermite-type
+ * shift.
+ *
+ * <b>Output.</b> The monomial basis is the set of monomials whose row is not
+ * a linear combination of the rows of the smaller monomials; it is closed
+ * under division, has `delta <= D` elements, and their rows `B` are a basis
+ * of the row space of all the rows. The minimal monomials `nu_j` not in
+ * the basis (`nlm <= r delta + m` of them) are the leading monomials of the
+ * reduced Groebner basis of the syzygy module, which is formed by the
+ * vectors `nu_j - sum_t R[j,t] b_t`, where `row(nu_j) = sum_t R[j,t]
+ * row(b_t)`. The result is stored in a ::nmod_mat_multi_krylov_t: basis
+ * monomials in increasing order (`bexp`, `bpos`: exponents and positions),
+ * their rows `B` (`delta x D`), minimal monomials in increasing order
+ * (`lexp`, `lpos`), and `R` (`nlm x delta`).
+ *
+ * <b>Commutation.</b> The commutation of the `M_k` is not checked
+ * beforehand. If they do not commute, the row of a monomial depends on the
+ * order of the products which form it, and the functions still terminate
+ * and stay within their memory: either the computation meets a state
+ * which is impossible for commuting matrices (a row found independent
+ * while the row of one of its divisors `X^e / X_k` was found dependent),
+ * and then raises an exception (`FLINT_ERROR`, "the matrices do not
+ * commute") after freeing its memory, `res` (and `Q` for the functions
+ * which set one) being unchanged; or it returns an output which is not
+ * specified. Which of the two happens is not specified either (the state
+ * can only be met on the rows computed speculatively, see the algorithm
+ * below): the exception proves that the matrices do not commute, while a
+ * normal return does not prove that they commute. For multiplication
+ * matrices, see ::nmod_mat_mulmat_probably_commute for a randomized check.
+ *
+ * For one variable (`r = 1`), use the univariate functions of @ref
+ * KrylovMatrices instead: they compute powers of `M` and have their own
+ * scheduling, and the functions here do not dispatch to them.
+ *
+ * Algorithm: the monomials are processed in increasing order, by chunks
+ * of consecutive monomials, a monomial being processed once all its
+ * divisors `nu / X_k` are in the basis (and a few more speculatively); the
+ * rows of a chunk are computed from those of their divisors, one product
+ * per variable and generation, and eliminated as for the univariate
+ * functions; the relations come from this elimination. See
+ * `nmod_mat_extra/multi_krylov.c`.
+ *
+ * Memory, in words: one block of `(2 D + 4 c) D` words, where `c <= m + D`
+ * is the chunk size, holds `B` (`D x D` during the computation), the
+ * echelon basis of the elimination (`D x D`, which also holds the
+ * triangular factor of the relations) and four `c x D` matrices for the
+ * rows of a chunk and the products by the `M_k`. For the relations, the
+ * rows of the minimal monomials (or their coefficients on the echelon
+ * basis, also `D` words each) are kept until the end: up to
+ * `(r delta + m) D <= (r D + m) D` words.
+ *
+ * Reference: the notation and terminology above is close to
+ * V.Neiger, E.Schost. Computing syzygies in finite dimension using fast linear
+ * algebra. Journal of Complexity 60 (2020).
+ */
+//@{
+
+/** Result of the multivariate Krylov functions (see @ref MultiKrylov). */
+typedef struct
+{
+    slong nvars;        /**< number of variables r */
+    slong m;            /**< number of positions */
+    slong D;            /**< dimension */
+    slong rank;         /**< size delta of the monomial basis */
+    slong * bexp;       /**< exponents of the basis monomials, rank * nvars */
+    slong * bpos;       /**< positions of the basis monomials, rank */
+    nmod_mat_t B;       /**< their rows, rank x D */
+    slong nlm;          /**< number of minimal monomials not in the basis */
+    slong * lexp;       /**< their exponents, nlm * nvars */
+    slong * lpos;       /**< their positions, nlm */
+    nmod_mat_t R;       /**< relations, nlm x rank (0 x 0 for the basis) */
+}
+nmod_mat_multi_krylov_struct;
+
+typedef nmod_mat_multi_krylov_struct nmod_mat_multi_krylov_t[1];
+
+/** Initializes `res` (empty result). The functions set the modulus of
+ * `B` and `R` to that of `F`: `res` can be used again with any modulus. */
+void nmod_mat_multi_krylov_init(nmod_mat_multi_krylov_t res);
+
+/** Clears `res`. */
+void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
+
+/** Computes the monomial basis and the minimal monomials not in it (see
+ * @ref MultiKrylov) for the `nvars` commuting `D x D` matrices `M[0], ...,
+ * M[nvars-1]` and the `m x D` matrix `F`, for the order given by `ord`,
+ * `mord` and `shift`, and stores them in `res` (`R` is set to `0 x 0`), with
+ * the modulus of `F`. The `M[k]` must have the modulus of `F`. An
+ * exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a
+ * matrix `M[k]` is not `D x D`, if a shift entry is negative, if a shift
+ * is given with `mord == MOD_ORD_POT`, or if the matrices are found not to
+ * commute (see @ref MultiKrylov). */
+void nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res,
+                                 const nmod_mat_t F,
+                                 const nmod_mat_struct * M,
+                                 slong nvars,
+                                 ordering_t ord,
+                                 module_ordering_t mord,
+                                 const slong * shift);
+
+/** Same as ::nmod_mat_multi_krylov_basis, with also the relations `R`:
+ * the reduced Groebner basis of the syzygy module in compact form. */
+void nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res,
+                                  const nmod_mat_t F,
+                                  const nmod_mat_struct * M,
+                                  slong nvars,
+                                  ordering_t ord,
+                                  module_ordering_t mord,
+                                  const slong * shift);
+
+//@} // doxygen group: Multivariate Krylov bases and kernels
+
+/** @name Multiplication matrices in a monomial basis
+ * \anchor MulMat
+ *
+ * Let `N` be a submodule of `K[X]^m`, `X = (X_0, ..., X_{r-1})`, such that
+ * `K[X]^m / N` has finite dimension `D`, and `<` a module order (see @ref
+ * MultiKrylov). The monomials which are not leading monomials of elements
+ * of `N` (the standard monomials) form a basis `s_0 < ... < s_{D-1}` of
+ * `K[X]^m / N`, closed under division. The matrix `M_k` of the
+ * multiplication by `X_k` in this basis, acting on row vectors (row `t` is
+ * the coordinate vector of `X_k s_t`), is a mosaic companion matrix (see
+ * @ref KrylovMatrices): the positions are split into the chains `s, X_k s,
+ * ..., X_k^{d-1} s`, one for each standard monomial `s` not divisible by
+ * `X_k` (`X_k^d s` not standard); the row of a monomial which is not the
+ * top of its chain is a unit vector, and the row of the top `t` is the
+ * coordinate vector of the normal form of the monomial `X_k t`, which is
+ * in the border of the basis. With `F` the `m x D` matrix of the
+ * coordinate vectors of `eps_0, ..., eps_{m-1}`, the syzygy module of `F`
+ * and `M_0, ..., M_{r-1}` (see @ref MultiKrylov) is `N`.
+ *
+ * A ::nmod_mat_mulmat_t stores the basis, `F`, and the matrices `M_k` by
+ * their chains and top rows, in the following canonical form: the basis
+ * monomials in increasing order; for each `k`, the chains of `X_k` in
+ * increasing order of their bottom monomial, each given from its bottom to
+ * its top by the indices of its monomials in the basis (`perm`, as for
+ * ::nmod_mat_krylov_kernel_mosaic_companion) and its size, and row `b` of
+ * `Mtop[k]` is the row of `M_k` at the top of the chain `b`. This form only
+ * matters for the outputs (the functions which set a ::nmod_mat_mulmat_t
+ * give it) and for ::nmod_mat_mulmat_equal, which compares the fields: the
+ * other functions which take a ::nmod_mat_mulmat_t as input read only the
+ * matrices (`nvars`, `D`, the chains and the top rows) and `F`, never the
+ * basis (`exp`, `pos`), and accept chains in any order with any
+ * permutation of the positions (see
+ * ::nmod_mat_multi_krylov_kernel_mosaic_companion).
+ *
+ * It is computed from a reduced Groebner basis of `N` by the recurrence of
+ * the first step of the FGLM algorithm (Faugere, Gianni, Lazard, Mora, 1993),
+ * called the border recurrence below: the monomials `c` of the border at
+ * the tops of the chains
+ * are processed in increasing order; the normal form of a leading monomial
+ * is read in the Groebner basis, and any other `c` is `X_l c'` for a
+ * smaller monomial `c'` of the border, so that `NF(c) = NF(c') M_l`, a
+ * product which only uses rows of `M_l` already known. This costs
+ * `O(c_l D)` operations for each of the at most `r D` monomials of the
+ * border, `c_l` being the number of chains of the variable `X_l` used,
+ * which is chosen with the fewest chains. The multivariate Krylov
+ * functions below give it for their output, for which this cost is
+ * negligible compared with the kernel. The change of order of
+ * nmod_mpoly_extra.h runs it only for the top rows that the kernel uses.
+ *
+ * <b>Commutation.</b> The recurrence can be run on any family `G` of
+ * vectors with the shape of a reduced Groebner basis: leading monomials
+ * which are the minimal generators of a monomial module of finite
+ * codimension, the other monomials standard. Its matrices `M_k` commute if
+ * and only if `G` is a Groebner basis (of the module it generates), by the
+ * border basis criterion (B. Mourrain, ISSAC 1999; M. Kreuzer, L.
+ * Robbiano, Computational Commutative Algebra 2, Section 6.4; the argument
+ * for ideals applies to submodules with `F` as above: if the `M_k`
+ * commute, `p -> sum_i F_i p_i(M)` is a morphism of `K[X]`-modules, onto
+ * `K^D` by the chains, whose kernel contains `G` and has the standard
+ * monomials of `G` as basis of the quotient). This is not checked by the
+ * functions which take these matrices as input: if the matrices do not
+ * commute, they raise an exception or return an output which is not
+ * specified (see @ref MultiKrylov); see also
+ * ::nmod_mat_mulmat_probably_commute.
+ *
+ * The matrices are an input of the multivariate Krylov kernel, given by
+ * their chains and top rows (::nmod_mat_multi_krylov_kernel_mosaic_companion)
+ * or by a ::nmod_mat_mulmat_t (::nmod_mat_multi_krylov_kernel_mulmat), the
+ * products by the `M_k` costing `O(c_k D)` operations per row instead of
+ * `O(D^2)`: with another order, this is a change of order, the problem
+ * solved by the FGLM algorithm, here by the blocked elimination of the
+ * multivariate Krylov kernel, with output in the same form, which can be
+ * the input of the next change.
+ */
+//@{
+
+/** Multiplication matrices in a monomial basis (see @ref MulMat). */
+typedef struct
+{
+    slong nvars;            /**< number of variables r */
+    slong m;                /**< number of positions */
+    slong D;                /**< dimension: number of basis monomials */
+    slong * exp;            /**< exponents of the basis monomials, D * nvars */
+    slong * pos;            /**< positions of the basis monomials, D */
+    slong * nchains;        /**< number of chains of each variable, nvars */
+    slong * sizes;          /**< sizes of the chains of X_k at k * D (nchains[k] of them) */
+    slong * perm;           /**< basis indices of the chains of X_k at k * D (D of them) */
+    nmod_mat_struct * Mtop; /**< top rows: Mtop[k] is nchains[k] x D */
+    nmod_mat_t F;           /**< coordinates of eps_0, ..., eps_{m-1}, m x D */
+}
+nmod_mat_mulmat_struct;
+
+typedef nmod_mat_mulmat_struct nmod_mat_mulmat_t[1];
+
+/** Initializes `Q` (empty, `nvars = 0`). As for ::nmod_mat_multi_krylov_t,
+ * the functions which set `Q` set its modulus. */
+void nmod_mat_mulmat_init(nmod_mat_mulmat_t Q);
+
+/** Clears `Q`. */
+void nmod_mat_mulmat_clear(nmod_mat_mulmat_t Q);
+
+/** Returns 1 if `Q1` and `Q2` are equal (same basis, chains, top rows and
+ * `F`, with the same modulus), 0 otherwise. */
+int nmod_mat_mulmat_equal(const nmod_mat_mulmat_t Q1,
+                          const nmod_mat_mulmat_t Q2);
+
+/** Sets `M[k]`, for `0 <= k < Q->nvars`, to the `D x D` matrix of the
+ * multiplication by `X_k` (already initialized with these dimensions and
+ * the modulus of `Q`). */
+void nmod_mat_mulmat_get_dense(nmod_mat_struct * M,
+                               const nmod_mat_mulmat_t Q);
+
+/** Randomized test of the commutation of the matrices `M_k` of `Q` (see
+ * @ref MulMat): for one row vector `v` with uniformly random entries
+ * (drawn from `state`), compares `v M_k M_l` and `v M_l M_k` for all `k <
+ * l`, by `r^2` products of a row by an `M_k` (`O(c_k D)` operations each,
+ * for `c_k` chains), and returns 0 at the first difference, 1 otherwise.
+ * The modulus `p` must be prime.
+ *
+ * What is proven: if 0 is returned, the matrices do not commute (`v` is a
+ * certificate); if the matrices commute, 1 is returned. If they do not
+ * commute, 1 is returned with probability at most `1 / p` over the choice
+ * of `v` (`v C = 0` for a fraction `p^(-rank C)` of the vectors `v`, `C =
+ * M_k M_l - M_l M_k` nonzero), so that over a small field a return value 1
+ * is weak evidence: `t` calls (with independent vectors) all return 1 with
+ * probability at most `p^(-t)` for matrices which do not commute. For `Q`
+ * obtained by the border recurrence from a family `G` with the shape of a
+ * reduced Groebner basis, 0 proves that `G` is not a Groebner basis, and 1
+ * means that it is one, with this probability of error. */
+int nmod_mat_mulmat_probably_commute(const nmod_mat_mulmat_t Q,
+                                     flint_rand_t state);
+
+/** Same as ::nmod_mat_multi_krylov_kernel, and if `Q` is not `NULL`, sets
+ * `Q` to the multiplication matrices of `K[X]^m / N`, `N` being the
+ * syzygy module, in the basis of its standard monomials for the order of
+ * the call (the basis of `res`): the rows of `F` and of the `M_k`
+ * restricted to the row space of the Krylov matrix, in the basis
+ * `res->B` of this space. That is, `Q->F res->B = F` and `N_k res->B =
+ * res->B M_k`, `N_k` being the matrices of `Q`. They are obtained from
+ * the output by the border recurrence (see @ref MulMat): their top rows are
+ * the normal forms of the monomials of the border of the basis. */
+void nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
+                                         nmod_mat_mulmat_t Q,
+                                         const nmod_mat_t F,
+                                         const nmod_mat_struct * M,
+                                         slong nvars,
+                                         ordering_t ord,
+                                         module_ordering_t mord,
+                                         const slong * shift);
+
+/** Same as ::nmod_mat_multi_krylov_kernel_border, for the `r = nvars`
+ * mosaic companion matrices `M_0, ..., M_{r-1}` given by their chains and
+ * top rows, each as `M` for ::nmod_mat_krylov_kernel_mosaic_companion (see
+ * @ref KrylovMatrices), in the layout of the fields of a
+ * ::nmod_mat_mulmat_t, `D` being the number of columns of `F`: `M_k` has
+ * `nchains[k]` chains, of sizes `sizes[k D], ..., sizes[k D + nchains[k] -
+ * 1]`, whose positions, chain after chain and each from its bottom to its
+ * top, are `perm[k D], ..., perm[k D + D - 1]`, and row `b` of `Mtop[k]`
+ * (`nchains[k] x D`) is the row of `M_k` at the top of the chain `b`.
+ * `sizes == NULL` means that all the chains have size one (then `nchains[k]
+ * = D` for all `k`), and `perm == NULL` that all the permutations are the
+ * identity.
+ *
+ * Only `F`, the chains and the top rows are read: the chains can be in any
+ * order, with any permutation of the positions (the canonical form of @ref
+ * MulMat is not required), and they can be the fields of `Q`, which is
+ * written once they have been read. If `Q` is not `NULL`, it is set as by
+ * ::nmod_mat_multi_krylov_kernel_border, in canonical form. A row is
+ * multiplied by `M_k` in `O(nchains[k] D)` operations.
+ *
+ * The `M_k` must commute (if they do not, an exception is raised or the
+ * output is not specified, see @ref MultiKrylov and
+ * ::nmod_mat_mulmat_probably_commute), and have the modulus of `F`, which
+ * must be prime. An exception is raised as by
+ * ::nmod_mat_multi_krylov_basis for `nvars`, `mord`, `shift` and the
+ * commutation, if for some `k`, `nchains[k] > D` or `Mtop[k]` is not
+ * `nchains[k] x D`, and as by ::nmod_mat_krylov_kernel_mosaic_companion if
+ * a size is not positive, if the sizes of the chains of some `M_k` do not
+ * sum to `D`, or if some `perm + k D` is not a permutation of `0, ...,
+ * D-1`. */
+void nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
+                                                   nmod_mat_mulmat_t Q,
+                                                   const nmod_mat_t F,
+                                                   const nmod_mat_struct * Mtop,
+                                                   const slong * sizes,
+                                                   const slong * nchains,
+                                                   const slong * perm,
+                                                   slong nvars,
+                                                   ordering_t ord,
+                                                   module_ordering_t mord,
+                                                   const slong * shift);
+
+/** Same as ::nmod_mat_multi_krylov_kernel_mosaic_companion, for the
+ * matrices and the rows `F` given by `Qin`, with `Qout` (which can be
+ * `NULL`, or `Qin`) instead of `Q`: the arguments are `Qin->F`,
+ * `Qin->Mtop`, `Qin->sizes`, `Qin->nchains`, `Qin->perm` and `nvars =
+ * Qin->nvars`, and the basis of `Qin` (`exp`, `pos`) is not read. With a
+ * monomial order `ord` and `mord`, `shift` different from those of `Qin`,
+ * `res` is the reduced Groebner basis of `N` for this order in compact
+ * form, and `Qout` the multiplication matrices in the basis of the
+ * standard monomials for this order, which can be the input of the next
+ * change of order. */
+void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
+                                         nmod_mat_mulmat_t Qout,
+                                         const nmod_mat_mulmat_t Qin,
+                                         ordering_t ord,
+                                         module_ordering_t mord,
+                                         const slong * shift);
+
+//@} // doxygen group: Multiplication matrices in a monomial basis
+
+/** @name Multivariate Krylov kernels for structured matrices
+ * \anchor MultiKrylovStructured
+ *
+ * The kernel of @ref MultiKrylov for commuting matrices `M_0, ...,
+ * M_{r-1}` given by their structure: no `D x D` matrix is formed, and a
+ * row is multiplied by `M_k` in `O(D)` operations (`O(D^{3/2})` for the
+ * Kronecker products). The output is that of
+ * ::nmod_mat_multi_krylov_kernel for the matrices `M_k` described below,
+ * with the same orders (`ord`, `mord`, `shift`), the same exceptions,
+ * and the modulus of `F`, which must be prime. The functions with
+ * `ideal` in their name take `m = 1` and the row `F` given below: the
+ * syzygies then form an ideal of `K[X_0, ..., X_{r-1}]`, whose reduced
+ * Groebner basis for `ord` is given by `res`: its elements are `nu_j -
+ * sum_t R[j,t] b_t`, with leading monomials `nu_j` (`lexp`) and the
+ * monomial basis `b_t` (`bexp`) as normal set.
+ *
+ * <b>Points.</b> `pts` is an `r x D` matrix whose column `j` is a point
+ * `alpha_j` of `K^r` (points may be repeated), and `M_k` is diagonal,
+ * with the `k`-th coordinates of the points. The row of `X^e eps_i` is
+ * `(F[i,j] alpha_j^e)_j`: the syzygies are the vectors `p` such that
+ * `sum_i F[i,j] p_i(alpha_j) = 0` for all `j`. With `F = (1, ..., 1)`, the
+ * vanishing ideal of the points, as computed by the Buchberger-Moeller
+ * algorithm; the rows `B` are then the values of the monomials of the
+ * basis at the points.
+ *
+ * <b>Staircases.</b> A staircase `S` is a finite set of exponent vectors
+ * of `N^r` closed under division (`s` in `S` and `s_k > 0` imply `s - e_k`
+ * in `S`), given by its `D` elements as the rows of a `D x r` array
+ * `exps` (row-major, any order; the `j`-th one is `s_j`). It is the set
+ * of exponents of the monomials outside a monomial ideal `J` of finite
+ * codimension, and `X^{s_0}, ..., X^{s_{D-1}}` is a basis of `K[X] / J`;
+ * `M_k` is the matrix of the multiplication by `X_k` in this basis: its
+ * row `j` is the unit vector of the position of `s_j + e_k` if this
+ * exponent is in `S`, and zero otherwise. Identifying the row `i` of `F`
+ * with the polynomial `f_i = sum_j F[i,j] X^{s_j}`, the row of `X^e
+ * eps_i` holds the coefficients of `X^e f_i mod J`, and the syzygies are
+ * the `p` such that `sum_i p_i f_i = 0 mod J` (multivariate Hermite-Pade
+ * approximation; for `r = 1` and `S = {0, ..., D-1}`, the approximants
+ * at order `D`). The helpers ::nmod_mat_multi_krylov_staircase_box,
+ * ::nmod_mat_multi_krylov_staircase_degree and
+ * ::nmod_mat_multi_krylov_staircase_gens give the staircases of the
+ * ideals `(X_0^{d_0}, ..., X_{r-1}^{d_{r-1}})` (a box), `(X_0, ...,
+ * X_{r-1})^{deg + 1}` (the total degree at most `deg`) and of a monomial
+ * ideal given by generators, in increasing order for `ORD_LEX` (`X_0`
+ * most significant).
+ *
+ * <b>Points with multiplicities.</b> There are `t` blocks: block `b` has
+ * a point `alpha_b`, column `b` of the `r x t` matrix `pts` (points may
+ * be repeated), and a staircase `S_b` of `D_b = sizes[b] > 0` exponents
+ * (`sizes == NULL`: all one), the rows of `exps` for the blocks being
+ * given one after the other (`exps == NULL`: all zero, for blocks of size
+ * one), with `D = D_0 + ... + D_{t-1}`. The position of the exponent `s`
+ * of block `b` corresponds to the functional `L_{b,s}`: `p` maps to the
+ * coefficient of `(X - alpha_b)^s` in `p`, and `M_k` is block diagonal,
+ * its block `b` being `alpha_{b,k} I` plus the matrix of `X_k` for the
+ * staircase `S_b` (see above). Identifying the block `b` of row `i` of
+ * `F` with the polynomial `f_{i,b}(Y) = sum_s F[i,(b,s)] Y^s`, the block
+ * `b` of the row of `p eps_i` holds the coefficients of `p(alpha_b + Y)
+ * f_{i,b}(Y) mod J_b`, `J_b` being the monomial ideal of `S_b`, so that
+ * the syzygies are the `p` such that `sum_i p_i(alpha_b + Y) f_{i,b}(Y)
+ * = 0 mod J_b` for all `b`. With `F` having a one at the position of
+ * the exponent `0` of each block, and zeros elsewhere, this is the ideal
+ * of the polynomials `p` such that `L_{b,s}(p) = 0` for all `b` and `s`
+ * in `S_b`, the intersection of the ideals generated by the `(X -
+ * alpha_b)^e` for `e` outside `S_b` (vanishing ideal with multiplicities,
+ * as computed by the algorithm of Marinari, Moeller and Mora); the rows
+ * `B` then hold the values of the functionals at the monomials of the
+ * basis. All staircases `{0}` give the points; one block with `alpha_0 =
+ * 0` gives the staircase `S_0`. For `r = 1` and `S_b = {0, 1, ..., D_b -
+ * 1}` in this order, `M_0` is the Jordan matrix of
+ * ::nmod_mat_krylov_kernel_jordan for `eig` the row of `pts` and the same
+ * sizes, and the two functions give the same output (for TOP with the
+ * same shift, or POT and the shift `(0, D + 1, 2 (D + 1), ...)`).
+ *
+ * <b>Kronecker products.</b> `N[0], ..., N[r-1]` are `d x d` matrices
+ * which commute pairwise (if they do not, neither do the `M_k`: see @ref
+ * MultiKrylov for what happens then), `D = d^2`, and `M_k = I_d (x)
+ * N[k]`: a row of length `D` is a `d x d` matrix `A` stored row by row,
+ * and its product by `M_k` is `A N[k]`, also stored row by row (`d^3`
+ * operations; one product `(c d) x d` by `d x d` for `c` rows).
+ * Identifying the row `i` of `F` with the `d x d` matrix `F_i`, the row
+ * of `X^e eps_i` is `F_i N^e`, and the syzygies are the `p` such that
+ * `sum_i F_i p_i(N[0], ..., N[r-1]) = 0`. With `F` the identity matrix
+ * `I_d` stored row by row (`m = 1`), they form the ideal of the
+ * polynomials `p` such that `p(N[0], ..., N[r-1]) = 0`, and the rows `B`
+ * are the matrices `N^e` for the monomials `X^e` of the basis.
+ */
+//@{
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x D`)
+ * and the matrices `M_k` of the `nvars = pts->r` coordinates of the points
+ * given by the columns of `pts` (`nvars x D`, with the modulus of `F`). */
+void nmod_mat_multi_krylov_kernel_points(nmod_mat_multi_krylov_t res,
+                                         const nmod_mat_t F,
+                                         const nmod_mat_t pts,
+                                         ordering_t ord,
+                                         module_ordering_t mord,
+                                         const slong * shift);
+
+/** Reduced Groebner basis for `ord` of the vanishing ideal of the points
+ * given by the columns of `pts` (`F = (1, ..., 1)`, see @ref
+ * MultiKrylovStructured). */
+void nmod_mat_multi_krylov_ideal_points(nmod_mat_multi_krylov_t res,
+                                        const nmod_mat_t pts,
+                                        ordering_t ord);
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x D`)
+ * and the matrices `M_k` of the multiplications by the `nvars` variables
+ * modulo the monomial ideal of the staircase given by the `D` exponent
+ * vectors of `exps` (`D x nvars`, row-major). An exception is raised if
+ * an exponent is negative, or if `exps` has a repeated exponent or is not
+ * closed under division. */
+void nmod_mat_multi_krylov_kernel_staircase(nmod_mat_multi_krylov_t res,
+                                            const nmod_mat_t F,
+                                            const slong * exps,
+                                            slong nvars,
+                                            ordering_t ord,
+                                            module_ordering_t mord,
+                                            const slong * shift);
+
+/** Writes in `exps` (unless it is `NULL`) the exponent vectors of the
+ * staircase of the box `0 <= e_k < dims[k]` (`nvars` entries in `dims`),
+ * in increasing order for `ORD_LEX`, and returns their number, the
+ * product of the `dims[k]` (zero if some `dims[k] <= 0`). `exps` must
+ * have room for this number of rows of `nvars` entries. An exception is
+ * raised if `nvars < 1`. */
+slong nmod_mat_multi_krylov_staircase_box(slong * exps,
+                                          const slong * dims,
+                                          slong nvars);
+
+/** Same as ::nmod_mat_multi_krylov_staircase_box for the exponents of
+ * total degree at most `deg`: `binomial(deg + nvars, nvars)` of them
+ * (zero if `deg < 0`). */
+slong nmod_mat_multi_krylov_staircase_degree(slong * exps,
+                                             slong deg,
+                                             slong nvars);
+
+/** Same as ::nmod_mat_multi_krylov_staircase_box for the exponents of
+ * the monomials outside the ideal generated by the `ngens` monomials whose
+ * exponent vectors are the rows of `gens` (`ngens x nvars`, row-major,
+ * nonnegative entries). Returns `-1` (and writes nothing) if this set is
+ * infinite, that is, if the generators do not include a power of each
+ * variable (`D` is the number of exponents found). Cost `O(D ngens
+ * nvars^2)` operations on integers. */
+slong nmod_mat_multi_krylov_staircase_gens(slong * exps,
+                                           const slong * gens,
+                                           slong ngens,
+                                           slong nvars);
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x D`)
+ * and the matrices `M_k` of the `nvars = pts->r` variables for the points
+ * with multiplicities given by `pts` (`nvars x t`, `t = pts->c` blocks,
+ * with the modulus of `F`), `sizes` and `exps`. An exception is raised if
+ * `D` is not the sum of the sizes, if a size is not positive, or if a
+ * staircase is not valid (see ::nmod_mat_multi_krylov_kernel_staircase). */
+void nmod_mat_multi_krylov_kernel_jordan(nmod_mat_multi_krylov_t res,
+                                         const nmod_mat_t F,
+                                         const nmod_mat_t pts,
+                                         const slong * exps,
+                                         const slong * sizes,
+                                         ordering_t ord,
+                                         module_ordering_t mord,
+                                         const slong * shift);
+
+/** Reduced Groebner basis for `ord` of the vanishing ideal with
+ * multiplicities given by `pts`, `exps` and `sizes` (`F` has a one at the
+ * exponent `0` of each block, see @ref MultiKrylovStructured). */
+void nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
+                                        const nmod_mat_t pts,
+                                        const slong * exps,
+                                        const slong * sizes,
+                                        ordering_t ord);
+
+/** Computes the kernel (see @ref MultiKrylovStructured) for `F` (`m x
+ * d^2`) and the matrices `M_k = I_d (x) N[k]` for the `nvars` commuting
+ * `d x d` matrices `N[0], ..., N[nvars-1]`, with the modulus of `F`. An
+ * exception is raised if the `N[k]` are not all `d x d`, if `F` does not
+ * have `d^2` columns, or if the matrices are found not to commute (see
+ * @ref MultiKrylov). */
+void nmod_mat_multi_krylov_kernel_kronecker(nmod_mat_multi_krylov_t res,
+                                            const nmod_mat_t F,
+                                            const nmod_mat_struct * N,
+                                            slong nvars,
+                                            ordering_t ord,
+                                            module_ordering_t mord,
+                                            const slong * shift);
+
+/** Reduced Groebner basis for `ord` of the ideal of the polynomials `p`
+ * such that `p(N[0], ..., N[nvars-1]) = 0`, for `nvars` commuting `d x d`
+ * matrices (`F` is `I_d` stored row by row, see @ref
+ * MultiKrylovStructured). */
+void nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
+                                           const nmod_mat_struct * N,
+                                           slong nvars,
+                                           ordering_t ord);
+
+//@} // doxygen group: Multivariate Krylov kernels for structured matrices
 
 #ifdef __cplusplus
 }

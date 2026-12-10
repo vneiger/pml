@@ -66,6 +66,18 @@ int nmod_poly_mat_krylov_kernel_basis_jordan(nmod_poly_mat_t P,
                                              const slong * shift,
                                              const slong * degrees);
 
+/** Same as ::nmod_poly_mat_krylov_kernel_basis, for a mosaic companion
+ * matrix `M` given by `Mtop`, `sizes`, `nchains` and `perm` (as in
+ * ::nmod_mat_krylov_kernel_mosaic_companion). */
+int nmod_poly_mat_krylov_kernel_basis_mosaic_companion(nmod_poly_mat_t P,
+                                                       const nmod_mat_t V,
+                                                       const nmod_mat_t Mtop,
+                                                       const slong * sizes,
+                                                       slong nchains,
+                                                       const slong * perm,
+                                                       const slong * shift,
+                                                       const slong * degrees);
+
 //@} // doxygen group: Relation bases via Krylov matrices
 
 #ifdef __cplusplus

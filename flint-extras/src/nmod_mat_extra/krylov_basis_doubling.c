@@ -25,11 +25,14 @@
     v(X) h(X) mod X^(D_b); h is computed by repeated squaring. Diagonal
     kind (all blocks of size 1): the D values h = x_b^(2^l) in one vector,
     so that squaring them and applying them are element-wise products.
+    Mosaic companion, local and Kronecker kinds: as the dense kind, from
+    the dense matrix (this is a reference algorithm).
 */
 typedef struct
 {
     const _nmod_mat_krylov_op_struct * op;
     slong q;                /* current exponent 2^l */
+    int dense;              /* not a Jordan kind: Mp */
     nmod_mat_t Mp;          /* dense: M^q */
     nn_ptr * h;             /* Jordan: per block, h of length size */
     nn_ptr hd;              /* diagonal: h of all blocks, length D */
@@ -45,10 +48,20 @@ _krylov_pow_init(_krylov_pow_struct * P, const _nmod_mat_krylov_op_struct * op)
     P->q = 1;
     P->h = NULL;
     P->hd = NULL;
+    P->dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE
+                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
+                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY
+                || op->kind == _NMOD_MAT_KRYLOV_LOCAL
+                || op->kind == _NMOD_MAT_KRYLOV_KRONECKER);
 
     if (op->kind == _NMOD_MAT_KRYLOV_DENSE)
     {
         nmod_mat_init_set(P->Mp, op->M);
+    }
+    else if (P->dense)
+    {
+        nmod_mat_init(P->Mp, op->D, op->D, op->mod.n);
+        _nmod_mat_krylov_op_get_dense(P->Mp, op);
     }
     else if (op->kind == _NMOD_MAT_KRYLOV_DIAGONAL)
     {
@@ -75,7 +88,7 @@ _krylov_pow_clear(_krylov_pow_struct * P)
 {
     slong b;
 
-    if (P->op->kind == _NMOD_MAT_KRYLOV_DENSE)
+    if (P->dense)
         nmod_mat_clear(P->Mp);
     else if (P->hd != NULL)
         _nmod_vec_clear(P->hd);
@@ -94,7 +107,7 @@ _krylov_pow_square(_krylov_pow_struct * P)
     const _nmod_mat_krylov_op_struct * op = P->op;
     slong b;
 
-    if (op->kind == _NMOD_MAT_KRYLOV_DENSE)
+    if (P->dense)
     {
         nmod_mat_t T;
         nmod_mat_init(T, op->D, op->D, op->mod.n);
@@ -131,7 +144,7 @@ _krylov_pow_apply(nmod_mat_t Out, const nmod_mat_t In, const _krylov_pow_struct 
     if (In->r == 0)
         return;
 
-    if (op->kind == _NMOD_MAT_KRYLOV_DENSE)
+    if (P->dense)
     {
         nmod_mat_mul(Out, In, P->Mp);
         return;
@@ -197,6 +210,8 @@ _nmod_mat_krylov_basis_doubling(nmod_mat_t B, slong * rows, slong * exps,
 
     if (op->D != D)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis: incompatible dimensions\n");
+
+    FLINT_ASSERT(op->mod.n == V->mod.n);
 
     if (ok != NULL)
         *ok = 1;
