@@ -559,6 +559,53 @@ void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
                                     const nmod_poly_mat_t pmat2,
                                     slong d);
 
+/* Middle products res = (pmat1 * pmat2 mod x^nhi) div x^nlo by slices of
+ * length d >= 1, with the contract of _nmod_poly_mat_mulmid (entries of
+ * pmat1 and pmat2 of length at most len1 and len2, any window, res may alias
+ * pmat1 or pmat2), in two forms. Below, nhi is reduced to len1 + len2 - 1,
+ * L = nhi - nlo, and pmat1 is m x k, pmat2 is k x n.
+ *
+ * (a) _nmod_poly_mat_mulmid_slices_columns: the window is cut into
+ * e = ceil(L / d) pieces of length d; piece j, the coefficients
+ * [nlo + j d, nlo + (j+1) d), is the window [len1 - 1, len1 - 1 + d) of
+ * pmat1 times the slice of length d + len1 - 1 of pmat2 starting at
+ * nlo + j d - (len1 - 1), whose coefficients at negative indices or from nhi
+ * are zero. One middle product of pmat1 by these overlapping slices side by
+ * side, a k x (n e) matrix, gives all the pieces, which are then put side by
+ * side. The slices are views of pmat2, except when nlo < len1 - 1: then they
+ * are views of a copy of x^(len1 - 1 - nlo) (pmat2 mod x^nhi).
+ *
+ * (b) _nmod_poly_mat_mulmid_mul_slices_columns: the coefficients of pmat2
+ * below k2 = max(0, nlo - (len1 - 1)) and from nhi, which do not contribute,
+ * are dropped (a view, as in nmod_poly_mat_mulmid), the product of pmat1 by
+ * what remains, of length at most nhi - k2 (L + len1 - 1 if k2 > 0), is
+ * computed by _nmod_poly_mat_mul_slices_columns (disjoint slices of length
+ * d), and its coefficients [nlo - k2, nhi - k2) are kept.
+ *
+ * Both multiply transforms of the same lengths, about d + len1; (a) has
+ * fewer slices, and (b) reuses the product. The _rows versions cut the rows
+ * of pmat1 instead (pmat1 long, pmat2 short), with len2 in the role of len1:
+ * a (m e) x k matrix times pmat2. */
+void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
+                                          const nmod_poly_mat_t pmat1, slong len1,
+                                          const nmod_poly_mat_t pmat2, slong len2,
+                                          slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_slices_rows(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1, slong len1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
+                                              const nmod_poly_mat_t pmat1, slong len1,
+                                              const nmod_poly_mat_t pmat2, slong len2,
+                                              slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
+                                           const nmod_poly_mat_t pmat1, slong len1,
+                                           const nmod_poly_mat_t pmat2, slong len2,
+                                           slong nlo, slong nhi, slong d);
+
 /* ------------------------------------------------------------------------ */
 /* a few functions to help tests/profiles be more complete                  */
 /* ------------------------------------------------------------------------ */

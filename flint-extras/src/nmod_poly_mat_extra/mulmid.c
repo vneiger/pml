@@ -140,6 +140,185 @@ void _nmod_poly_mat_mulmid_coeffs(nmod_poly_mat_t res,
 }
 
 /*------------------------------------------------------------*/
+/* slices: the long operand cut into slices (see impl.h)      */
+/*------------------------------------------------------------*/
+
+void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
+                                          const nmod_poly_mat_t pmat1, slong len1,
+                                          const nmod_poly_mat_t pmat2, slong len2,
+                                          slong nlo, slong nhi, slong d)
+{
+    const slong n = pmat2->c;
+    const slong sl = d + len1 - 1;   /* length of the slices */
+    slong L, e, s;
+    slong * orders;
+    nmod_poly_mat_t S, E, T;
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    if (len1 <= 0 || len2 <= 0 || nlo >= nhi
+        || pmat1->r == 0 || pmat1->c == 0 || n == 0)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+    L = nhi - nlo;
+    e = (L + d - 1) / d;
+
+    /* piece j of the window, the coefficients [nlo + j d, nlo + (j+1) d), is
+     * the window [len1 - 1, len1 - 1 + d) of pmat1 times the slice of length
+     * sl of pmat2 starting at s + j d, s = nlo - (len1 - 1), the
+     * coefficients at negative indices being zero: when s < 0, the slices
+     * are those of S = x^(-s) (pmat2 mod x^nhi) starting at j d */
+    s = nlo - (len1 - 1);
+    if (s >= 0)
+        _nmod_poly_mat_view_init_slices_columns(E, pmat2, e, s, d, sl, nhi);
+    else
+    {
+        nmod_poly_mat_init(S, pmat2->r, n, pmat2->modulus);
+        nmod_poly_mat_set_trunc(S, pmat2, nhi);
+        nmod_poly_mat_shift_left(S, S, -s);
+        _nmod_poly_mat_view_init_slices_columns(E, S, e, 0, d, sl, nhi - s);
+    }
+
+    /* E and S are no longer used once T is computed, so that res may alias
+     * pmat1 or pmat2 */
+    nmod_poly_mat_init(T, pmat1->r, n * e, pmat1->modulus);
+    _nmod_poly_mat_mulmid(T, pmat1, len1, E, sl, len1 - 1, len1 - 1 + d);
+    _nmod_poly_mat_view_clear(E);
+    if (s < 0)
+        nmod_poly_mat_clear(S);
+
+    /* the pieces side by side (they do not overlap), the last one truncated */
+    orders = (slong *) flint_malloc(n * sizeof(slong));
+    for (slong b = 0; b < n; b++)
+        orders[b] = L;
+    nmod_poly_mat_compress_columns(res, T, orders, d);
+    nmod_poly_mat_truncate(res, L);
+
+    flint_free(orders);
+    nmod_poly_mat_clear(T);
+}
+
+void _nmod_poly_mat_mulmid_slices_rows(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1, slong len1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong nlo, slong nhi, slong d)
+{
+    const slong m = pmat1->r;
+    const slong sl = d + len2 - 1;   /* length of the slices */
+    slong L, e, s;
+    slong * orders;
+    nmod_poly_mat_t S, E, T;
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    if (len1 <= 0 || len2 <= 0 || nlo >= nhi
+        || m == 0 || pmat1->c == 0 || pmat2->c == 0)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+    L = nhi - nlo;
+    e = (L + d - 1) / d;
+
+    /* as above, with the roles of the operands exchanged */
+    s = nlo - (len2 - 1);
+    if (s >= 0)
+        _nmod_poly_mat_view_init_slices_rows(E, pmat1, e, s, d, sl, nhi);
+    else
+    {
+        nmod_poly_mat_init(S, m, pmat1->c, pmat1->modulus);
+        nmod_poly_mat_set_trunc(S, pmat1, nhi);
+        nmod_poly_mat_shift_left(S, S, -s);
+        _nmod_poly_mat_view_init_slices_rows(E, S, e, 0, d, sl, nhi - s);
+    }
+
+    nmod_poly_mat_init(T, m * e, pmat2->c, pmat1->modulus);
+    _nmod_poly_mat_mulmid(T, E, sl, pmat2, len2, len2 - 1, len2 - 1 + d);
+    _nmod_poly_mat_view_clear(E);
+    if (s < 0)
+        nmod_poly_mat_clear(S);
+
+    orders = (slong *) flint_malloc(m * sizeof(slong));
+    for (slong a = 0; a < m; a++)
+        orders[a] = L;
+    nmod_poly_mat_compress_rows(res, T, orders, d);
+    nmod_poly_mat_truncate(res, L);
+
+    flint_free(orders);
+    nmod_poly_mat_clear(T);
+}
+
+void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
+                                              const nmod_poly_mat_t pmat1, slong len1,
+                                              const nmod_poly_mat_t pmat2, slong len2,
+                                              slong nlo, slong nhi, slong d)
+{
+    slong k2, h2;
+    nmod_poly_mat_t view2;
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    if (len1 <= 0 || len2 <= 0 || nlo >= nhi)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    /* pmat2 is replaced by a view of its useful coefficients, which the
+     * product below cannot detect as an alias of res */
+    if (res == pmat1 || res == pmat2)
+    {
+        nmod_poly_mat_t tmp;
+        nmod_poly_mat_init(tmp, pmat1->r, pmat2->c, pmat1->modulus);
+        _nmod_poly_mat_mulmid_mul_slices_columns(tmp, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        nmod_poly_mat_swap_entrywise(res, tmp);
+        nmod_poly_mat_clear(tmp);
+        return;
+    }
+
+    /* the coefficients of pmat2 below k2 = nlo - (len1 - 1) and from nhi do
+     * not contribute to the window; k2 < h2 since nlo < nhi <= len1 + len2 - 1 */
+    k2 = FLINT_MAX(0, nlo - (len1 - 1));
+    h2 = FLINT_MIN(len2, nhi);
+    _nmod_poly_mat_view_init_coeffs(view2, pmat2, k2, h2);
+    _nmod_poly_mat_mul_slices_columns(res, pmat1, view2, h2 - k2, d);
+    _nmod_poly_mat_view_clear(view2);
+    nmod_poly_mat_shift_right_trunc(res, res, nlo - k2, nhi - nlo);
+}
+
+void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
+                                           const nmod_poly_mat_t pmat1, slong len1,
+                                           const nmod_poly_mat_t pmat2, slong len2,
+                                           slong nlo, slong nhi, slong d)
+{
+    slong k1, h1;
+    nmod_poly_mat_t view1;
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    if (len1 <= 0 || len2 <= 0 || nlo >= nhi)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    if (res == pmat1 || res == pmat2)
+    {
+        nmod_poly_mat_t tmp;
+        nmod_poly_mat_init(tmp, pmat1->r, pmat2->c, pmat1->modulus);
+        _nmod_poly_mat_mulmid_mul_slices_rows(tmp, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        nmod_poly_mat_swap_entrywise(res, tmp);
+        nmod_poly_mat_clear(tmp);
+        return;
+    }
+
+    k1 = FLINT_MAX(0, nlo - (len2 - 1));
+    h1 = FLINT_MIN(len1, nhi);
+    _nmod_poly_mat_view_init_coeffs(view1, pmat1, k1, h1);
+    _nmod_poly_mat_mul_slices_rows(res, view1, h1 - k1, pmat2, d);
+    _nmod_poly_mat_view_clear(view1);
+    nmod_poly_mat_shift_right_trunc(res, res, nlo - k1, nhi - nlo);
+}
+
+/*------------------------------------------------------------*/
 /* general interfaces                                         */
 /*------------------------------------------------------------*/
 
