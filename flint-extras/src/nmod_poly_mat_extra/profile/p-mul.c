@@ -91,7 +91,7 @@ _mul_slices_columns(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_
 {
     const slong len2 = nmod_poly_mat_max_length(B);
     _nmod_poly_mat_mul_slices_columns(C, A, B, len2,
-            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(A), len2, B->c, A->c));
+            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(A), len2, B->c, A->c, A->modulus));
 }
 
 static void
@@ -99,7 +99,7 @@ _mul_slices_rows(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat
 {
     const slong len1 = nmod_poly_mat_max_length(A);
     _nmod_poly_mat_mul_slices_rows(C, A, len1, B,
-            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(B), len1, A->r, A->c));
+            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(B), len1, A->r, A->c, A->modulus));
 }
 
 static void

@@ -344,17 +344,20 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
                                             len1, len2, nlo, nhi, pmat1->modulus);
     if (d > 0)
     {
-#if NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL
-        if (rows)
-            _nmod_poly_mat_mulmid_mul_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        if (_nmod_poly_mat_mulmid_slices_via_mul(len1, len2, nlo))
+        {
+            if (rows)
+                _nmod_poly_mat_mulmid_mul_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+            else
+                _nmod_poly_mat_mulmid_mul_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        }
         else
-            _nmod_poly_mat_mulmid_mul_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
-#else
-        if (rows)
-            _nmod_poly_mat_mulmid_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
-        else
-            _nmod_poly_mat_mulmid_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
-#endif
+        {
+            if (rows)
+                _nmod_poly_mat_mulmid_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+            else
+                _nmod_poly_mat_mulmid_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        }
         return;
     }
 
