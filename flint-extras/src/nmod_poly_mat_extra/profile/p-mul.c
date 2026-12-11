@@ -20,6 +20,7 @@
 
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_multiply.h"
+#include "nmod_poly_mat_extra/impl.h"  /* products by slices */
 
 #define MEASURE_SAMPLE 0
 
@@ -34,8 +35,9 @@ typedef struct
 }
 time_args;
 
-#define TIME_MUL(fun)                                   \
-void time_##fun(time_args targs, flint_rand_t state)    \
+/* time_name, timing call(C, A, B) */
+#define TIME_MUL_CALL(name, call)                       \
+void time_##name(time_args targs, flint_rand_t state)   \
 {                                                       \
     const slong rdim = targs.rdim;                      \
     const slong idim = targs.idim;                      \
@@ -59,7 +61,7 @@ void time_##fun(time_args targs, flint_rand_t state)    \
     double FLINT_SET_BUT_UNUSED(tcpu), twall;           \
                                                         \
     TIMEIT_START;                                       \
-    nmod_poly_mat_##fun(C, A, B);                       \
+    call(C, A, B);                                      \
     TIMEIT_STOP_VALUES(tcpu, twall);                    \
                                                         \
     flint_printf("%.2e", twall);                        \
@@ -69,6 +71,8 @@ void time_##fun(time_args targs, flint_rand_t state)    \
     nmod_poly_mat_clear(C);                             \
 }
 
+#define TIME_MUL(fun) TIME_MUL_CALL(fun, nmod_poly_mat_##fun)
+
 TIME_MUL(multiply)
 TIME_MUL(mul)
 TIME_MUL(mul_geometric)
@@ -77,6 +81,37 @@ TIME_MUL(mul_vandermonde1)
 TIME_MUL(mul_vandermonde2)
 TIME_MUL(mul_sd_fft_direct)
 TIME_MUL(mul_sd_fft_matmul)
+
+/* the internal routines of nmod_poly_mat_multiply (see impl.h): the products
+ * by slices of the columns of the right operand or of the rows of the left
+ * one, with the slice length of the dispatcher, and the dispatcher without
+ * the products by slices */
+static void
+_mul_slices_columns(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat_t B)
+{
+    const slong len2 = nmod_poly_mat_max_length(B);
+    _nmod_poly_mat_mul_slices_columns(C, A, B, len2,
+            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(A), len2, B->c, A->c));
+}
+
+static void
+_mul_slices_rows(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat_t B)
+{
+    const slong len1 = nmod_poly_mat_max_length(A);
+    _nmod_poly_mat_mul_slices_rows(C, A, len1, B,
+            _nmod_poly_mat_mul_slices_length(nmod_poly_mat_max_length(B), len1, A->r, A->c));
+}
+
+static void
+_multiply_dispatch(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat_t B)
+{
+    _nmod_poly_mat_multiply_dispatch(C, A, nmod_poly_mat_max_length(A),
+                                     B, nmod_poly_mat_max_length(B));
+}
+
+TIME_MUL_CALL(mul_slices_columns, _mul_slices_columns)
+TIME_MUL_CALL(mul_slices_rows, _mul_slices_rows)
+TIME_MUL_CALL(multiply_dispatch, _multiply_dispatch)
 
 /*-------------------------*/
 /*  main                   */
@@ -89,7 +124,7 @@ int main(int argc, char ** argv)
     flint_rand_set_seed(state, time(NULL), time(NULL)+129384125L);
 
     // bench functions
-    const slong nfuns = 8;
+    const slong nfuns = 11;
     typedef void (*timefun) (time_args, flint_rand_t);
     const timefun funs[] = {
         time_multiply,                      // 0
@@ -100,6 +135,9 @@ int main(int argc, char ** argv)
         time_mul_vandermonde2,              // 5
         time_mul_sd_fft_direct,             // 6
         time_mul_sd_fft_matmul,             // 7
+        time_mul_slices_columns,            // 8
+        time_mul_slices_rows,               // 9
+        time_multiply_dispatch,             // 10
     };
 
     const char * description[] = {
@@ -111,6 +149,9 @@ int main(int argc, char ** argv)
         "#5  --> mul_vandermonde2             ",
         "#6  --> mul_sd_fft_direct            ",
         "#7  --> mul_sd_fft_matmul            ",
+        "#8  --> _mul_slices_columns          ",
+        "#9  --> _mul_slices_rows             ",
+        "#10 --> _multiply_dispatch           ",
     };
 
     if (argc == 1)  // show usage
