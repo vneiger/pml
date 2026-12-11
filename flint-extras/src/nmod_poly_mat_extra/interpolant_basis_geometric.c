@@ -142,7 +142,10 @@ void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
    already-built G (see nmod_poly_mat_pmintbasis_geometric below).
    rho_start is passed down as a single field element rather than an
    index, so no point array needs to be materialized except at the base
-   case. */
+   case. rho_order is the multiplicative order of rho if it is less than
+   the number of points of the whole recursion, and that number otherwise:
+   the residual by blocks interpolates at s consecutive points, which must
+   be pairwise distinct, s <= rho_order. */
 static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
                                       slong * shift,
                                       const nmod_mat_struct * E,
@@ -152,6 +155,7 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
                                       slong d,
                                       nmod_t mod,
                                       const nmod_geometric_progression_t G,
+                                      slong rho_order,
                                       double krylov_cutoff,
                                       slong thres)
 {
@@ -194,7 +198,7 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
        than d1, extra entries simply unused. */
     nmod_poly_mat_t P1;
     nmod_poly_mat_init(P1, m, m, intbas->modulus);
-    _pmintbasis_geometric_rec(P1, shift, E, n, r, rho_start, d1, mod, G, krylov_cutoff, thres);
+    _pmintbasis_geometric_rec(P1, shift, E, n, r, rho_start, d1, mod, G, rho_order, krylov_cutoff, thres);
 
      /* R_i = P1(zeta*rho^i) * E_{d1+i}, i=0..d2-1, zeta = rho_start*rho^d1
        (the absolute start of the second half's points). Evaluating P1's
@@ -214,14 +218,33 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
        (evaluation doesn't vanish automatically the way truncation does).
        In particular, the entries of P1 are not longer than G->len, as
        _nmod_poly_mat_evaluate_geometric requires. */
-    /* the residual from the coefficients of P1 when its degree is small
+    /* the residual by blocks of s consecutive points when
+       _nmod_poly_mat_pmintbasis_geometric_block_length gives s > 0 (the
+       points zeta rho^i, rho = r^2, see
+       _nmod_poly_mat_evaluate_mul_geometric_blocks); otherwise from the
+       coefficients of P1 when its degree is small
        (_nmod_poly_mat_evaluate_mul_columns_wanted_geometric), as in
-       pmintbasis; otherwise by evaluating all its entries at the d2 points */
+       pmintbasis; otherwise by evaluating all its entries at the d2 points.
+       Except for the latter, the R_i are windows of Rcat = [R_0 | ... |
+       R_{d2-1}]. */
     nmod_mat_struct * R = (nmod_mat_struct *) flint_malloc(FLINT_MAX(d2, 1) * sizeof(nmod_mat_struct));
     nmod_mat_t Rcat;
-    const int coeffs = _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(m, n,
-                           nmod_poly_mat_degree(P1), intbas->modulus);
-    if (coeffs)
+    const slong deg1 = nmod_poly_mat_degree(P1);
+    slong s = _nmod_poly_mat_pmintbasis_geometric_block_length(m, n, deg1, d2,
+                                                                intbas->modulus);
+    if (s > rho_order)
+        s = 0;
+    const int coeffs = (s == 0)
+        && _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(m, n, deg1, intbas->modulus);
+    const int windows = (s > 0 || coeffs);
+    if (s > 0)
+    {
+        nmod_mat_init(Rcat, m, n * d2, intbas->modulus);
+        for (slong idx = 0; idx < d2; idx++)
+            nmod_mat_window_init(R + idx, Rcat, 0, idx * n, m, (idx + 1) * n);
+        _nmod_poly_mat_evaluate_mul_geometric_blocks(R, P1, E + d1, zeta, r, d2, s);
+    }
+    else if (coeffs)
     {
         nmod_mat_t Ecat, W;
         nn_ptr cpts = _nmod_vec_init(FLINT_MAX(n * d2, 1));
@@ -266,15 +289,15 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
 
     nmod_poly_mat_t P2;
     nmod_poly_mat_init(P2, m, m, intbas->modulus);
-    _pmintbasis_geometric_rec(P2, shift, R, n, r, zeta, d2, mod, G, krylov_cutoff, thres);
+    _pmintbasis_geometric_rec(P2, shift, R, n, r, zeta, d2, mod, G, rho_order, krylov_cutoff, thres);
     for (slong idx = 0; idx < d2; idx++)
     {
-        if (coeffs)
+        if (windows)
             nmod_mat_window_clear(R + idx);
         else
             nmod_mat_clear(R + idx);
     }
-    if (coeffs)
+    if (windows)
         nmod_mat_clear(Rcat);
     flint_free(R);
 
@@ -320,7 +343,20 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
     nmod_geometric_progression_t G;
     _nmod_geometric_progression_init_function(G, r, d, mod, 1); /* 1 = evaluation only */
 
-    _pmintbasis_geometric_rec(intbas, shift, E, n, r, 1, d, mod, G, krylov_cutoff, thres);
+    /* the order of rho = r^2, or d if it is at least d (pairwise distinct
+       points), see _pmintbasis_geometric_rec */
+    slong rho_order = 1;
+    {
+        const ulong rho = nmod_mul(r, r, mod);
+        ulong c = rho;
+        while (rho_order < d && c != 1)
+        {
+            c = nmod_mul(c, rho, mod);
+            rho_order++;
+        }
+    }
+
+    _pmintbasis_geometric_rec(intbas, shift, E, n, r, 1, d, mod, G, rho_order, krylov_cutoff, thres);
 
     nmod_geometric_progression_clear(G);
 

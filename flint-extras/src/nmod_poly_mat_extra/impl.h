@@ -364,6 +364,89 @@ _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(slong m, slong n,
     return (double) n * n * n * y * y <= c * c * (double) m * (double) m;
 }
 
+/* Before the choice above, pmintbasis_geometric takes the residual by blocks
+ * of s points (_nmod_poly_mat_evaluate_mul_geometric_blocks), with
+ * s = c (deg + 1), c = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR, when
+ *   K n <= m, K = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS,
+ *   deg + 1 >= NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN (for a modulus
+ *     of at most NMOD_POLY_MAT_MULMID_COEFFS_BITS bits, otherwise
+ *     NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE),
+ *   and the d2 points of the second half hold at least two blocks, 2 s <= d2.
+ * _nmod_poly_mat_pmintbasis_geometric_block_length returns s, or 0 if these
+ * conditions do not hold.
+ *
+ * PROVISIONAL (2026-12): measured on one sandbox machine only (Xeon with
+ * AVX512-IFMA, 2 cores, noisy), to be fitted on several machines.
+ *
+ * The residual step alone (P1 random m x m of degree deg, d2 random m x n
+ * matrices E_i, the methods interleaved, minimum of 2 to 5 runs; 828 shapes):
+ * 30-, 50- and 60-bit primes, m = 16 to 256, n in {1, 2, 4, m/16, m/8, m/4,
+ * m/2}, d2 in {64, 256, 1024, 4096, 16384} (nodes that are not leaves, with
+ * m n d2 at most 2^23), deg = n d2 / m and 4 times smaller or larger. Below,
+ * "x" is the time of the rule above over that of the blocks.
+ * - Block length: c = 2 takes 1.02 to 1.05 times the time of the best of
+ *   c = 1, 2, 4 on average (c = 1: 1.10 to 1.43, c = 4: 1.08 to 1.14).
+ * - Columns (deg + 1 at least the minimal length below, 2 s <= d2): the
+ *   blocks multiply P1 by about m/2 columns where the evaluations transform
+ *   the m^2 entries of P1 at the d2 points; for n <= m/16, 3.3x to 3.4x on
+ *   average (1.00x to 18x); for n = m/8, 1.29x, 1.09x and 0.93x at 30, 50
+ *   and 60 bits (0.39x to 3.3x, the losses mostly at deg = n d2 / m and at
+ *   60 bits); for n >= m/4, 0.42x to 0.50x.
+ * - Degree (n <= m/16): against the coefficients, deg + 1 products of
+ *   constant matrices with the IFMA kernel, at 30 and 50 bits, 0.67x to
+ *   0.72x at deg = 4, 1.14x to 1.18x at deg = 8 (0.70x for 32 x 1 and
+ *   0.74x for 64 x 2), 2.5x to 2.6x at deg = 16 (at least 1.03x); at 60
+ *   bits, 1.15x at deg = 2, 1.51x at deg = 4 (0.78x for 32 x 2 at
+ *   d2 = 256), 2.7x at deg = 8 (at least 1.50x).
+ *   (The sampled degrees are powers of 2: the minimal lengths 12 and 6 lie
+ *   between them.)
+ * - Number of blocks: one block (d2 / 2 < s <= d2) gives 1.2x to 2.5x at
+ *   d2 >= 4096, but down to 0.72x at d2 <= 1024.
+ * With this rule, the residual takes 1.06 to 1.09 times the time of the best
+ * of the three methods on average at each modulus size (the rule above
+ * alone: 1.57 to 1.61), and the rule above alone takes 1.47 to 1.50 times
+ * its time on average, at most 18 times, never less than 0.998 times.
+ *
+ * On the whole of nmod_poly_mat_pmintbasis_geometric (zero shift, random
+ * E, the previous and the new version interleaved, minimum of 2 runs, same
+ * outputs), time before over time after: 30 bits, at d = 16384, 32 x 1
+ * 1.95, 64 x 1 2.27, 128 x 1 1.80, 256 x 1 1.41, 128 x 2 2.68, 16 x 1
+ * 1.27; 128 x 1 at d = 32768 2.45; 128 x 4 1.92 (d = 8192), 128 x 8 1.52
+ * (4096), 32 x 2 1.40 (8192), 256 x 16 1.37 (1024); 50 bits: 64 x 1 2.56,
+ * 128 x 1 1.62 (16384), 64 x 4 1.60 (4096), 128 x 8 1.50 (2048); 60 bits:
+ * 64 x 1 2.68, 128 x 1 2.87, 16 x 1 1.82 (16384), 64 x 2 1.66, 128 x 4
+ * 1.67 (8192), 256 x 4 1.89 (4096). Shapes where the blocks are not used
+ * (n >= m/8, m <= 8, small d) and 128 x 32 at d = 2048: 0.86 to 1.11 with
+ * the same code, the noise of the machine (the harness against itself: 0.97
+ * to 1.01). */
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR 2
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS 16
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN 12
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE 6
+#endif
+
+static inline slong
+_nmod_poly_mat_pmintbasis_geometric_block_length(slong m, slong n, slong deg,
+                                                 slong d2, ulong modulus)
+{
+    const slong len = (FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS)
+                          ? NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN
+                          : NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE;
+    const slong s = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR * (deg + 1);
+
+    if (n < 1 || NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS * n > m
+            || deg + 1 < len || s < 1 || 2 * s > d2)
+        return 0;
+    return s;
+}
+
 /* The order up to which pmbasis calls mbasis directly (its base case), for
  * an m x n input modulo `modulus`; the base cases then have orders from
  * about half of it. With the mbasis that stores the rows as vectors of

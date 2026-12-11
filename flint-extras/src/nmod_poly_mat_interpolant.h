@@ -258,9 +258,14 @@ void nmod_poly_mat_pmintbasis(nmod_poly_mat_t intbas,
  * machinery (`nmod_geometric_progression_t`,`nmod_poly.h`). 
  * One such structure is built once, at the top of the
  * whole recursion, and reused (at varying, always-shorter requested
- * lengths). When the first basis of a node has a small degree, the residual
- * is instead computed from its coefficients, as in @ref pmintbasis (rule
- * `_nmod_poly_mat_evaluate_mul_columns_wanted_geometric` in
+ * lengths). With few columns, the residual of a node is instead computed by
+ * blocks of consecutive points: on each block, the values are interpolated,
+ * the interpolants are multiplied by the first basis (one product for all
+ * blocks), and the product is evaluated on each block (rule
+ * `_nmod_poly_mat_pmintbasis_geometric_block_length`); otherwise, when the
+ * first basis has a small degree, the residual is computed from its
+ * coefficients, as in @ref pmintbasis (rule
+ * `_nmod_poly_mat_evaluate_mul_columns_wanted_geometric`; both rules are in
  * nmod_poly_mat_extra/impl.h).
  *
  * Size of the integers (see @ref IntegerSizes): as in @ref pmintbasis, it is
@@ -275,10 +280,11 @@ void nmod_poly_mat_pmintbasis(nmod_poly_mat_t intbas,
  * specialized to geometric points (see @ref pmintbasis_geometric).
  *
  * No condition on the modulus is needed or imposed: this algorithm only
- * evaluates at the points, never interpolates, so it never divides by
- * `r^{2k}-1` and cannot fail on a small field. If `r` has too low an
- * order the points simply repeat, and the result is a correct basis for
- * the interpolant module those repeated points define. For the usual `d`
+ * interpolates on blocks of pairwise distinct points (the residual by
+ * blocks is not used where a block would contain repeated points), so it
+ * never divides by zero and cannot fail on a small field. If `r` has too
+ * low an order the points simply repeat, and the result is a correct basis
+ * for the interpolant module those repeated points define. For the usual `d`
  * pairwise distinct points -- and with them the classical degree property
  * `deg(det(intbas)) = sum_k rank(E_k)` -- the caller must supply `r` with
  * `rho = r^2` of order at least `d`; @ref 
