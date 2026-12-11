@@ -15,7 +15,79 @@
 
 #include "nmod_poly_extra.h"  /* for NMOD_CAN_USE_GEOMETRIC */
 #include "nmod_poly_mat_multiply.h"
-#include "impl.h"                 /* for PML_NMOD_MAT_MUL_IFMA */
+#include "nmod_poly_mat_utils.h"  /* for compress_columns, compress_rows */
+#include "impl.h"                 /* for PML_NMOD_MAT_MUL_IFMA, views */
+
+/*------------------------------------------------------------*/
+/* products by slices (see impl.h)                            */
+/*------------------------------------------------------------*/
+
+void _nmod_poly_mat_mul_slices_columns(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong d)
+{
+    const slong n = pmat2->c;
+    const slong e = (len2 + d - 1) / d;
+    nmod_poly_mat_t E, T;
+    slong * orders;
+
+    if (len2 <= 0 || pmat1->r == 0 || n == 0)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    /* E = the x^d-adic expansion of pmat2 by columns, as a view; it is no
+     * longer used once T is computed, so that res may alias pmat2 */
+    _nmod_poly_mat_view_init_slices_columns(E, pmat2, e, 0, d, d, len2);
+    nmod_poly_mat_init(T, pmat1->r, n * e, pmat1->modulus);
+    nmod_poly_mat_multiply(T, pmat1, E);
+    _nmod_poly_mat_view_clear(E);
+
+    orders = (slong *) flint_malloc(n * sizeof(slong));
+    for (slong b = 0; b < n; b++)
+        orders[b] = len2;
+    nmod_poly_mat_compress_columns(res, T, orders, d);
+
+    flint_free(orders);
+    nmod_poly_mat_clear(T);
+}
+
+void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2,
+                                    slong d)
+{
+    const slong m = pmat1->r;
+    const slong e = (len1 + d - 1) / d;
+    nmod_poly_mat_t E, T;
+    slong * orders;
+
+    if (len1 <= 0 || m == 0 || pmat2->c == 0)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    /* E = the x^d-adic expansion of pmat1 by rows, as a view */
+    _nmod_poly_mat_view_init_slices_rows(E, pmat1, e, 0, d, d, len1);
+    nmod_poly_mat_init(T, m * e, pmat2->c, pmat1->modulus);
+    nmod_poly_mat_multiply(T, E, pmat2);
+    _nmod_poly_mat_view_clear(E);
+
+    orders = (slong *) flint_malloc(m * sizeof(slong));
+    for (slong a = 0; a < m; a++)
+        orders[a] = len1;
+    nmod_poly_mat_compress_rows(res, T, orders, d);
+
+    flint_free(orders);
+    nmod_poly_mat_clear(T);
+}
+
+/*------------------------------------------------------------*/
+/* general interface                                          */
+/*------------------------------------------------------------*/
 
 void nmod_poly_mat_multiply(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2)
 {

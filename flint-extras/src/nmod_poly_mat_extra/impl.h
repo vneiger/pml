@@ -113,6 +113,28 @@ void _nmod_poly_mat_view_init_submatrix(nmod_poly_mat_t view, const nmod_poly_ma
 void _nmod_poly_mat_view_init_coeffs(nmod_poly_mat_t view, const nmod_poly_mat_t pmat,
                                      slong k, slong h);
 
+/* view = the slices of the columns of pmat side by side: the r x (e c)
+ * matrix, for pmat of size r x c, with
+ *     view[i, b e + j] = (pmat[i, b] mod x^min(s + j d + l, h)) div x^(s + j d)
+ * for 0 <= j < e, i.e. the e slices of length at most l starting at the
+ * coefficients s, s + d, ..., s + (e - 1) d of each column, with normalized
+ * entries (requires s >= 0 and d >= 1; the slices overlap when l > d). With
+ * s = 0, l = d, h = len and e = ceil(len / d), this is the x^d-adic expansion
+ * of nmod_poly_mat_expand_columns with all orders equal to len (see
+ * nmod_poly_mat_utils.h), without copying coefficients. */
+void _nmod_poly_mat_view_init_slices_columns(nmod_poly_mat_t view,
+                                             const nmod_poly_mat_t pmat,
+                                             slong e, slong s, slong d,
+                                             slong l, slong h);
+
+/* the same by rows: the (e r) x c matrix with view[a e + j, t] =
+ * (pmat[a, t] mod x^min(s + j d + l, h)) div x^(s + j d), for 0 <= j < e
+ * (the x^d-adic expansion of nmod_poly_mat_expand_rows for s = 0, l = d) */
+void _nmod_poly_mat_view_init_slices_rows(nmod_poly_mat_t view,
+                                          const nmod_poly_mat_t pmat,
+                                          slong e, slong s, slong d,
+                                          slong l, slong h);
+
 void _nmod_poly_mat_view_clear(nmod_poly_mat_t view);
 
 /* Evaluation at a geometric progression, by chunks of points
@@ -499,6 +521,43 @@ _nmod_poly_mat_relation_basis_popov_max_ops(slong m, slong D)
     return (b >= (double) WORD_MAX) ? WORD_MAX : (slong) b;
 }
 
+
+/* ------------------------------------------------------------------------ */
+/* products and middle products by slices (mul.c, mulmid.c)                 */
+/* ------------------------------------------------------------------------ */
+
+/* For A of size m x k and length len1 times B of size k x n and length
+ * len2, with B much longer than A and few columns: the evaluation-based
+ * routines transform the m k entries of A at the length of the product,
+ * about len1 + len2, although A is short. Cutting the columns of B into e
+ * slices of length d, put side by side, turns this into one product of A by
+ * a k x (n e) matrix of length d, whose transforms have length about
+ * len1 + d, plus a recombination of the pieces.
+ * The slices are views of the coefficients of B
+ * (_nmod_poly_mat_view_init_slices_columns).
+ * Symmetrically, by rows for A much longer than B with few rows: the rows
+ * of A are cut into slices stacked as rows, (m e) x k times k x n. */
+
+/* res = pmat1 * pmat2, for pmat2 with entries of length at most len2, by
+ * slices of length d >= 1 of the columns of pmat2: the x^d-adic expansion E
+ * of pmat2 by columns (see nmod_poly_mat_expand_columns, with all orders equal
+ * to len2), of size k x (n e) with e = ceil(len2 / d), one product
+ * pmat1 * E, then the pieces are added with their overlaps
+ * (nmod_poly_mat_compress_columns). res may alias pmat1 or pmat2. */
+void _nmod_poly_mat_mul_slices_columns(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong d);
+
+/* res = pmat1 * pmat2, for pmat1 with entries of length at most len1, by
+ * slices of length d >= 1 of the rows of pmat1: one product E * pmat2 with E
+ * the x^d-adic expansion of pmat1 by rows, of size (m e) x k with
+ * e = ceil(len1 / d), then nmod_poly_mat_compress_rows. res may alias pmat1
+ * or pmat2. */
+void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2,
+                                    slong d);
 
 /* ------------------------------------------------------------------------ */
 /* a few functions to help tests/profiles be more complete                  */

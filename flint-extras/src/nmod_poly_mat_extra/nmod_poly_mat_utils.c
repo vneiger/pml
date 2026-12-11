@@ -196,27 +196,62 @@ void _nmod_poly_mat_view_init_submatrix(nmod_poly_mat_t view, const nmod_poly_ma
                 *nmod_poly_mat_entry(pmat, ridx ? ridx[i] : i, cidx ? cidx[j] : j);
 }
 
+/* v = (p mod x^h) div x^k as a shallow copy, normalized, for an entry v of
+ * a view which is zero on entry (k >= 0) */
+static void
+_view_coeffs(nmod_poly_struct * v, const nmod_poly_struct * p, slong k, slong h)
+{
+    slong len = FLINT_MIN(p->length, h) - k;
+    while (len > 0 && p->coeffs[k + len - 1] == 0)
+        len--;
+    if (len > 0)
+    {
+        v->coeffs = p->coeffs + k;
+        v->alloc = len;
+        v->length = len;
+    }
+}
+
 void _nmod_poly_mat_view_init_coeffs(nmod_poly_mat_t view, const nmod_poly_mat_t pmat,
                                      slong k, slong h)
 {
     nmod_poly_mat_init(view, pmat->r, pmat->c, pmat->modulus);
     for (slong i = 0; i < pmat->r; i++)
-    {
         for (slong j = 0; j < pmat->c; j++)
+            _view_coeffs(nmod_poly_mat_entry(view, i, j),
+                         nmod_poly_mat_entry(pmat, i, j), k, h);
+}
+
+void _nmod_poly_mat_view_init_slices_columns(nmod_poly_mat_t view,
+                                             const nmod_poly_mat_t pmat,
+                                             slong e, slong s, slong d,
+                                             slong l, slong h)
+{
+    nmod_poly_mat_init(view, pmat->r, e * pmat->c, pmat->modulus);
+    for (slong i = 0; i < pmat->r; i++)
+        for (slong b = 0; b < pmat->c; b++)
         {
-            const nmod_poly_struct * p = nmod_poly_mat_entry(pmat, i, j);
-            slong len = FLINT_MIN(p->length, h) - k;
-            while (len > 0 && p->coeffs[k + len - 1] == 0)
-                len--;
-            if (len > 0)
-            {
-                nmod_poly_struct * v = nmod_poly_mat_entry(view, i, j);
-                v->coeffs = p->coeffs + k;
-                v->alloc = len;
-                v->length = len;
-            }
+            const nmod_poly_struct * p = nmod_poly_mat_entry(pmat, i, b);
+            for (slong j = 0, k = s; j < e && k < p->length; j++, k += d)
+                _view_coeffs(nmod_poly_mat_entry(view, i, b * e + j), p,
+                             k, FLINT_MIN(k + l, h));
         }
-    }
+}
+
+void _nmod_poly_mat_view_init_slices_rows(nmod_poly_mat_t view,
+                                          const nmod_poly_mat_t pmat,
+                                          slong e, slong s, slong d,
+                                          slong l, slong h)
+{
+    nmod_poly_mat_init(view, e * pmat->r, pmat->c, pmat->modulus);
+    for (slong a = 0; a < pmat->r; a++)
+        for (slong t = 0; t < pmat->c; t++)
+        {
+            const nmod_poly_struct * p = nmod_poly_mat_entry(pmat, a, t);
+            for (slong j = 0, k = s; j < e && k < p->length; j++, k += d)
+                _view_coeffs(nmod_poly_mat_entry(view, a * e + j, t), p,
+                             k, FLINT_MIN(k + l, h));
+        }
 }
 
 void _nmod_poly_mat_view_clear(nmod_poly_mat_t view)
