@@ -186,5 +186,101 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_slices, state)
         nmod_poly_mat_clear(pmat2);
     }
 
+    /* nmod_poly_mat_multiply on shapes around its rule for the products by
+     * slices (_nmod_poly_mat_mul_slices_wanted), the long operand on either
+     * side, entries of unequal lengths and zero entries, aliasing; at least
+     * a quarter of them must go by slices */
+    {
+        slong nsliced = 0;
+        const slong ntests = 300 * flint_test_multiplier();
+
+        for (i = 0; i < ntests; i++)
+        {
+            const int rows = (int) n_randint(state, 2);
+            const ulong prime = _slices_test_modulus(state);
+            const slong lenshort = 2 + n_randint(state, 40);
+            const slong lenlong = lenshort * (4 + n_randint(state, 30));
+            int alias = (int) n_randint(state, 3);
+            slong outer = 8 + n_randint(state, 16);
+            slong inner = 8 + n_randint(state, 16);
+            slong thin = 1 + n_randint(state, 4);
+            slong m, k, n, len1, len2, d;
+            int srows;
+
+            if (alias == (rows ? 1 : 2))
+                outer = inner;
+            else if (alias != 0)
+                thin = inner;   /* a square long operand: rarely by slices */
+
+            k = inner;
+            m = rows ? thin : outer;
+            n = rows ? outer : thin;
+
+            nmod_poly_mat_t pmat1, pmat2;
+            nmod_poly_mat_init(pmat1, m, k, prime);
+            nmod_poly_mat_init(pmat2, k, n, prime);
+            for (slong r = 0; r < m; r++)
+                for (slong c = 0; c < k; c++)
+                    if (n_randint(state, 6))
+                        nmod_poly_randtest(nmod_poly_mat_entry(pmat1, r, c), state,
+                                n_randint(state, (rows ? lenlong : lenshort) + 1));
+            for (slong r = 0; r < k; r++)
+                for (slong c = 0; c < n; c++)
+                    if (n_randint(state, 6))
+                        nmod_poly_randtest(nmod_poly_mat_entry(pmat2, r, c), state,
+                                n_randint(state, (rows ? lenshort : lenlong) + 1));
+
+            len1 = nmod_poly_mat_max_length(pmat1);
+            len2 = nmod_poly_mat_max_length(pmat2);
+            d = (len1 >= 2 && len2 >= 2)
+                ? _nmod_poly_mat_mul_slices_wanted(&srows, m, k, n, len1, len2, prime) : 0;
+            if (d > 0)
+                nsliced++;
+
+            {
+                nmod_poly_mat_t res, res_true, copy1, copy2;
+                nmod_poly_mat_init(res, m, n, prime);
+                nmod_poly_mat_init(res_true, m, n, prime);
+                nmod_poly_mat_init_set(copy1, pmat1);
+                nmod_poly_mat_init_set(copy2, pmat2);
+                nmod_poly_mat_mul(res_true, pmat1, pmat2);
+
+                nmod_poly_mat_randtest(res, state, 5);
+                if (alias == 1)
+                {
+                    nmod_poly_mat_set(res, pmat1);
+                    nmod_poly_mat_multiply(res, res, copy2);
+                }
+                else if (alias == 2)
+                {
+                    nmod_poly_mat_set(res, pmat2);
+                    nmod_poly_mat_multiply(res, copy1, res);
+                }
+                else
+                    nmod_poly_mat_multiply(res, copy1, copy2);
+
+                if (!nmod_poly_mat_equal(res, res_true)
+                    || !nmod_poly_mat_equal(copy1, pmat1)
+                    || !nmod_poly_mat_equal(copy2, pmat2))
+                    TEST_FUNCTION_FAIL(
+                            "multiply: prime = %wu, m = %wd, k = %wd, n = %wd\n"
+                            "len1 = %wd, len2 = %wd, d = %wd, alias = %d\n",
+                            prime, m, k, n, len1, len2, d, alias);
+
+                nmod_poly_mat_clear(copy2);
+                nmod_poly_mat_clear(copy1);
+                nmod_poly_mat_clear(res_true);
+                nmod_poly_mat_clear(res);
+            }
+
+            nmod_poly_mat_clear(pmat1);
+            nmod_poly_mat_clear(pmat2);
+        }
+
+        if (4 * nsliced < ntests)
+            TEST_FUNCTION_FAIL("multiply: only %wd shapes out of %wd go by slices\n",
+                               nsliced, ntests);
+    }
+
     TEST_FUNCTION_END(state);
 }

@@ -606,6 +606,246 @@ void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
                                            const nmod_poly_mat_t pmat2, slong len2,
                                            slong nlo, slong nhi, slong d);
 
+/* The dispatchers without the slices: nmod_poly_mat_multiply for operands
+ * whose entries have lengths at most len1 and len2 (the maximal lengths,
+ * which the rules use), and _nmod_poly_mat_mulmid, with the same contracts.
+ * The routines by slices call them on the sliced operands, so that they
+ * never cut them again. */
+void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
+                                      const nmod_poly_mat_t pmat1, slong len1,
+                                      const nmod_poly_mat_t pmat2, slong len2);
+
+void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2, slong len2,
+                                    slong nlo, slong nhi);
+
+/* The rules of the dispatchers, nmod_poly_mat_multiply and
+ * _nmod_poly_mat_mulmid, for a product of an m x k matrix of length len1 by
+ * a k x n matrix of length len2. The long operand is the right one (by
+ * columns) when len1 <= len2, the left one (by rows) otherwise; lenshort and
+ * lenlong are the lengths of the short and long operands, nthin the number
+ * of columns (resp. rows) of the long operand, and the dimensions of the
+ * short operand are m and k (resp. k and n).
+ * - Slice length, c = NMOD_POLY_MAT_SLICES_LENGTH_FACTOR: for the product,
+ *   d = max(c lenshort, ceil(nthin lenlong / k)), the second term keeping the
+ *   expanded operand at most about k x k; for the middle product,
+ *   d = c lenshort.
+ * - Product: by slices when
+ *   . lenlong >= NMOD_POLY_MAT_MUL_SLICES_RATIO lenshort,
+ *   . both dimensions of the short operand are at least
+ *     NMOD_POLY_MAT_MUL_SLICES_DIM,
+ *   . k >= NMOD_POLY_MAT_MUL_SLICES_THIN nthin,
+ *   . lenshort >= NMOD_POLY_MAT_MUL_SLICES_LEN, unless
+ *     k >= NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT nthin,
+ *   . the long operand is cut into at least NMOD_POLY_MAT_SLICES_MIN_COUNT
+ *     slices of length d,
+ *   . and, for a vector (nthin = 1), both dimensions of the short operand
+ *     are at least NMOD_POLY_MAT_MUL_SLICES_VEC_DIM, there are at least
+ *     NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT slices, and lenshort is at least
+ *     NMOD_POLY_MAT_MUL_SLICES_VEC_LEN (NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE
+ *     for a modulus of more than NMOD_POLY_MAT_MULMID_COEFFS_BITS bits).
+ * - Middle product: by slices when the window (nhi reduced to
+ *   len1 + len2 - 1) holds at least NMOD_POLY_MAT_SLICES_MIN_COUNT slices of
+ *   length d, lenshort is at least NMOD_POLY_MAT_MULMID_SLICES_LEN (for a
+ *   modulus of at most NMOD_POLY_MAT_MULMID_COEFFS_BITS bits, otherwise
+ *   NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE), the short operand has both
+ *   dimensions at least NMOD_POLY_MAT_MULMID_SLICES_DIM,
+ *   k >= NMOD_POLY_MAT_MULMID_SLICES_THIN nthin, and the window holds at
+ *   least NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW coefficients; in the form
+ *   given by NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL (0: form (a), 1: form (b)).
+ *
+ * PROVISIONAL (2026-12): measured on one sandbox machine only (Xeon with
+ * AVX512-IFMA, 2 cores, noisy), to be fitted on several machines.
+ *
+ * Products, old dispatcher against new, interleaved, best of two runs each:
+ * 30-, 50- and 60-bit primes; short operand m x k with (m, k) in {4, ..., 128}^2
+ * (12 pairs), nthin in {1, 2, k/4, k/2, k, 2k}, lenshort in {2, 8, 32, 128},
+ * lenlong / lenshort in {1, 2, 4, 8, 64}, the long operand on either side.
+ * The rule first tried (the ratio, the dimensions and two slices only) took
+ * 1681 of these shapes, 313 of them slower (below 0.9x; 231 below 0.8x,
+ * worst 0.15x), with three causes:
+ * - a vector, for which the old dispatcher calls FLINT's nmod_poly_mat_mul,
+ *   much faster than its rules for other thin shapes: two slices make a
+ *   product with two columns, geometric mean 0.85x (0.64x for inner
+ *   dimension 8), and lenshort 8 at 60 bits gave 0.43x to 0.56x;
+ * - nthin above k/4, where there are few slices: the transforms of the
+ *   columns of the long operand and of the result, and the pointwise
+ *   products, grow by up to 1.5x, the transforms of the short operand
+ *   remain the main gain;
+ * - lenshort = 2 with nthin above k/8 (slices of length 4).
+ * With the rule below, on the same data: 925 shapes, 32 below 0.9x, 9 below
+ * 0.8x (worst 0.69x), 526 above 1.5x, geometric mean of the ratios 2.1x;
+ * each condition matters: without it, 25 to 54 of the shapes are below
+ * 0.8x. A second pass with the rule below in the library (the shapes of
+ * smaller cost): 895 shapes, 38 below 0.9x, 10 below 0.8x (worst 0.61x;
+ * reproducible: 8x64 by 64x16 of lengths 128 and 8192 at 50 and 60 bits,
+ * 0.62x to 0.71x), 498 above 1.5x, geometric mean 2.06x; on 200 shapes
+ * outside the rule, i.e. the same code, the ratios ranged from 0.71 to 1.51
+ * (10 below 0.8x: the noise of the machine).
+ *
+ * Middle products, same protocol, through nmod_poly_mat_mulmid: short
+ * operand 16x16 to 128x128, 16x128 and 128x16, nthin in {1, 2, k/4, k/2, k,
+ * 2k}, lenshort in {8, 16, 32, 128} (and 4 at 60 bits), lenlong / lenshort
+ * in {2, 4, 8, 64}, windows [0, lenlong) and [lenlong / 2, lenlong) for the
+ * long operand of length lenlong, on either side; the balanced shapes
+ * (nlo = L, len1 = L + 1, len2 = 2 L) were checked not to enter the rule.
+ * The rule first tried (window, lenshort, dimensions) took 785 shapes of a
+ * first pass at 30 and 50 bits, 44 below 0.8x (worst 0.49x), most of them
+ * with nthin >= k (geometric mean 0.72x for nthin = 2k, lenshort = 128).
+ * With nthin <= k/2 added, a second pass took 2302 shapes, 112 below 0.8x
+ * (worst 0.30x), most with a window of 32 or 64 coefficients, where the
+ * other routines (Vandermonde, products of coefficients) are fast and the
+ * slices do not pay. With the window of at least 128 coefficients: 1582
+ * shapes, 78 below 0.9x, 29 below 0.8x (worst 0.58x), 974 above 1.5x,
+ * geometric mean 2.24x (on 200 shapes outside the rule, the ratios ranged
+ * from 0.84 to 1.16). Requiring four slices instead of a minimal window
+ * would leave 40 shapes below 0.8x and lose 241 of those above 1.5x. On a
+ * second measurement of these 29 shapes, 11 stay below 0.8x (down to
+ * 0.67x), left for the fit on several machines: a short operand 128x16 or
+ * 16x128 with lenshort = 128 and 2 to 4 slices; 1x16 by 16x16 at 60 bits
+ * with lenshort 4 to 8; a short operand 16x128 with nthin = k/2. */
+#ifndef NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
+# define NMOD_POLY_MAT_SLICES_LENGTH_FACTOR 2
+#endif
+#ifndef NMOD_POLY_MAT_SLICES_MIN_COUNT
+# define NMOD_POLY_MAT_SLICES_MIN_COUNT 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_RATIO
+# define NMOD_POLY_MAT_MUL_SLICES_RATIO 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_DIM
+# define NMOD_POLY_MAT_MUL_SLICES_DIM 8
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_THIN
+# define NMOD_POLY_MAT_MUL_SLICES_THIN 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_LEN
+# define NMOD_POLY_MAT_MUL_SLICES_LEN 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT
+# define NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT 8
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_DIM
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_DIM 16
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LEN
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN 8
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE 32
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN 8
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE 4
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_DIM
+# define NMOD_POLY_MAT_MULMID_SLICES_DIM 16
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_THIN
+# define NMOD_POLY_MAT_MULMID_SLICES_THIN 2
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW
+# define NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW 128
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL
+# define NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL 0
+#endif
+
+/* the slice length of the products by slices (see above) */
+static inline slong
+_nmod_poly_mat_mul_slices_length(slong lenshort, slong lenlong, slong nthin, slong k)
+{
+    const slong d = NMOD_POLY_MAT_SLICES_LENGTH_FACTOR * lenshort;
+    const slong dk = (nthin * lenlong + k - 1) / FLINT_MAX(k, 1);
+    return FLINT_MAX(FLINT_MAX(d, dk), 1);
+}
+
+/* the slice length of the middle products by slices (see above) */
+static inline slong
+_nmod_poly_mat_mulmid_slices_length(slong lenshort)
+{
+    return FLINT_MAX(NMOD_POLY_MAT_SLICES_LENGTH_FACTOR * lenshort, 1);
+}
+
+/* the rule of nmod_poly_mat_multiply (see above) for a long operand on a
+ * given side, the short operand having dimensions sdim1 and sdim2: the slice
+ * length, or 0 */
+static inline slong
+_nmod_poly_mat_mul_slices_wanted_side(slong lenshort, slong lenlong,
+                                      slong sdim1, slong sdim2,
+                                      slong nthin, slong k, ulong modulus)
+{
+    const slong sdim = FLINT_MIN(sdim1, sdim2);
+    slong d, e;
+
+    if (lenlong < NMOD_POLY_MAT_MUL_SLICES_RATIO * lenshort
+        || sdim < NMOD_POLY_MAT_MUL_SLICES_DIM
+        || k < NMOD_POLY_MAT_MUL_SLICES_THIN * nthin
+        || (lenshort < NMOD_POLY_MAT_MUL_SLICES_LEN
+            && k < NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT * nthin))
+        return 0;
+
+    d = _nmod_poly_mat_mul_slices_length(lenshort, lenlong, nthin, k);
+    e = (lenlong + d - 1) / d;
+    if (e < NMOD_POLY_MAT_SLICES_MIN_COUNT)
+        return 0;
+
+    if (nthin == 1
+        && (sdim < NMOD_POLY_MAT_MUL_SLICES_VEC_DIM
+            || e < NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT
+            || lenshort < ((FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS)
+                           ? NMOD_POLY_MAT_MUL_SLICES_VEC_LEN
+                           : NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE)))
+        return 0;
+
+    return d;
+}
+
+/* the rule of nmod_poly_mat_multiply (see above), for len1, len2 >= 1: the
+ * slice length d if the product goes by slices, with *rows = 0 for slices of
+ * the columns of the right operand and 1 for the rows of the left one;
+ * otherwise 0 */
+static inline slong
+_nmod_poly_mat_mul_slices_wanted(int * rows, slong m, slong k, slong n,
+                                 slong len1, slong len2, ulong modulus)
+{
+    *rows = (len2 < len1);
+    if (*rows)
+        return _nmod_poly_mat_mul_slices_wanted_side(len2, len1, k, n, m, k, modulus);
+    return _nmod_poly_mat_mul_slices_wanted_side(len1, len2, m, k, n, k, modulus);
+}
+
+/* the rule of _nmod_poly_mat_mulmid (see above), for len1, len2 >= 1 and
+ * nlo < nhi: the slice length d if the middle product goes by slices, with
+ * *rows as above; otherwise 0 */
+static inline slong
+_nmod_poly_mat_mulmid_slices_wanted(int * rows, slong m, slong k, slong n,
+                                    slong len1, slong len2, slong nlo, slong nhi,
+                                    ulong modulus)
+{
+    const slong lenshort = FLINT_MIN(len1, len2);
+    const slong minlen = (FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS)
+                         ? NMOD_POLY_MAT_MULMID_SLICES_LEN
+                         : NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE;
+    const slong d = _nmod_poly_mat_mulmid_slices_length(lenshort);
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    *rows = (len2 < len1);
+    if (lenshort < minlen || nhi - nlo < NMOD_POLY_MAT_SLICES_MIN_COUNT * d
+        || nhi - nlo < NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW)
+        return 0;
+    if ((*rows ? FLINT_MIN(k, n) : FLINT_MIN(m, k)) < NMOD_POLY_MAT_MULMID_SLICES_DIM
+        || k < NMOD_POLY_MAT_MULMID_SLICES_THIN * (*rows ? m : n))
+        return 0;
+    return d;
+}
+
 /* ------------------------------------------------------------------------ */
 /* a few functions to help tests/profiles be more complete                  */
 /* ------------------------------------------------------------------------ */

@@ -183,7 +183,7 @@ void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
     /* E and S are no longer used once T is computed, so that res may alias
      * pmat1 or pmat2 */
     nmod_poly_mat_init(T, pmat1->r, n * e, pmat1->modulus);
-    _nmod_poly_mat_mulmid(T, pmat1, len1, E, sl, len1 - 1, len1 - 1 + d);
+    _nmod_poly_mat_mulmid_dispatch(T, pmat1, len1, E, sl, len1 - 1, len1 - 1 + d);
     _nmod_poly_mat_view_clear(E);
     if (s < 0)
         nmod_poly_mat_clear(S);
@@ -233,7 +233,7 @@ void _nmod_poly_mat_mulmid_slices_rows(nmod_poly_mat_t res,
     }
 
     nmod_poly_mat_init(T, m * e, pmat2->c, pmat1->modulus);
-    _nmod_poly_mat_mulmid(T, E, sl, pmat2, len2, len2 - 1, len2 - 1 + d);
+    _nmod_poly_mat_mulmid_dispatch(T, E, sl, pmat2, len2, len2 - 1, len2 - 1 + d);
     _nmod_poly_mat_view_clear(E);
     if (s < 0)
         nmod_poly_mat_clear(S);
@@ -326,6 +326,45 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
                            const nmod_poly_mat_t pmat1, slong len1,
                            const nmod_poly_mat_t pmat2, slong len2,
                            slong nlo, slong nhi)
+{
+    int rows;
+    slong d;
+
+    /* zero matrices or empty target coefficient indices */
+    if (len1 == 0 || len2 == 0 || nlo >= nhi)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    /* a short operand and a long one: by slices of the long one (see
+     * impl.h), before the products of coefficient matrices, which take the
+     * shorter operands */
+    d = _nmod_poly_mat_mulmid_slices_wanted(&rows, pmat1->r, pmat1->c, pmat2->c,
+                                            len1, len2, nlo, nhi, pmat1->modulus);
+    if (d > 0)
+    {
+#if NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL
+        if (rows)
+            _nmod_poly_mat_mulmid_mul_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        else
+            _nmod_poly_mat_mulmid_mul_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+#else
+        if (rows)
+            _nmod_poly_mat_mulmid_slices_rows(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+        else
+            _nmod_poly_mat_mulmid_slices_columns(res, pmat1, len1, pmat2, len2, nlo, nhi, d);
+#endif
+        return;
+    }
+
+    _nmod_poly_mat_mulmid_dispatch(res, pmat1, len1, pmat2, len2, nlo, nhi);
+}
+
+void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2, slong len2,
+                                    slong nlo, slong nhi)
 {
     /* zero matrices or empty target coefficient indices */
     if (len1 == 0 || len2 == 0 || nlo >= nhi)

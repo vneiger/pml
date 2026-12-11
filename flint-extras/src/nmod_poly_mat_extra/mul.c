@@ -42,7 +42,8 @@ void _nmod_poly_mat_mul_slices_columns(nmod_poly_mat_t res,
      * longer used once T is computed, so that res may alias pmat2 */
     _nmod_poly_mat_view_init_slices_columns(E, pmat2, e, 0, d, d, len2);
     nmod_poly_mat_init(T, pmat1->r, n * e, pmat1->modulus);
-    nmod_poly_mat_multiply(T, pmat1, E);
+    _nmod_poly_mat_multiply_dispatch(T, pmat1, nmod_poly_mat_max_length(pmat1),
+                                     E, nmod_poly_mat_max_length(E));
     _nmod_poly_mat_view_clear(E);
 
     orders = (slong *) flint_malloc(n * sizeof(slong));
@@ -73,7 +74,8 @@ void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
     /* E = the x^d-adic expansion of pmat1 by rows, as a view */
     _nmod_poly_mat_view_init_slices_rows(E, pmat1, e, 0, d, d, len1);
     nmod_poly_mat_init(T, m * e, pmat2->c, pmat1->modulus);
-    nmod_poly_mat_multiply(T, E, pmat2);
+    _nmod_poly_mat_multiply_dispatch(T, E, nmod_poly_mat_max_length(E),
+                                     pmat2, nmod_poly_mat_max_length(pmat2));
     _nmod_poly_mat_view_clear(E);
 
     orders = (slong *) flint_malloc(m * sizeof(slong));
@@ -91,11 +93,40 @@ void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
 
 void nmod_poly_mat_multiply(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2)
 {
-    slong len1 = nmod_poly_mat_max_length(pmat1);
-    slong len2 = nmod_poly_mat_max_length(pmat2);
+    const slong len1 = nmod_poly_mat_max_length(pmat1);
+    const slong len2 = nmod_poly_mat_max_length(pmat2);
 
+    /* products by slices of the long operand (see impl.h), before the exit
+     * of _nmod_poly_mat_multiply_dispatch for a vector operand, which they
+     * concern first; not for zero or constant operands, nor for an inner
+     * dimension 1 */
+    if (len1 >= 2 && len2 >= 2 && pmat1->c >= 2)
+    {
+        int rows;
+        const slong d = _nmod_poly_mat_mul_slices_wanted(&rows, pmat1->r, pmat1->c,
+                                                         pmat2->c, len1, len2,
+                                                         pmat1->modulus);
+        if (d > 0)
+        {
+            if (rows)
+                _nmod_poly_mat_mul_slices_rows(res, pmat1, len1, pmat2, d);
+            else
+                _nmod_poly_mat_mul_slices_columns(res, pmat1, pmat2, len2, d);
+            return;
+        }
+    }
+
+    _nmod_poly_mat_multiply_dispatch(res, pmat1, len1, pmat2, len2);
+}
+
+void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
+                                      const nmod_poly_mat_t pmat1, slong len1,
+                                      const nmod_poly_mat_t pmat2, slong len2)
+{
     /* TODO once available, call multiply with constant */
-    /* TODO once available, call mat-vec | vec-mat multiply */
+    /* TODO mat-vec and vec-mat products whose operands have lengths of the
+     * same order go to FLINT's nmod_poly_mat_mul below (those with a short
+     * matrix and a long vector go by slices in nmod_poly_mat_multiply) */
 
     if (len1 == 0 || len2 == 0)
     {
@@ -116,15 +147,17 @@ void nmod_poly_mat_multiply(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, co
     {
         nmod_poly_mat_t tmp;
         nmod_poly_mat_init(tmp, pmat1->r, pmat2->c, pmat1->modulus);
-        nmod_poly_mat_multiply(tmp, pmat1, pmat2);
+        _nmod_poly_mat_multiply_dispatch(tmp, pmat1, len1, pmat2, len2);
         nmod_poly_mat_swap_entrywise(res, tmp);
         nmod_poly_mat_clear(tmp);
         return;
     }
 
     /* from here, all dimensions and lengths are >= 2 */
-    /* TODO thresholds essentially tuned from square cases
-     * -> would be safe to check that they are ok for fat vectors */
+    /* TODO thresholds essentially tuned from square cases; the products of
+     * a short operand by a long one with few columns (or rows) now go by
+     * slices (nmod_poly_mat_multiply), but other unbalanced shapes, e.g. few
+     * columns and lengths of the same order, remain to be checked */
     /* TODO see impact of FLINT+BLAS on thresholds */
 
     /*
