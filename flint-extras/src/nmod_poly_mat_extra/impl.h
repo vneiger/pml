@@ -292,6 +292,25 @@ void _nmod_poly_mat_pmintbasis_krylov_leaf(nmod_poly_mat_t P, slong * shift,
 void _nmod_poly_mat_evaluate_mul_columns(nmod_mat_t R, const nmod_poly_mat_t P,
                                          const nmod_mat_t V, nn_srcptr pts);
 
+/* R[i] = P(z q^i) E[i] for 0 <= i < npts, with q = r^2, by blocks of s >= 1
+ * consecutive points (the last one may be shorter): in each block, the values
+ * E[i] are interpolated at the points of the block (geometric interpolation,
+ * then the variable is scaled by the first point of the block), these
+ * interpolants, side by side, are multiplied by P, and each block of the
+ * product is evaluated at the points of the block. For P of size m x k and
+ * degree deg, this interpolates k n entries and evaluates m n entries per
+ * block, of lengths at most s and deg + s, and multiplies P by a
+ * k x (n ceil(npts / s)) matrix of length at most s, by groups of about
+ * 2 max(m, k) / n blocks (one product per group). E[i] is k x n and R[i] is
+ * m x n (both initialized, possibly windows), and R must not alias E. z and r
+ * must be nonzero, and 1, q, ..., q^(min(s, npts) - 1) pairwise distinct
+ * (interpolant_basis_geometric.c) */
+void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
+                                                  const nmod_poly_mat_t P,
+                                                  const nmod_mat_struct * E,
+                                                  ulong z, ulong r,
+                                                  slong npts, slong s);
+
 /* Whether the residual of an interpolant basis with m rows and n columns per
  * point is computed from the coefficients of the first basis
  * (_nmod_poly_mat_evaluate_mul_columns) rather than by one evaluation of it
