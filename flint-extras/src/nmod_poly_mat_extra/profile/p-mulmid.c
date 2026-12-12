@@ -23,6 +23,7 @@
 #include "nmod_poly_extra.h"
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_multiply.h"
+#include "nmod_poly_mat_extra/impl.h"  /* middle products by slices */
 
 typedef struct
 {
@@ -116,6 +117,32 @@ TIME_MULMID_METHOD(mulmid_naive)
 TIME_MULMID_METHOD(mulmid_geometric)
 #endif
 
+/* the internal routines of _nmod_poly_mat_mulmid (see impl.h): the middle
+ * products by slices, forms (a) and (b), with the slice length of the
+ * dispatcher (from the length of the shorter operand: of pmat1 by columns,
+ * of pmat2 by rows), and the dispatcher without them */
+#define _MULMID_SLICES(fun, lenshort)                                          \
+static void                                                                   \
+_nmod_poly_mat_##fun##_default(nmod_poly_mat_t res,                           \
+                               const nmod_poly_mat_t pmat1, slong len1,       \
+                               const nmod_poly_mat_t pmat2, slong len2,       \
+                               slong nlo, slong nhi)                          \
+{                                                                             \
+    _nmod_poly_mat_##fun(res, pmat1, len1, pmat2, len2, nlo, nhi,             \
+                         _nmod_poly_mat_mulmid_slices_length(lenshort));      \
+}
+
+_MULMID_SLICES(mulmid_slices_columns, len1)
+_MULMID_SLICES(mulmid_slices_rows, len2)
+_MULMID_SLICES(mulmid_mul_slices_columns, len1)
+_MULMID_SLICES(mulmid_mul_slices_rows, len2)
+
+TIME_MULMID_METHOD(mulmid_slices_columns_default)
+TIME_MULMID_METHOD(mulmid_slices_rows_default)
+TIME_MULMID_METHOD(mulmid_mul_slices_columns_default)
+TIME_MULMID_METHOD(mulmid_mul_slices_rows_default)
+TIME_MULMID_METHOD(mulmid_dispatch)
+
 #if (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR >= 6)
 void time_mulmid_geometric_precomp(time_args targs, flint_rand_t state)
 {
@@ -170,22 +197,24 @@ int main(int argc, char ** argv)
     flint_rand_init(state);
     flint_rand_set_seed(state, time(NULL), time(NULL)+129384125L);
 
-    // bench functions
-#if (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR >= 6)
-    const slong nfuns = 4;
+    // bench functions (NULL: not available)
+    const slong nfuns = 9;
     typedef void (*timefun) (time_args, flint_rand_t);
     const timefun funs[] = {
         time_mulmid,                              // 0
         time_mulmid_naive,                        // 1
+#if (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR >= 6)
         time_mulmid_geometric,                    // 2
         time_mulmid_geometric_precomp,            // 3
 #else
-    const slong nfuns = 2;
-    typedef void (*timefun) (time_args, flint_rand_t);
-    const timefun funs[] = {
-        time_mulmid,                              // 0
-        time_mulmid_naive,                        // 1
+        NULL,                                     // 2
+        NULL,                                     // 3
 #endif
+        time_mulmid_slices_columns_default,       // 4
+        time_mulmid_slices_rows_default,          // 5
+        time_mulmid_mul_slices_columns_default,   // 6
+        time_mulmid_mul_slices_rows_default,      // 7
+        time_mulmid_dispatch,                     // 8
     };
 
     const char * description[] = {
@@ -193,6 +222,11 @@ int main(int argc, char ** argv)
         "#1  --> mulmid_naive                            ",
         "#2  --> mulmid_geometric                        ",
         "#3  --> mulmid_geometric_precomp                ",
+        "#4  --> _mulmid_slices_columns (a)              ",
+        "#5  --> _mulmid_slices_rows (a)                 ",
+        "#6  --> _mulmid_mul_slices_columns (b)          ",
+        "#7  --> _mulmid_mul_slices_rows (b)             ",
+        "#8  --> _mulmid_dispatch                        ",
     };
 
     if (argc == 1)  // show usage
@@ -250,7 +284,8 @@ int main(int argc, char ** argv)
         {
             for (slong fun_nb = 0; fun_nb < nfuns; fun_nb++)
             {
-                if (fun_nb >= 2 && fun_nb <= 3 && !can_use_geom)  /* geometric not feasible */
+                if (funs[fun_nb] == NULL
+                    || (fun_nb >= 2 && fun_nb <= 3 && !can_use_geom))  /* geometric not feasible */
                     flint_printf("n/a      ");
                 else
                 {
@@ -263,7 +298,8 @@ int main(int argc, char ** argv)
         }
         else
         {
-            if (ifun >= 2 && ifun <= 3 && !can_use_geom)  /* geometric not feasible */
+            if (funs[ifun] == NULL
+                || (ifun >= 2 && ifun <= 3 && !can_use_geom))  /* geometric not feasible */
                 flint_printf("n/a      ");
             else
             {

@@ -113,6 +113,26 @@ void _nmod_poly_mat_view_init_submatrix(nmod_poly_mat_t view, const nmod_poly_ma
 void _nmod_poly_mat_view_init_coeffs(nmod_poly_mat_t view, const nmod_poly_mat_t pmat,
                                      slong k, slong h);
 
+/* view = the e slices of each column of pmat (r x c), side by side: the
+ * r x (e c) matrix with, for 0 <= j < e,
+ *     view[i, b e + j] = (pmat[i, b] mod x^min(s + j d + l, h)) div x^(s + j d),
+ * i.e. slices of length at most l, starting every d coefficients from s, cut
+ * at h (s >= 0, d >= 1; they overlap if l > d). With s = 0, l = d, h = len and
+ * e = ceil(len / d), this is nmod_poly_mat_expand_columns with all orders
+ * len, without copying coefficients. */
+void _nmod_poly_mat_view_init_slices_columns(nmod_poly_mat_t view,
+                                             const nmod_poly_mat_t pmat,
+                                             slong e, slong s, slong d,
+                                             slong l, slong h);
+
+/* The same for the rows: the (e r) x c matrix with
+ *     view[a e + j, t] = (pmat[a, t] mod x^min(s + j d + l, h)) div x^(s + j d)
+ * (nmod_poly_mat_expand_rows for s = 0, l = d). */
+void _nmod_poly_mat_view_init_slices_rows(nmod_poly_mat_t view,
+                                          const nmod_poly_mat_t pmat,
+                                          slong e, slong s, slong d,
+                                          slong l, slong h);
+
 void _nmod_poly_mat_view_clear(nmod_poly_mat_t view);
 
 /* Evaluation at a geometric progression, by chunks of points
@@ -270,6 +290,22 @@ void _nmod_poly_mat_pmintbasis_krylov_leaf(nmod_poly_mat_t P, slong * shift,
 void _nmod_poly_mat_evaluate_mul_columns(nmod_mat_t R, const nmod_poly_mat_t P,
                                          const nmod_mat_t V, nn_srcptr pts);
 
+/* R[i] = P(z q^i) E[i] for 0 <= i < npts, q = r^2, by blocks of s >= 1
+ * consecutive points (the last block may be shorter). On each block, the
+ * values E[i] are interpolated, the interpolants are multiplied by P, and the
+ * product is evaluated at the points of the block. The interpolants of about
+ * 2 max(m, k) / n blocks are put side by side and multiplied by P at once.
+ * Per block, this interpolates k n entries at s points and evaluates m n
+ * entries of length at most deg(P) + s.
+ * P is m x k, E[i] is k x n and R[i] is m x n (initialized, possibly windows;
+ * R must not alias E). Requires z and r nonzero and 1, q, ...,
+ * q^(min(s, npts) - 1) pairwise distinct. (interpolant_basis_geometric.c) */
+void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
+                                                  const nmod_poly_mat_t P,
+                                                  const nmod_mat_struct * E,
+                                                  ulong z, ulong r,
+                                                  slong npts, slong s);
+
 /* Whether the residual of an interpolant basis with m rows and n columns per
  * point is computed from the coefficients of the first basis
  * (_nmod_poly_mat_evaluate_mul_columns) rather than by one evaluation of it
@@ -321,6 +357,63 @@ _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(slong m, slong n,
     const double y = (double) (deg + 1);
     /* n^(3/2) (deg + 1) <= c m, squared */
     return (double) n * n * n * y * y <= c * c * (double) m * (double) m;
+}
+
+/* Block length of the residual by blocks in pmintbasis_geometric
+ * (_nmod_poly_mat_evaluate_mul_geometric_blocks), tried before the rule
+ * above: s = c (deg + 1) for deg = deg(P1), with
+ * c = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR, if
+ * - K n <= m, K = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS: with few
+ *   columns, the blocks multiply P1 by about m/2 columns, instead of
+ *   evaluating its m^2 entries at the d2 points;
+ * - deg + 1 >= NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN (_LARGE above
+ *   NMOD_POLY_MAT_MULMID_COEFFS_BITS bits): for smaller degrees, the
+ *   coefficients path is faster;
+ * - the d2 points of the node hold at least B blocks, B s <= d2, with
+ *   B = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT (_LARGE above
+ *   NMOD_POLY_MAT_MULMID_COEFFS_BITS bits).
+ * Returns s, or 0 if a condition fails.
+ *
+ * Fitted 2026-12-11 on Zen 4, Ice Lake, Cascade Lake and Apple M4 Max, on
+ * 1164 shapes of the residual step (30-, 50- and 60-bit primes, block factors
+ * 1, 2 and 4): the rule takes 1.10 times the time of the fastest of the three
+ * methods on average up to 52 bits and 1.09 above, against 1.51 and 1.64 for
+ * the choice between coefficients and evaluations alone. Details in the
+ * commit messages that introduced and fitted this rule. */
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR 2
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS 16
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN 12
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE 6
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT 2
+#endif
+#ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT_LARGE
+# define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT_LARGE 3
+#endif
+
+static inline slong
+_nmod_poly_mat_pmintbasis_geometric_block_length(slong m, slong n, slong deg,
+                                                 slong d2, ulong modulus)
+{
+    const int small = (FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS);
+    const slong len = small ? NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN
+                            : NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE;
+    const slong cnt = small ? NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT
+                            : NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT_LARGE;
+    const slong s = NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR * (deg + 1);
+
+    if (n < 1 || NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS * n > m
+            || deg + 1 < len || s < 1 || cnt * s > d2)
+        return 0;
+    return s;
 }
 
 /* The order up to which pmbasis calls mbasis directly (its base case), for
@@ -499,6 +592,332 @@ _nmod_poly_mat_relation_basis_popov_max_ops(slong m, slong D)
     return (b >= (double) WORD_MAX) ? WORD_MAX : (slong) b;
 }
 
+
+/* ------------------------------------------------------------------------ */
+/* products and middle products by slices (mul.c, mulmid.c)                 */
+/* ------------------------------------------------------------------------ */
+
+/* Why slices: for A (m x k, length len1) times B (k x n, length len2) with
+ * B much longer than A and few columns, the evaluation-based routines
+ * transform the m k entries of A at the length of the product, about
+ * len1 + len2, although A is short. Cutting each column of B into e slices
+ * of length d, put side by side, gives one product of A by a k x (n e)
+ * matrix of length d, at transform length about len1 + d; the pieces are
+ * then added back with their overlaps. The slices are views of B, not
+ * copies. By rows, symmetrically, for A much longer than B with few rows:
+ * an (m e) x k matrix of slices times B.
+ * The routines below are correct for any operands, but efficient only with
+ * the long operand on their side. For a long vector, they use several times
+ * the memory of FLINT's nmod_poly_mat_mul, which the dispatcher calls
+ * otherwise (3 to 7 times on the few shapes measured, 2026-12). */
+
+/* res = pmat1 * pmat2 by slices of length d >= 1 of the columns of pmat2,
+ * whose entries have length at most len2: one product of pmat1 by the
+ * k x (n e) matrix of slices, e = ceil(len2 / d), then
+ * nmod_poly_mat_compress_columns. res may alias pmat1 or pmat2. */
+void _nmod_poly_mat_mul_slices_columns(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong d);
+
+/* res = pmat1 * pmat2 by slices of length d >= 1 of the rows of pmat1, whose
+ * entries have length at most len1: one product of the (m e) x k matrix of
+ * slices by pmat2, e = ceil(len1 / d), then nmod_poly_mat_compress_rows. res
+ * may alias pmat1 or pmat2. */
+void _nmod_poly_mat_mul_slices_rows(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2,
+                                    slong d);
+
+/* Middle products res = (pmat1 * pmat2 mod x^nhi) div x^nlo by slices of
+ * length d >= 1 of the long operand, with the contract of
+ * _nmod_poly_mat_mulmid (entries of length at most len1 and len2, any
+ * window, res may alias pmat1 or pmat2). Below, pmat1 is short, pmat2 is
+ * long, nhi is reduced to len1 + len2 - 1 and L = nhi - nlo; the _rows
+ * versions exchange the roles of the operands.
+ *
+ * (a) _nmod_poly_mat_mulmid_slices_columns/_rows: the window is cut into
+ * e = ceil(L / d) pieces of length d. Piece j is a middle product of pmat1
+ * by the slice of pmat2 of length d + len1 - 1 starting at
+ * nlo + j d - (len1 - 1), at the window [len1 - 1, len1 - 1 + d). All pieces
+ * come from one middle product of pmat1 by these overlapping slices side by
+ * side. The slices are views of pmat2, except if nlo < len1 - 1: the first
+ * slices then start at negative indices, and all slices are taken from a
+ * shifted copy of pmat2 mod x^nhi.
+ *
+ * (b) _nmod_poly_mat_mulmid_mul_slices_columns/_rows: drop the coefficients of
+ * pmat2 below nlo - (len1 - 1) and from nhi (a view), multiply by
+ * _nmod_poly_mat_mul_slices_columns, and keep the window.
+ *
+ * Both transform at length about d + len1. (a) has fewer slices; (b) avoids
+ * the copy of (a) for low windows. */
+void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
+                                          const nmod_poly_mat_t pmat1, slong len1,
+                                          const nmod_poly_mat_t pmat2, slong len2,
+                                          slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_slices_rows(nmod_poly_mat_t res,
+                                       const nmod_poly_mat_t pmat1, slong len1,
+                                       const nmod_poly_mat_t pmat2, slong len2,
+                                       slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
+                                              const nmod_poly_mat_t pmat1, slong len1,
+                                              const nmod_poly_mat_t pmat2, slong len2,
+                                              slong nlo, slong nhi, slong d);
+
+void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
+                                           const nmod_poly_mat_t pmat1, slong len1,
+                                           const nmod_poly_mat_t pmat2, slong len2,
+                                           slong nlo, slong nhi, slong d);
+
+/* nmod_poly_mat_multiply and _nmod_poly_mat_mulmid without the slices, for
+ * operands whose entries have length at most len1 and len2 (the rules use
+ * these lengths). The routines by slices call them, so that a sliced
+ * operand is never sliced again. */
+void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
+                                      const nmod_poly_mat_t pmat1, slong len1,
+                                      const nmod_poly_mat_t pmat2, slong len2);
+
+void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
+                                    const nmod_poly_mat_t pmat1, slong len1,
+                                    const nmod_poly_mat_t pmat2, slong len2,
+                                    slong nlo, slong nhi);
+
+/* Rules of nmod_poly_mat_multiply and _nmod_poly_mat_mulmid for the slices,
+ * for an m x k matrix of length len1 times a k x n matrix of length len2.
+ * The long operand is the right one (slices of columns) if len1 <= len2,
+ * the left one (slices of rows) otherwise. Notation: lenshort and lenlong
+ * are the two lengths, nthin is the number of columns (resp. rows) of the
+ * long operand, sdim the smaller dimension of the short operand, and a
+ * "large" modulus has more than NMOD_POLY_MAT_MULMID_COEFFS_BITS (52) bits,
+ * where nmod_mat_mul has no SIMD kernel in FLINT. Default values in
+ * parentheses.
+ *
+ * Product. Slice length d = max(c lenshort, ceil(nthin lenlong / k)), the
+ * second term keeping the matrix of slices at most about k x k, with
+ * c = NMOD_POLY_MAT_SLICES_LENGTH_FACTOR (2), or
+ * NMOD_POLY_MAT_MUL_SLICES_LENGTH_FACTOR_LARGE (1) for a large modulus, or
+ * NMOD_POLY_MAT_MUL_SLICES_VEC_LENGTH_FACTOR (1) for a vector (nthin = 1).
+ * By slices if all of these hold:
+ * - lenlong >= NMOD_POLY_MAT_MUL_SLICES_RATIO (2) lenshort;
+ * - sdim >= NMOD_POLY_MAT_MUL_SLICES_DIM (8);
+ * - k >= NMOD_POLY_MAT_MUL_SLICES_THIN (2) nthin;
+ * - lenshort >= NMOD_POLY_MAT_MUL_SLICES_LEN (4), or
+ *   k >= NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT (16) nthin;
+ * - at least NMOD_POLY_MAT_SLICES_MIN_COUNT (2) slices;
+ * - for a vector: sdim >= NMOD_POLY_MAT_MUL_SLICES_VEC_DIM (16), at least
+ *   NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT (4) slices, and
+ *   lenshort >= NMOD_POLY_MAT_MUL_SLICES_VEC_LEN (4), or
+ *   NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE (16; 4 on aarch64) for a large
+ *   modulus.
+ *
+ * Middle product. Slice length d = NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
+ * lenshort. By slices if all of these hold, with nhi reduced to
+ * len1 + len2 - 1:
+ * - the window holds at least NMOD_POLY_MAT_SLICES_MIN_COUNT slices and
+ *   NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW (128) coefficients;
+ * - sdim >= NMOD_POLY_MAT_MULMID_SLICES_DIM (8);
+ * - k >= NMOD_POLY_MAT_MULMID_SLICES_THIN (2) nthin;
+ * - lenshort >= NMOD_POLY_MAT_MULMID_SLICES_LEN (8; _LEN_LARGE: 4) by
+ *   columns, NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS (4; _LEN_ROWS_LARGE: 2) by
+ *   rows. The bound is lower by rows because the products of coefficient
+ *   matrices (_nmod_poly_mat_mulmid_coeffs), which win for the shortest
+ *   operands, only exist for a short left operand.
+ * Form (b) is used for the low windows (nlo < lenshort - 1) if
+ * NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL (1), and for all windows if
+ * NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL (0); form (a) otherwise.
+ *
+ * Fitted 2026-12-11 on Zen 4 and Ice Lake (with the IFMA kernel of
+ * nmod_mat_mul), Cascade Lake and Apple M4 Max (without), one thread,
+ * 30-, 50- and 60-bit primes, about 9400 products and 6900 middle products
+ * per machine. Time of the rule's choice over the fastest variant, geometric
+ * mean per machine and modulus: 1.06 to 1.12 for products, 1.13 to 1.20 for
+ * middle products (1.34 on Cascade Lake at 50 bits). Shapes taken by the
+ * slices but more than 1.25 times slower than without: 63 of 4073 products,
+ * 38 of 2033 middle products. Threads are not taken into account: at 4
+ * threads, up to 52 bits, the gain of the slices drops from 3.5x to 2.0x
+ * (products) and from 3.2x to 1.7x (middle products). Details, and the first
+ * rule (fitted on one machine), in the commit messages. */
+#ifndef NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
+# define NMOD_POLY_MAT_SLICES_LENGTH_FACTOR 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_LENGTH_FACTOR_LARGE
+# define NMOD_POLY_MAT_MUL_SLICES_LENGTH_FACTOR_LARGE 1
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LENGTH_FACTOR
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_LENGTH_FACTOR 1
+#endif
+#ifndef NMOD_POLY_MAT_SLICES_MIN_COUNT
+# define NMOD_POLY_MAT_SLICES_MIN_COUNT 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_RATIO
+# define NMOD_POLY_MAT_MUL_SLICES_RATIO 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_DIM
+# define NMOD_POLY_MAT_MUL_SLICES_DIM 8
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_THIN
+# define NMOD_POLY_MAT_MUL_SLICES_THIN 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_LEN
+# define NMOD_POLY_MAT_MUL_SLICES_LEN 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT
+# define NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT 16
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_DIM
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_DIM 16
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LEN
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE
+# if defined(__aarch64__)
+#  define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE 4
+# else
+#  define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE 16
+# endif
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN 8
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE 4
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS 4
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS_LARGE
+# define NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS_LARGE 2
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_DIM
+# define NMOD_POLY_MAT_MULMID_SLICES_DIM 8
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_THIN
+# define NMOD_POLY_MAT_MULMID_SLICES_THIN 2
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW
+# define NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW 128
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL
+# define NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL 0
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL
+# define NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL 1
+#endif
+
+/* the slice length of the products by slices (see above) */
+static inline slong
+_nmod_poly_mat_mul_slices_length(slong lenshort, slong lenlong, slong nthin, slong k,
+                                 ulong modulus)
+{
+    const slong c = (nthin == 1) ? NMOD_POLY_MAT_MUL_SLICES_VEC_LENGTH_FACTOR
+                    : ((FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS)
+                       ? NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
+                       : NMOD_POLY_MAT_MUL_SLICES_LENGTH_FACTOR_LARGE);
+    const slong d = c * lenshort;
+    const slong dk = (nthin * lenlong + k - 1) / FLINT_MAX(k, 1);
+    return FLINT_MAX(FLINT_MAX(d, dk), 1);
+}
+
+/* the slice length of the middle products by slices (see above) */
+static inline slong
+_nmod_poly_mat_mulmid_slices_length(slong lenshort)
+{
+    return FLINT_MAX(NMOD_POLY_MAT_SLICES_LENGTH_FACTOR * lenshort, 1);
+}
+
+/* the rule of nmod_poly_mat_multiply (see above) for a long operand on a
+ * given side, the short operand having dimensions sdim1 and sdim2: the slice
+ * length, or 0 */
+static inline slong
+_nmod_poly_mat_mul_slices_wanted_side(slong lenshort, slong lenlong,
+                                      slong sdim1, slong sdim2,
+                                      slong nthin, slong k, ulong modulus)
+{
+    const slong sdim = FLINT_MIN(sdim1, sdim2);
+    slong d, e;
+
+    if (lenlong < NMOD_POLY_MAT_MUL_SLICES_RATIO * lenshort
+        || sdim < NMOD_POLY_MAT_MUL_SLICES_DIM
+        || k < NMOD_POLY_MAT_MUL_SLICES_THIN * nthin
+        || (lenshort < NMOD_POLY_MAT_MUL_SLICES_LEN
+            && k < NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT * nthin))
+        return 0;
+
+    d = _nmod_poly_mat_mul_slices_length(lenshort, lenlong, nthin, k, modulus);
+    e = (lenlong + d - 1) / d;
+    if (e < NMOD_POLY_MAT_SLICES_MIN_COUNT)
+        return 0;
+
+    if (nthin == 1
+        && (sdim < NMOD_POLY_MAT_MUL_SLICES_VEC_DIM
+            || e < NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT
+            || lenshort < ((FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS)
+                           ? NMOD_POLY_MAT_MUL_SLICES_VEC_LEN
+                           : NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE)))
+        return 0;
+
+    return d;
+}
+
+/* the rule of nmod_poly_mat_multiply (see above), for len1, len2 >= 1: the
+ * slice length d if the product goes by slices, with *rows = 0 for slices of
+ * the columns of the right operand and 1 for the rows of the left one;
+ * otherwise 0 */
+static inline slong
+_nmod_poly_mat_mul_slices_wanted(int * rows, slong m, slong k, slong n,
+                                 slong len1, slong len2, ulong modulus)
+{
+    *rows = (len2 < len1);
+    if (*rows)
+        return _nmod_poly_mat_mul_slices_wanted_side(len2, len1, k, n, m, k, modulus);
+    return _nmod_poly_mat_mul_slices_wanted_side(len1, len2, m, k, n, k, modulus);
+}
+
+/* the rule of _nmod_poly_mat_mulmid (see above), for len1, len2 >= 1 and
+ * nlo < nhi: the slice length d if the middle product goes by slices, with
+ * *rows as above; otherwise 0 */
+static inline slong
+_nmod_poly_mat_mulmid_slices_wanted(int * rows, slong m, slong k, slong n,
+                                    slong len1, slong len2, slong nlo, slong nhi,
+                                    ulong modulus)
+{
+    const slong lenshort = FLINT_MIN(len1, len2);
+    const int small = (FLINT_BIT_COUNT(modulus) <= NMOD_POLY_MAT_MULMID_COEFFS_BITS);
+    const slong d = _nmod_poly_mat_mulmid_slices_length(lenshort);
+    slong minlen;
+
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    *rows = (len2 < len1);
+    if (*rows)
+        minlen = small ? NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS
+                       : NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS_LARGE;
+    else
+        minlen = small ? NMOD_POLY_MAT_MULMID_SLICES_LEN
+                       : NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE;
+    if (lenshort < minlen || nhi - nlo < NMOD_POLY_MAT_SLICES_MIN_COUNT * d
+        || nhi - nlo < NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW)
+        return 0;
+    if ((*rows ? FLINT_MIN(k, n) : FLINT_MIN(m, k)) < NMOD_POLY_MAT_MULMID_SLICES_DIM
+        || k < NMOD_POLY_MAT_MULMID_SLICES_THIN * (*rows ? m : n))
+        return 0;
+    return d;
+}
+
+/* whether a middle product by slices goes by form (b), through the product
+ * by slices, rather than by form (a) (see above) */
+static inline int
+_nmod_poly_mat_mulmid_slices_via_mul(slong len1, slong len2, slong nlo)
+{
+    return NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL
+           || (NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL
+               && nlo < FLINT_MIN(len1, len2) - 1);
+}
 
 /* ------------------------------------------------------------------------ */
 /* a few functions to help tests/profiles be more complete                  */

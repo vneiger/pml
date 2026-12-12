@@ -603,5 +603,146 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         nmod_poly_mat_clear(res_true);
     }
 
+    /* the general interface on shapes around the rule of _nmod_poly_mat_mulmid
+     * for the middle products by slices (_nmod_poly_mat_mulmid_slices_wanted,
+     * applied to the operands as reduced by nmod_poly_mat_mulmid): a short and
+     * a long operand on either side, windows as in the approximant basis
+     * algorithms, starting at 0 or below the length of the short operand, or
+     * reaching past the product, entries of unequal lengths and zero
+     * entries, possibly composite moduli, aliasing; at least a quarter of
+     * them must go by slices */
+    {
+        slong nsliced = 0;
+        const slong ntests = 200 * flint_test_multiplier();
+
+        for (i = 0; i < ntests; i++)
+        {
+            const int rows = (int) n_randint(state, 2);
+            const int alias = (int) n_randint(state, 3);
+            const ulong prime = (n_randint(state, 4) == 0)
+                                ? 2 + n_randint(state, 40)   /* may be composite */
+                                : n_randprime(state, 2 + n_randint(state, 63), 1);
+            const slong lenshort = 4 + n_randint(state, 12);
+            const slong lenlong = 256 + lenshort * n_randint(state, 40);
+            /* short operand outer x inner, long operand inner x thin (by
+             * columns) or thin x inner (by rows) */
+            slong outer = 16 + n_randint(state, 8);
+            slong inner = 16 + n_randint(state, 8);
+            slong thin = 1 + n_randint(state, 3);
+            slong rdim, idim, cdim, len1, len2, nlo, nhi, r, c, d = 0;
+            int srows;
+
+            if (alias == (rows ? 1 : 2))
+                outer = inner;
+            else if (alias != 0)
+                thin = inner;
+            rdim = rows ? thin : outer;
+            idim = inner;
+            cdim = rows ? outer : thin;
+
+            switch (n_randint(state, 4))
+            {
+                case 0:   /* residual of an approximant basis */
+                    nlo = lenlong / 2;
+                    nhi = lenlong;
+                    break;
+                case 1:   /* truncated product */
+                    nlo = 0;
+                    nhi = n_randint(state, lenlong + lenshort);
+                    break;
+                case 2:   /* nlo below the length of the short operand */
+                    nlo = n_randint(state, lenshort);
+                    nhi = nlo + n_randint(state, lenlong);
+                    break;
+                default:  /* reaching past the product */
+                    nlo = n_randint(state, lenlong);
+                    nhi = lenlong + lenshort + n_randint(state, 5);
+            }
+
+            nmod_poly_mat_t pmat1, pmat2, copy1, copy2, res, res_true;
+            nmod_poly_mat_init(pmat1, rdim, idim, prime);
+            nmod_poly_mat_init(pmat2, idim, cdim, prime);
+            nmod_poly_mat_init(res, rdim, cdim, prime);
+            nmod_poly_mat_init(res_true, rdim, cdim, prime);
+            for (r = 0; r < rdim; r++)
+                for (c = 0; c < idim; c++)
+                    if (n_randint(state, 6))
+                        nmod_poly_randtest(nmod_poly_mat_entry(pmat1, r, c), state,
+                                n_randint(state, (rows ? lenlong : lenshort) + 1));
+            for (r = 0; r < idim; r++)
+                for (c = 0; c < cdim; c++)
+                    if (n_randint(state, 6))
+                        nmod_poly_randtest(nmod_poly_mat_entry(pmat2, r, c), state,
+                                n_randint(state, (rows ? lenshort : lenlong) + 1));
+            nmod_poly_mat_init_set(copy1, pmat1);
+            nmod_poly_mat_init_set(copy2, pmat2);
+
+            /* the operands seen by _nmod_poly_mat_mulmid (see
+             * nmod_poly_mat_mulmid) */
+            len1 = nmod_poly_mat_max_length(pmat1);
+            len2 = nmod_poly_mat_max_length(pmat2);
+            {
+                const slong hi = FLINT_MIN(nhi, len1 + len2 - 1);
+                if (len1 > 0 && len2 > 0 && nlo < hi)
+                {
+                    const slong h1 = FLINT_MIN(len1, hi), h2 = FLINT_MIN(len2, hi);
+                    slong k1 = 0, k2 = 0;
+                    if (h1 <= h2 && h1 <= nlo)
+                        k2 = nlo - h1 + 1;
+                    else if (h2 <= nlo)
+                        k1 = nlo - h2 + 1;
+                    d = _nmod_poly_mat_mulmid_slices_wanted(&srows, rdim, idim, cdim,
+                                                            h1 - k1, h2 - k2,
+                                                            nlo - k1 - k2, hi - k1 - k2,
+                                                            prime);
+                }
+            }
+            if (d > 0)
+                nsliced++;
+
+            if (nlo < nhi)
+            {
+                nmod_poly_mat_mul(res_true, pmat1, pmat2);
+                nmod_poly_mat_shift_right(res_true, res_true, nlo);
+                nmod_poly_mat_truncate(res_true, nhi - nlo);
+            }
+
+            nmod_poly_mat_randtest(res, state, 5);   /* stale data in the output */
+            if (alias == 1)
+            {
+                nmod_poly_mat_set(res, pmat1);
+                nmod_poly_mat_mulmid(res, res, pmat2, nlo, nhi);
+            }
+            else if (alias == 2)
+            {
+                nmod_poly_mat_set(res, pmat2);
+                nmod_poly_mat_mulmid(res, pmat1, res, nlo, nhi);
+            }
+            else
+                nmod_poly_mat_mulmid(res, pmat1, pmat2, nlo, nhi);
+
+            result = nmod_poly_mat_equal(res_true, res)
+                     && nmod_poly_mat_equal(pmat1, copy1)
+                     && nmod_poly_mat_equal(pmat2, copy2);
+
+            if (!result)
+                TEST_FUNCTION_FAIL(
+                        "by slices: prime = %wu, rdim = %wd, idim = %wd, cdim = %wd\n"
+                        "len1 = %wd, len2 = %wd, nlo = %wd, nhi = %wd, d = %wd, alias = %d\n",
+                        prime, rdim, idim, cdim, len1, len2, nlo, nhi, d, alias);
+
+            nmod_poly_mat_clear(pmat1);
+            nmod_poly_mat_clear(pmat2);
+            nmod_poly_mat_clear(copy1);
+            nmod_poly_mat_clear(copy2);
+            nmod_poly_mat_clear(res);
+            nmod_poly_mat_clear(res_true);
+        }
+
+        if (4 * nsliced < ntests)
+            TEST_FUNCTION_FAIL("by slices: only %wd shapes out of %wd go by slices\n",
+                               nsliced, ntests);
+    }
+
     TEST_FUNCTION_END(state);
 }
