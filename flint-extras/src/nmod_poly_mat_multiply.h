@@ -100,11 +100,9 @@ void nmod_poly_mat_mul_sd_fft_direct(nmod_poly_mat_t C, const nmod_poly_mat_t A,
 void nmod_poly_mat_mul_sd_fft_matmul(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat_t B);
 
 /** general interface, picks an algorithm depending on parameters
- * - a short operand times a long one with few columns (or a long one with
- *   few rows times a short one) goes by slices of the long operand: one
- *   product of the short operand by the slices side by side, whose
- *   transforms have about the length of the short operand (see the rule in
- *   nmod_poly_mat_extra/impl.h)
+ * - a short operand times a long one with few columns (or rows) is computed
+ *   by slices of the long operand, so that the transforms are only a few
+ *   times longer than the short operand (rule in nmod_poly_mat_extra/impl.h)
  * TODO thresholds to be tuned
  * TODO add function to multiply with constant
  * TODO naming "multiply" because FLINT already has "mul"
@@ -146,9 +144,8 @@ void nmod_poly_mat_mulmid(nmod_poly_mat_t res,
                           slong nlo, slong nhi);
 
 /** main interface
- * picks the fastest variant depending on parameters; a short operand and a
- * long one with few columns (or rows) go by slices of the long one (see the
- * rule in nmod_poly_mat_extra/impl.h) */
+ * picks the fastest variant depending on parameters, including slices of the
+ * long operand as in nmod_poly_mat_multiply */
 void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
                            const nmod_poly_mat_t pmat1, slong len1,
                            const nmod_poly_mat_t pmat2, slong len2,

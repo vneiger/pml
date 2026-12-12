@@ -164,11 +164,10 @@ void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
     L = nhi - nlo;
     e = (L + d - 1) / d;
 
-    /* piece j of the window, the coefficients [nlo + j d, nlo + (j+1) d), is
-     * the window [len1 - 1, len1 - 1 + d) of pmat1 times the slice of length
-     * sl of pmat2 starting at s + j d, s = nlo - (len1 - 1), the
-     * coefficients at negative indices being zero: when s < 0, the slices
-     * are those of S = x^(-s) (pmat2 mod x^nhi) starting at j d */
+    /* piece j, coefficients [nlo + j d, nlo + (j+1) d) of the product, is
+     * the window [len1 - 1, len1 - 1 + d) of pmat1 times the slice of pmat2
+     * of length sl starting at s + j d, s = nlo - (len1 - 1); if s < 0, the
+     * slices are taken from S = x^(-s) (pmat2 mod x^nhi), starting at j d */
     s = nlo - (len1 - 1);
     if (s >= 0)
         _nmod_poly_mat_view_init_slices_columns(E, pmat2, e, s, d, sl, nhi);
@@ -180,15 +179,15 @@ void _nmod_poly_mat_mulmid_slices_columns(nmod_poly_mat_t res,
         _nmod_poly_mat_view_init_slices_columns(E, S, e, 0, d, sl, nhi - s);
     }
 
-    /* E and S are no longer used once T is computed, so that res may alias
-     * pmat1 or pmat2 */
+    /* E and S are cleared before res is written: res may alias pmat1 or
+     * pmat2 */
     nmod_poly_mat_init(T, pmat1->r, n * e, pmat1->modulus);
     _nmod_poly_mat_mulmid_dispatch(T, pmat1, len1, E, sl, len1 - 1, len1 - 1 + d);
     _nmod_poly_mat_view_clear(E);
     if (s < 0)
         nmod_poly_mat_clear(S);
 
-    /* the pieces side by side (they do not overlap), the last one truncated */
+    /* the pieces, side by side (no overlap), then the last one truncated */
     orders = (slong *) flint_malloc(n * sizeof(slong));
     for (slong b = 0; b < n; b++)
         orders[b] = L;
@@ -263,8 +262,8 @@ void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
         return;
     }
 
-    /* pmat2 is replaced by a view of its useful coefficients, which the
-     * product below cannot detect as an alias of res */
+    /* the product below works on a view of pmat2, in which it cannot detect
+     * an alias of res */
     if (res == pmat1 || res == pmat2)
     {
         nmod_poly_mat_t tmp;
@@ -275,8 +274,8 @@ void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
         return;
     }
 
-    /* the coefficients of pmat2 below k2 = nlo - (len1 - 1) and from nhi do
-     * not contribute to the window; k2 < h2 since nlo < nhi <= len1 + len2 - 1 */
+    /* the coefficients of pmat2 below k2 and from h2 do not contribute to
+     * the window; k2 < h2 since nlo < nhi <= len1 + len2 - 1 */
     k2 = FLINT_MAX(0, nlo - (len1 - 1));
     h2 = FLINT_MIN(len2, nhi);
     _nmod_poly_mat_view_init_coeffs(view2, pmat2, k2, h2);
@@ -337,9 +336,8 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
         return;
     }
 
-    /* a short operand and a long one: by slices of the long one (see
-     * impl.h), before the products of coefficient matrices, which take the
-     * shorter operands */
+    /* slices of the long operand (rule in impl.h); tested before the
+     * products of coefficient matrices of the dispatcher */
     d = _nmod_poly_mat_mulmid_slices_wanted(&rows, pmat1->r, pmat1->c, pmat2->c,
                                             len1, len2, nlo, nhi, pmat1->modulus);
     if (d > 0)

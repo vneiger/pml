@@ -142,10 +142,9 @@ void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
    already-built G (see nmod_poly_mat_pmintbasis_geometric below).
    rho_start is passed down as a single field element rather than an
    index, so no point array needs to be materialized except at the base
-   case. rho_order is the multiplicative order of rho if it is less than
-   the number of points of the whole recursion, and that number otherwise:
-   the residual by blocks interpolates at s consecutive points, which must
-   be pairwise distinct, s <= rho_order. */
+   case. rho_order = min(order of rho, number of points of the top call):
+   the residual by blocks needs s <= rho_order, so that the s points of a
+   block are pairwise distinct. */
 static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
                                       slong * shift,
                                       const nmod_mat_struct * E,
@@ -218,15 +217,15 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
        (evaluation doesn't vanish automatically the way truncation does).
        In particular, the entries of P1 are not longer than G->len, as
        _nmod_poly_mat_evaluate_geometric requires. */
-    /* the residual by blocks of s consecutive points when
-       _nmod_poly_mat_pmintbasis_geometric_block_length gives s > 0 (the
-       points zeta rho^i, rho = r^2, see
-       _nmod_poly_mat_evaluate_mul_geometric_blocks); otherwise from the
-       coefficients of P1 when its degree is small
-       (_nmod_poly_mat_evaluate_mul_columns_wanted_geometric), as in
-       pmintbasis; otherwise by evaluating all its entries at the d2 points.
-       Except for the latter, the R_i are windows of Rcat = [R_0 | ... |
-       R_{d2-1}]. */
+    /* The residual, by the first method that applies (rules in impl.h):
+       - by blocks of s consecutive points, if
+         _nmod_poly_mat_pmintbasis_geometric_block_length gives s > 0 and
+         s <= rho_order;
+       - from the coefficients of P1, if its degree is small
+         (_nmod_poly_mat_evaluate_mul_columns_wanted_geometric), as in
+         pmintbasis;
+       - by evaluating all the entries of P1 at the d2 points.
+       For the first two, the R_i are windows of Rcat = [R_0 | ... | R_{d2-1}]. */
     nmod_mat_struct * R = (nmod_mat_struct *) flint_malloc(FLINT_MAX(d2, 1) * sizeof(nmod_mat_struct));
     nmod_mat_t Rcat;
     const slong deg1 = nmod_poly_mat_degree(P1);
@@ -343,8 +342,7 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
     nmod_geometric_progression_t G;
     _nmod_geometric_progression_init_function(G, r, d, mod, 1); /* 1 = evaluation only */
 
-    /* the order of rho = r^2, or d if it is at least d (pairwise distinct
-       points), see _pmintbasis_geometric_rec */
+    /* rho_order = min(order of rho = r^2, d), see _pmintbasis_geometric_rec */
     slong rho_order = 1;
     {
         const ulong rho = nmod_mul(r, r, mod);

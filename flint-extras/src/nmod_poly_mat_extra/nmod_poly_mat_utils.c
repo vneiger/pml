@@ -196,8 +196,8 @@ void _nmod_poly_mat_view_init_submatrix(nmod_poly_mat_t view, const nmod_poly_ma
                 *nmod_poly_mat_entry(pmat, ridx ? ridx[i] : i, cidx ? cidx[j] : j);
 }
 
-/* v = (p mod x^h) div x^k as a shallow copy, normalized, for an entry v of
- * a view which is zero on entry (k >= 0) */
+/* v = (p mod x^h) div x^k, normalized, as a shallow copy (k >= 0); v is an
+ * entry of a view, zero when this is called */
 static void
 _view_coeffs(nmod_poly_struct * v, const nmod_poly_struct * p, slong k, slong h)
 {
