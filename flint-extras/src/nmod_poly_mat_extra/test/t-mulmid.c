@@ -685,12 +685,9 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                 const slong hi = FLINT_MIN(nhi, len1 + len2 - 1);
                 if (len1 > 0 && len2 > 0 && nlo < hi)
                 {
-                    const slong h1 = FLINT_MIN(len1, hi), h2 = FLINT_MIN(len2, hi);
-                    slong k1 = 0, k2 = 0;
-                    if (h1 <= h2 && h1 <= nlo)
-                        k2 = nlo - h1 + 1;
-                    else if (h2 <= nlo)
-                        k1 = nlo - h2 + 1;
+                    slong k1, h1, k2, h2;
+                    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2,
+                                                          len1, len2, nlo, hi, 0);
                     d = _nmod_poly_mat_mulmid_slices_wanted(&srows, rdim, idim, cdim,
                                                             h1 - k1, h2 - k2,
                                                             nlo - k1 - k2, hi - k1 - k2,

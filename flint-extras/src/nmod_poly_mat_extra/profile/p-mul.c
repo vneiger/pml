@@ -219,7 +219,7 @@ int main(int argc, char ** argv)
         else
         {
             const timefun tfun = funs[ifun];
-            flint_printf("%-5ld%-5ld%-5ld%-5ld%-8ld%-8ld", b, ifun, dim1, dim2, dim3, len1, len2);
+            flint_printf("%-5ld%-5ld%-5ld%-5ld%-8ld%-8ld", b, dim1, dim2, dim3, len1, len2);
             time_args targs = {dim1, dim2, dim3, len1, len2, modn};
             tfun(targs, state);
         }

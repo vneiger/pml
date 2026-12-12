@@ -252,7 +252,7 @@ void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
                                               const nmod_poly_mat_t pmat2, slong len2,
                                               slong nlo, slong nhi, slong d)
 {
-    slong k2, h2;
+    slong k1, h1, k2, h2;
     nmod_poly_mat_t view2;
 
     nhi = FLINT_MIN(nhi, len1 + len2 - 1);
@@ -275,9 +275,8 @@ void _nmod_poly_mat_mulmid_mul_slices_columns(nmod_poly_mat_t res,
     }
 
     /* the coefficients of pmat2 below k2 and from h2 do not contribute to
-     * the window; k2 < h2 since nlo < nhi <= len1 + len2 - 1 */
-    k2 = FLINT_MAX(0, nlo - (len1 - 1));
-    h2 = FLINT_MIN(len2, nhi);
+     * the window; pmat1 is taken whole (k1 = 0, h1 is not used) */
+    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 2);
     _nmod_poly_mat_view_init_coeffs(view2, pmat2, k2, h2);
     _nmod_poly_mat_mul_slices_columns(res, pmat1, view2, h2 - k2, d);
     _nmod_poly_mat_view_clear(view2);
@@ -289,7 +288,7 @@ void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
                                            const nmod_poly_mat_t pmat2, slong len2,
                                            slong nlo, slong nhi, slong d)
 {
-    slong k1, h1;
+    slong k1, h1, k2, h2;
     nmod_poly_mat_t view1;
 
     nhi = FLINT_MIN(nhi, len1 + len2 - 1);
@@ -309,8 +308,8 @@ void _nmod_poly_mat_mulmid_mul_slices_rows(nmod_poly_mat_t res,
         return;
     }
 
-    k1 = FLINT_MAX(0, nlo - (len2 - 1));
-    h1 = FLINT_MIN(len1, nhi);
+    /* as above, with the roles of the operands exchanged (k2 = 0) */
+    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 1);
     _nmod_poly_mat_view_init_coeffs(view1, pmat1, k1, h1);
     _nmod_poly_mat_mul_slices_rows(res, view1, h1 - k1, pmat2, d);
     _nmod_poly_mat_view_clear(view1);
@@ -657,7 +656,8 @@ void nmod_poly_mat_mulmid(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, cons
         return;
     }
 
-    /* reductions, as views of the operands (no coefficient is copied):
+    /* reductions (_nmod_poly_mat_mulmid_reduce_operands, side 0), as views of
+     * the operands (no coefficient is copied):
      * - an operand longer than nhi is truncated at nhi;
      * - then, as in the shapes for which the routines were tuned, at most
      *   one operand drops its useless low coefficients: if len1 <= len2 and
@@ -668,15 +668,9 @@ void nmod_poly_mat_mulmid(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, cons
      * well, but it shortens the window without changing the number of
      * points of the evaluation-based routines, and the dispatch, which uses
      * nhi, then makes worse choices: e.g. 2x slower on Zen 4 for 64 x 64
-     * matrices of length 32 and the window [48, 63), modulo a 30-bit prime.
-     * One has k1 < h1 and k2 < h2. */
-    const slong h1 = FLINT_MIN(len1, nhi);
-    const slong h2 = FLINT_MIN(len2, nhi);
-    slong k1 = 0, k2 = 0;
-    if (h1 <= h2 && h1 <= nlo)
-        k2 = nlo - h1 + 1;
-    else if (h2 <= nlo)
-        k1 = nlo - h2 + 1;
+     * matrices of length 32 and the window [48, 63), modulo a 30-bit prime. */
+    slong k1, h1, k2, h2;
+    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
     const int reduce1 = (k1 > 0 || h1 < len1);
     const int reduce2 = (k2 > 0 || h2 < len2);
 
@@ -743,10 +737,10 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     /* as in nmod_poly_mat_mulmid: pmat2 is truncated at nhi, and when the
      * entries of pmat1 are not longer than those of pmat2 nor than nlo, its
      * coefficients below nlo - len1 + 1 are dropped; the products then
-     * compute the window [nlo - shift, nhi - shift) */
-    const slong h1 = FLINT_MIN(len1, nhi);
-    const slong h2 = FLINT_MIN(len2, nhi);
-    const slong k2 = (h1 <= h2 && h1 <= nlo) ? nlo - h1 + 1 : 0;
+     * compute the window [nlo - shift, nhi - shift). pmat1 is not known
+     * here: it keeps its low coefficients even when k1 > 0. */
+    slong k1, h1, k2, h2;
+    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
 
     /* automatic choice: stored transforms whenever they are available,
      * within a memory bound of the larger of 1 GiB and 16 times the

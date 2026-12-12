@@ -247,7 +247,7 @@ int main(int argc, char ** argv)
         return 0;
     }
 
-    if (argc >= 8)  // nbits + fun + dim1 + dim2 + dim3 + len1 + len2 + nlo + nhi
+    if (argc >= 10)  // nbits + fun + dim1 + dim2 + dim3 + len1 + len2 + nlo + nhi
     {
         const slong b = atol(argv[1]);
         const slong ifun = atol(argv[2]);

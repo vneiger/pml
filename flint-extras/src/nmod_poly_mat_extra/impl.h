@@ -684,6 +684,33 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
                                     const nmod_poly_mat_t pmat2, slong len2,
                                     slong nlo, slong nhi);
 
+/* Reduction of the operands of a middle product, for len1, len2 >= 1 and
+ * nlo < nhi <= len1 + len2 - 1. Only the coefficients [k1, h1) of pmat1 and
+ * [k2, h2) of pmat2 contribute to the coefficients [nlo, nhi) of
+ * pmat1 pmat2, where h1 = min(len1, nhi), h2 = min(len2, nhi),
+ * 0 <= k1 <= max(0, nlo - h2 + 1) and 0 <= k2 <= max(0, nlo - h1 + 1); then
+ * k1 < h1, k2 < h2, and these coefficients give the window
+ * [nlo - k1 - k2, nhi - k1 - k2) of the product of the views. At most one
+ * operand loses its low coefficients, with k1 or
+ * k2 at its bound:
+ * - side = 1: pmat1 (k2 = 0); side = 2: pmat2 (k1 = 0);
+ * - side = 0: the choice of nmod_poly_mat_mulmid, pmat2 if h1 <= h2 and
+ *   h1 <= nlo, otherwise pmat1 (see there why not both). */
+static inline void
+_nmod_poly_mat_mulmid_reduce_operands(slong * k1, slong * h1, slong * k2, slong * h2,
+                                      slong len1, slong len2, slong nlo, slong nhi,
+                                      int side)
+{
+    *h1 = FLINT_MIN(len1, nhi);
+    *h2 = FLINT_MIN(len2, nhi);
+    *k1 = FLINT_MAX(0, nlo - *h2 + 1);
+    *k2 = FLINT_MAX(0, nlo - *h1 + 1);
+    if (side == 2 || (side == 0 && *h1 <= *h2 && *k2 > 0))
+        *k1 = 0;
+    else
+        *k2 = 0;
+}
+
 /* Rules of nmod_poly_mat_multiply and _nmod_poly_mat_mulmid for the slices,
  * for an m x k matrix of length len1 times a k x n matrix of length len2.
  * The long operand is the right one (slices of columns) if len1 <= len2,
@@ -706,6 +733,9 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
  * - lenshort >= NMOD_POLY_MAT_MUL_SLICES_LEN (4), or
  *   k >= NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT (16) nthin;
  * - at least NMOD_POLY_MAT_SLICES_MIN_COUNT (2) slices;
+ * - with e <= NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT (4) slices, their
+ *   transforms are shallower by at least ceil(log2(e)) than without slices:
+ *   e 2^ceil(log2(lenshort + d - 1)) <= 2^ceil(log2(lenshort + lenlong - 1));
  * - for a vector: sdim >= NMOD_POLY_MAT_MUL_SLICES_VEC_DIM (16), at least
  *   NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT (4) slices, and
  *   lenshort >= NMOD_POLY_MAT_MUL_SLICES_VEC_LEN (4), or
@@ -738,7 +768,7 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
  * 38 of 2033 middle products. Threads are not taken into account: at 4
  * threads, up to 52 bits, the gain of the slices drops from 3.5x to 2.0x
  * (products) and from 3.2x to 1.7x (middle products). Details, and the first
- * rule (fitted on one machine), in the commit messages. */
+ * rule (fitted on one machine), in the commit messages.  */
 #ifndef NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
 # define NMOD_POLY_MAT_SLICES_LENGTH_FACTOR 2
 #endif
@@ -750,6 +780,9 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
 #endif
 #ifndef NMOD_POLY_MAT_SLICES_MIN_COUNT
 # define NMOD_POLY_MAT_SLICES_MIN_COUNT 2
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT
+# define NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT 4
 #endif
 #ifndef NMOD_POLY_MAT_MUL_SLICES_RATIO
 # define NMOD_POLY_MAT_MUL_SLICES_RATIO 2
@@ -852,6 +885,13 @@ _nmod_poly_mat_mul_slices_wanted_side(slong lenshort, slong lenlong,
     d = _nmod_poly_mat_mul_slices_length(lenshort, lenlong, nthin, k, modulus);
     e = (lenlong + d - 1) / d;
     if (e < NMOD_POLY_MAT_SLICES_MIN_COUNT)
+        return 0;
+
+    /* few slices: the depth of the transforms, ceil(log2(x)) =
+     * FLINT_BIT_COUNT(x - 1) for length x, must drop by ceil(log2(e)) */
+    if (e <= NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT
+        && FLINT_BIT_COUNT((ulong) (e - 1)) + FLINT_BIT_COUNT((ulong) (lenshort + d - 2))
+           > FLINT_BIT_COUNT((ulong) (lenshort + lenlong - 2)))
         return 0;
 
     if (nthin == 1
