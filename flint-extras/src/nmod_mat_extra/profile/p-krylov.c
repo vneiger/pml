@@ -176,8 +176,8 @@ profile_dense(flint_bitcnt_t bits, flint_rand_t state)
                 nmod_mat_rand(M, state);
                 _nmod_mat_krylov_op_init_dense(op, M);
 
-                TIME_IT(tb, r = _nmod_mat_krylov_basis_iter(B, rows, exps, NULL,
-                            NULL, NULL, NULL, &ok, V, op, shift, NULL, 0));
+                TIME_IT(tb, r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL,
+                            NULL, NULL, NULL, NULL, &ok, V, op, shift, NULL, 0));
                 TIME_IT(td, _nmod_mat_krylov_basis_doubling(B, rows, exps, NULL,
                             &ok, V, op, shift, NULL));
                 TIME_IT(tk, _nmod_mat_krylov_kernel(R, rows, exps, deltas, V, op,
@@ -262,8 +262,8 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
             _nmod_mat_krylov_op_init_dense(op, M);
 
             op->logpow = 0;
-            TIME_IT(t0, r0 = _nmod_mat_krylov_basis_iter(B, rows0, exps0, NULL,
-                        NULL, NULL, NULL, &ok, V, op, shift, NULL, 0));
+            TIME_IT(t0, r0 = _nmod_mat_krylov_basis_iter_lu(B, rows0, exps0, NULL,
+                        NULL, NULL, NULL, NULL, &ok, V, op, shift, NULL, 0));
 
             flint_printf("%5wd %5wd  %s  %.2e  %.2e  |                  ",
                     D, m, cfg_herm[c] ? "herm" : "unif", tmul, t0);
@@ -273,8 +273,8 @@ profile_pow(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
                 slong chunk = (l == nlp) ? m + D : 0;
 
                 op->logpow = (l < nlp) ? lps[l] : (l == nlp) ? FLINT_BITS : -1;
-                TIME_IT(t, r = _nmod_mat_krylov_basis_iter(B, rows, exps, NULL,
-                            NULL, NULL, NULL, &ok, V, op, shift, NULL, chunk));
+                TIME_IT(t, r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL,
+                            NULL, NULL, NULL, NULL, &ok, V, op, shift, NULL, chunk));
                 flint_printf(" %5.2f", t / t0);
                 fflush(stdout);
 
