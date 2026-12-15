@@ -416,12 +416,93 @@ _nmod_poly_mat_pmintbasis_geometric_block_length(slong m, slong n, slong deg,
     return s;
 }
 
+/* The largest order d such that a node of order d of pmbasis or pmintbasis,
+ * with m rows and n columns (conditions per point), is a Krylov leaf for the
+ * cutoff `cutoff` (D = n d in _nmod_poly_mat_krylov_wanted); 0 if there is
+ * none. The test holds at order 1 and fails above cutoff m / n: binary search
+ * with the test itself. */
+static inline slong
+_nmod_poly_mat_krylov_max_order(slong m, slong n, double cutoff)
+{
+    slong lo, hi;
+
+    if (!_nmod_poly_mat_krylov_wanted(m, n, n, cutoff))
+        return 0;
+
+    lo = 1;
+    hi = (slong) (cutoff * (double) m / (double) n) + 1;
+    while (hi - lo > 1)
+    {
+        const slong mid = lo + (hi - lo) / 2;
+        if (_nmod_poly_mat_krylov_wanted(m, n, n * mid, cutoff))
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+/* Cap of the base-case thresholds of pmbasis, pmintbasis and
+ * pmintbasis_geometric at oK, the largest order of a Krylov leaf with the
+ * default cutoff _nmod_poly_mat_pmbasis_krylov_cutoff(m). A node of order
+ * between oK and the threshold otherwise runs the base case on its whole
+ * order, whereas splitting it gives Krylov leaves. When the cap applies:
+ *   1: with AVX-512 (F and DQ, as FLINT's kernels): 32 n <= m, m >= 64 and
+ *      modulus < 2^52;
+ *   2: on aarch64: 16 n <= m and m >= 64, or n = 1 and m >= 32;
+ *   3: otherwise (x86 without AVX-512, other targets): 16 n <= m, m >= 64;
+ *   0: never.
+ * Measured (Dec 2026) on Zen 4 and Ice Lake (AVX-512 with IFMA), Cascade
+ * Lake (AVX-512 without IFMA), Meteor Lake (AVX2 only) and Apple M4, at the
+ * orders where the threshold decides, moduli of 30, 50 and 60 bits (51 to
+ * 53 bits for the bound 2^52), as the time over the best of T, T/2, T/4 and
+ * min(T, oK); uncapped -> capped, n >= 2: 1.040-1.054 -> 1.008-1.018 on the
+ * AVX-512 machines, 1.128 -> 1.014 on Meteor Lake, 1.246 -> 1.023 on the
+ * M4. With AVX-512 the uncapped threshold is the best from 2^52 on, which
+ * the other two do not show. With n = 1, the cap loses for m < 64 with
+ * AVX-512 (1.05 to 1.48 per m) and wins on the M4 (1.35 to 1.69 at 30 bits).
+ * Callers with another Krylov cutoff pass their threshold explicitly. */
+#ifndef NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP
+# if defined(__AVX512F__) && defined(__AVX512DQ__)
+#  define NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP 1
+# elif defined(__aarch64__)
+#  define NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP 2
+# else
+#  define NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP 3
+# endif
+#endif
+
+static inline slong
+_nmod_poly_mat_pmbasis_threshold_cap(slong thres, slong m, slong n, ulong modulus)
+{
+    int cap;
+
+    if (n < 1)
+        return thres;
+#if NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP == 1
+    cap = (32 * n <= m && m >= 64 && FLINT_BIT_COUNT(modulus) <= 52);
+#elif NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP == 2
+    (void) modulus;
+    cap = (16 * n <= m && (m >= 64 || (n == 1 && m >= 32)));
+#elif NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP == 3
+    (void) modulus;
+    cap = (16 * n <= m && m >= 64);
+#else
+    (void) modulus;
+    cap = 0;
+#endif
+    if (!cap)
+        return thres;
+    return FLINT_MAX(1, FLINT_MIN(thres,
+                _nmod_poly_mat_krylov_max_order(m, n, _nmod_poly_mat_pmbasis_krylov_cutoff(m))));
+}
+
 /* The order up to which pmbasis calls mbasis directly (its base case), for
  * an m x n input modulo `modulus`; the base cases then have orders from
  * about half of it. With the mbasis that stores the rows as vectors of
  * coefficients, the base case pays off up to about 512 conditions n*order:
  * the threshold is 512/n, at least 32 (it was 32), except 192 for n = 2 (and
- * 512 for n = 0).
+ * 512 for n = 0); then capped by _nmod_poly_mat_pmbasis_threshold_cap.
  *
  * TODO provisional, to be re-tuned more thoroughly
  * Some notes: Measured on a Xeon (Emerald Rapids) VM, with the Krylov
@@ -433,32 +514,38 @@ _nmod_poly_mat_pmintbasis_geometric_block_length(slong m, slong n, slong deg,
 static inline slong
 _nmod_poly_mat_pmbasis_threshold(slong m, slong n, ulong modulus)
 {
-    (void) m;
-    (void) modulus;
+    slong thres;
+
     if (n <= 2)
-        return (n <= 1) ? 512 : 192;
-    return FLINT_MAX(32, 512 / n);
+        thres = (n <= 1) ? 512 : 192;
+    else
+        thres = FLINT_MAX(32, 512 / n);
+    return _nmod_poly_mat_pmbasis_threshold_cap(thres, m, n, modulus);
 }
 
 /* The number of points up to which pmintbasis calls mintbasis directly, for
  * m x n matrices E_k modulo `modulus`: 1024/n, at least 32 and at most 512,
  * except 128 for m <= 2 and 256 for m = 3 (same measurements as above: 1.04
  * times the best threshold on average, at most 1.6; 32: 1.59 on average, at
- * most 4.0). Provisional. */
+ * most 4.0); then capped by _nmod_poly_mat_pmbasis_threshold_cap.
+ * Provisional. */
 static inline slong
 _nmod_poly_mat_pmintbasis_threshold(slong m, slong n, ulong modulus)
 {
-    (void) modulus;
+    slong thres;
+
     if (m <= 3)
-        return (m <= 2) ? 128 : 256;
-    return FLINT_MAX(32, FLINT_MIN(512, 1024 / FLINT_MAX(n, 1)));
+        thres = (m <= 2) ? 128 : 256;
+    else
+        thres = FLINT_MAX(32, FLINT_MIN(512, 1024 / FLINT_MAX(n, 1)));
+    return _nmod_poly_mat_pmbasis_threshold_cap(thres, m, n, modulus);
 }
 
 /* The same for pmintbasis_geometric, whose recursion costs less (the
- * residual by evaluation at geometric points): the threshold of pmbasis,
- * and at most 128 for m <= 4 (same measurements: 1.04 times the best
- * threshold on average, at most 1.35; 32: 1.46 on average, at most 3.8).
- * Provisional. */
+ * residual by evaluation at geometric points): the threshold of pmbasis
+ * (capped as above), and at most 128 for m <= 4 (same measurements: 1.04
+ * times the best threshold on average, at most 1.35; 32: 1.46 on average, at
+ * most 3.8). Provisional. */
 static inline slong
 _nmod_poly_mat_pmintbasis_geometric_threshold(slong m, slong n, ulong modulus)
 {
