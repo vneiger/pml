@@ -19,6 +19,12 @@
 #include "pml.h"               /* for PML_HAVE_MACHINE_VECTORS */
 #include "nmod_mat_poly.h"     /* for nmod_mat_poly_t */
 
+/* Values written by make tune (src/nmod_poly_mat_extra/tune/params.h,
+   generated, empty unless tuned): they take precedence over the defaults
+   below, which are all under #ifndef. The knobs are listed in
+   tune/knobs.def; see src/tune/pml_tune.h. */
+#include "nmod_poly_mat_extra/tune/params.h"
+
 /* Two families of thresholds for nmod_poly_mat_multiply and
    nmod_poly_mat_mulmid (mul.c, mulmid.c): whether nmod_mat_mul has FLINT's
    AVX512-IFMA kernel, which mirrors NMOD_MAT_HAVE_MUL_U52 in FLINT's
@@ -1345,5 +1351,114 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 }
 
 #endif  /* PML_HAVE_MACHINE_VECTORS */
+
+/* Series solving (solve_series.c). */
+
+/* The choices below compare products of constant matrices (nmod_mat_mul, in
+ * the basecase and in the leaves of the divide and conquer) with products of
+ * polynomial matrices (fft_small), so they depend on the kernels of
+ * nmod_mat_mul. With AVX-512 IFMA, FLINT has kernels for moduli up to 2^52
+ * (nmod_mat_mul_u52, compiled under the conditions tested below; this
+ * assumes that FLINT was compiled for the same machine as PML), with which
+ * the basecase is 2 to 5 times faster relative to the other methods than on
+ * the machines measured without IFMA: the thresholds below are about twice as
+ * large then. Otherwise, the fastest kernels of nmod_mat_mul are in double
+ * precision, for moduli below 2^50 (AVX2, AVX-512, NEON). Larger moduli are
+ * "big" below. */
+#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
+        && defined(__AVX512IFMA__)
+# define SOLVE_SERIES_IFMA 1
+# define SOLVE_SERIES_MATMUL_BITS 52
+#else
+# define SOLVE_SERIES_IFMA 0
+# define SOLVE_SERIES_MATMUL_BITS 50
+#endif
+
+/* Divide and conquer or Dixon's lifting in nmod_poly_mat_solve_series, past
+   the basecase: the divide and conquer if prec n <= c m d, for A m x m of
+   degree d and B with n rows (see _solve_series_choice). */
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR
+# define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR 3.0
+#endif
+
+/* Default width of the leaves of the divide and conquer (see
+   _solve_series_divconquer_base), doubled with IFMA below
+   SOLVE_SERIES_MATMUL_BITS: with a single transform or a modulus above
+   SOLVE_SERIES_MATMUL_BITS (SINGLE), for m <= 8, m <= 64, larger m; with
+   several transforms (SEVERAL), for m < 128 and larger m. */
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL 32
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM 16
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE 8
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL 32
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE 16
+#endif
+
+/* Row bases and Hermite diagonal (row_basis.c, lnz_triangularization.c): the
+   defaults of the thresholds, formerly in nmod_poly_mat_row_basis.h and
+   nmod_poly_mat_forms.h, whose documentation gives them in words. */
+
+/* Threshold on `pmat->c * deg(pmat)` below which the general interface uses
+ * ::_nmod_poly_mat_row_basis_weak_popov rather than the Zhou-Labahn approach,
+ * for matrices with at most 3 times more rows than columns. Rough value from
+ * timings on an Intel Xeon (AVX-512) with a 60-bit prime: with 2n x n
+ * inputs, the crossover is around n * deg = 5000 for n <= 4 and around
+ * n * deg = 12000 for n = 10, 20. It is also used for the row bases
+ * computed in ::nmod_poly_mat_hnf_diagonal_lnz.
+ * \todo threshold to be retuned and tested on a few machines
+ */
+#ifndef NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES
+# define NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES 8000
+#endif
+
+/* Same as NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES, for matrices with more
+ * than 3 times more rows than columns, which the Zhou-Labahn approach
+ * processes by blocks: for tall matrices with nontrivial row space, the weak
+ * Popov approach remained faster in all tested cases (Intel Xeon, AVX-512,
+ * 60-bit prime, dimensions up to 400 x 40, degree up to 1000).
+ * \todo threshold to be studied more thoroughly
+ */
+#ifndef NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL
+# define NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL 20000
+#endif
+
+/* Dimension bound for the Mulders-Storjohann base case of
+ * ::nmod_poly_mat_hnf_diagonal_lnz: the recursion stops for matrices of
+ * dimension `n` at most NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM such that `n *
+ * deg` is at most NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG. Rough values from
+ * timings on an Intel Xeon (AVX-512) with a 60-bit prime: the base case is
+ * 1.6-2.2x faster than the recursion for `n <= 16`, and 1.1-1.4x for `n =
+ * 24`.
+ * \todo thresholds to be retuned and tested on a few machines
+ * \todo `n * deg` uses the maximum degree, which misjudges unbalanced
+ * inputs: with one row of high degree, the recursion is much slower than
+ * the Mulders-Storjohann triangularization, at all dimensions (Apple M4:
+ * row 0 of degree < d and other rows of degree < 2, d >= 20-40, n up to
+ * 256: 10-40x slower than ::nmod_poly_mat_det_iter; with one column of high
+ * degree, up to 3x), the kernel basis computation dominating since its
+ * approximation order follows the maximum row degree. For uniform degrees,
+ * one recursion step already beats the base case from n = 12 (up to 2x
+ * at n = 24), so the dimension bound is too high. When retuning, consider
+ * a rule on n, the maximum degree md and D = min(sum of row degrees, sum
+ * of column degrees), e.g. base case iff (n <= 6 and n * md <= 480) or
+ * (n * md >= 3 D and D <= 8 md), which was within 1.25x of the best on
+ * 850 of 886 measured inputs (M4, 30- and 60-bit primes).
+ */
+#ifndef NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM
+# define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM 24
+#endif
+
+/* See NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM */
+#ifndef NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG
+# define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG 480
+#endif
 
 #endif  /* NMOD_POLY_MAT_EXTRA_IMPL_H */

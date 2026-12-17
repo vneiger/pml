@@ -29,25 +29,8 @@
 /* helpers                                                    */
 /*------------------------------------------------------------*/
 
-/* The choices below compare products of constant matrices (nmod_mat_mul, in
- * the basecase and in the leaves of the divide and conquer) with products of
- * polynomial matrices (fft_small), so they depend on the kernels of
- * nmod_mat_mul. With AVX-512 IFMA, FLINT has kernels for moduli up to 2^52
- * (nmod_mat_mul_u52, compiled under the conditions tested below; this
- * assumes that FLINT was compiled for the same machine as PML), with which
- * the basecase is 2 to 5 times faster relative to the other methods than on
- * the machines measured without IFMA: the thresholds below are about twice as
- * large then. Otherwise, the fastest kernels of nmod_mat_mul are in double
- * precision, for moduli below 2^50 (AVX2, AVX-512, NEON). Larger moduli are
- * "big" below. */
-#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
-        && defined(__AVX512IFMA__)
-# define SOLVE_SERIES_IFMA 1
-# define SOLVE_SERIES_MATMUL_BITS 52
-#else
-# define SOLVE_SERIES_IFMA 0
-# define SOLVE_SERIES_MATMUL_BITS 50
-#endif
+/* SOLVE_SERIES_IFMA, SOLVE_SERIES_MATMUL_BITS and the knobs of the choices
+   below are in impl.h. */
 
 /* inv0 = A(0)^{-1}, for A square of dimension at least 1; returns 0 if A(0)
  * is singular (inv0 is then undefined) */
@@ -693,9 +676,12 @@ static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn
     const int big = (FLINT_BIT_COUNT(modn) > SOLVE_SERIES_MATMUL_BITS);
     slong w;
     if (single || big)
-        w = (m <= 8) ? 32 : ((m <= 64) ? 16 : 8);
+        w = (m <= 8) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
+            : ((m <= 64) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM
+                         : NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE);
     else
-        w = (m < 128) ? 32 : 16;
+        w = (m < 128) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL
+                      : NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE;
     return (SOLVE_SERIES_IFMA && !big) ? 2 * w : w;
 }
 
@@ -811,7 +797,7 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
     const double md = (double) m * (double) d;
     if (d <= dB && sn * smd >= md)
         return 0;
-    return (sn <= 3.0 * md) ? 1 : 2;
+    return (sn <= NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR * md) ? 1 : 2;
 }
 
 int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,

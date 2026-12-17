@@ -1,0 +1,30 @@
+/*
+    Copyright (C) 2026 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
+/* make tune MOD=nmod_poly_mat_extra: the tuners of this module, in layer
+ * order (each one sees the values found by those before it). */
+
+#include <string.h>
+#include "tune/pml_tune.h"
+
+#include "tune-solve_series.c"
+
+static const pml_tuner_struct tuners[] =
+{
+    { "series solving: leaf widths and divide and conquer / Dixon", tune_solve_series },
+};
+
+int main(int argc, char ** argv)
+{
+    return pml_tune_main(argc, argv, "nmod_poly_mat_extra", tuners,
+                         sizeof(tuners) / sizeof(tuners[0]));
+}

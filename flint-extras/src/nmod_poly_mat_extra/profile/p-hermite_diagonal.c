@@ -22,6 +22,7 @@
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_extra.h"  /* for det_iter */
+#include "nmod_poly_mat_extra/impl.h"  /* for the thresholds */
 
 /* Input types are:
  * 0 -> random n x n matrix of degree < deg (generic: the diagonal is

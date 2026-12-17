@@ -1,0 +1,130 @@
+/*
+    Copyright (C) 2026 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
+/* Knob registry of nmod_poly_mat_extra (see src/tune/pml_tune.h).
+ *
+ *     PML_KNOB(NAME, type, min, max, flags, "description")
+ *
+ * The defaults stay in nmod_poly_mat_extra/impl.h, under #ifndef. [min, max]
+ * is the range where the code is correct, wider than the useful one: make
+ * check-tune runs the tests with values at both ends.
+ *
+ * Not registered: NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP, which selects code
+ * with #if (compile-time only). No include guard: included several times. */
+
+/* middle product by coefficient matrices (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid by coefficient matrices: largest inner dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_BITS, slong, 0, 64, PML_KNOB_MACHINE,
+         "modulus bits up to which the small-modulus values apply")
+PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid by coefficient matrices: largest inner dimension, large moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid by coefficient matrices: largest length, large moduli")
+
+/* Krylov leaves and calls in approximant / interpolant bases (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF, double, 0, 32, PML_KNOB_MACHINE,
+         "Krylov leaf of pmbasis / pmintbasis, m >= 64: D^3 n <= (c m)^3")
+PML_KNOB(NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF_MEDIUM, double, 0, 32, PML_KNOB_MACHINE,
+         "Krylov leaf cutoff for 4 < m < 64")
+PML_KNOB(NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF, double, 0, 32, PML_KNOB_MACHINE,
+         "direct Krylov calls in the divide and conquer of the general interfaces")
+PML_KNOB(NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK, double, 0, 4, PML_KNOB_MACHINE,
+         "close orders in the approximant divide and conquer")
+PML_KNOB(NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF, double, 0, 1024, PML_KNOB_MACHINE,
+         "Popov form by simple transformations: c in c m^2 D log2(D/m + 2)")
+
+/* geometric interpolants by blocks of points (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR, slong, 1, 16, PML_KNOB_MACHINE,
+         "block length, in multiples of deg + 1")
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_COLUMNS, slong, 0, 256, PML_KNOB_MACHINE,
+         "blocks only if COLUMNS n <= m")
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN, slong, 1, 256, PML_KNOB_MACHINE,
+         "smallest deg + 1, small moduli")
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_LEN_LARGE, slong, 1, 256, PML_KNOB_MACHINE,
+         "smallest deg + 1, large moduli")
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT, slong, 1, 64, PML_KNOB_MACHINE,
+         "smallest number of blocks, small moduli")
+PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_MIN_COUNT_LARGE, slong, 1, 64, PML_KNOB_MACHINE,
+         "smallest number of blocks, large moduli")
+
+/* products and middle products by slices (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_SLICES_LENGTH_FACTOR, slong, 1, 16, PML_KNOB_MACHINE,
+         "slice length, in multiples of the short length")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_LENGTH_FACTOR_LARGE, slong, 1, 16, PML_KNOB_MACHINE,
+         "same, products, large moduli")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_VEC_LENGTH_FACTOR, slong, 1, 16, PML_KNOB_MACHINE,
+         "same, products by one column or row")
+PML_KNOB(NMOD_POLY_MAT_SLICES_MIN_COUNT, slong, 2, 64, PML_KNOB_MACHINE,
+         "smallest number of slices")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT, slong, 0, 64, PML_KNOB_MACHINE,
+         "up to this many slices, the transform depth must drop")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_RATIO, slong, 1, 64, PML_KNOB_MACHINE,
+         "slices only if lenlong >= RATIO lenshort")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_DIM, slong, 1, 512, PML_KNOB_MACHINE,
+         "smallest dimension of the sliced side")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_THIN, slong, 0, 64, PML_KNOB_MACHINE,
+         "slices only if k >= THIN n")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_LEN, slong, 1, 1024, PML_KNOB_MACHINE,
+         "smallest short length, unless k >= THIN_SHORT n")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_THIN_SHORT, slong, 0, 256, PML_KNOB_MACHINE,
+         "see MUL_SLICES_LEN")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_VEC_DIM, slong, 1, 512, PML_KNOB_MACHINE,
+         "products by one column or row: smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_VEC_COUNT, slong, 1, 64, PML_KNOB_MACHINE,
+         "products by one column or row: smallest number of slices")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_VEC_LEN, slong, 1, 1024, PML_KNOB_MACHINE,
+         "products by one column or row: smallest short length, small moduli")
+PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE, slong, 1, 1024, PML_KNOB_MACHINE,
+         "same, large moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN, slong, 1, 1024, PML_KNOB_MACHINE,
+         "mulmid by columns: smallest short length, small moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN_LARGE, slong, 1, 1024, PML_KNOB_MACHINE,
+         "same, large moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS, slong, 1, 1024, PML_KNOB_MACHINE,
+         "mulmid by rows: smallest short length, small moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS_LARGE, slong, 1, 1024, PML_KNOB_MACHINE,
+         "same, large moduli")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_DIM, slong, 1, 512, PML_KNOB_MACHINE,
+         "mulmid: smallest dimension of the sliced side")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_THIN, slong, 0, 64, PML_KNOB_MACHINE,
+         "mulmid: slices only if k >= THIN times the other dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW, slong, 0, 8192, PML_KNOB_MACHINE,
+         "mulmid: smallest window nhi - nlo")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL, slong, 0, 1, PML_KNOB_MACHINE | PML_KNOB_SWITCH,
+         "mulmid slices always through full products")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL, slong, 0, 1, PML_KNOB_MACHINE | PML_KNOB_SWITCH,
+         "mulmid slices through full products when the window starts low")
+
+/* row basis and Hermite diagonal (impl.h; were in the public headers) */
+PML_KNOB(NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES, slong, 0, 1000000, PML_KNOB_MACHINE,
+         "row basis by weak Popov form up to n deg")
+PML_KNOB(NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL, slong, 0, 1000000, PML_KNOB_MACHINE,
+         "same, for m > 3 n")
+PML_KNOB(NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM, slong, 1, 256, PML_KNOB_MACHINE,
+         "Hermite diagonal: base case up to this dimension")
+PML_KNOB(NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG, slong, 0, 100000, PML_KNOB_MACHINE,
+         "Hermite diagonal: base case up to n maxdeg")
+
+/* series solving (impl.h, solve_series.c) */
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR, double, 0.125, 64, PML_KNOB_MACHINE,
+         "series solving: divide and conquer if prec n <= c m d, else Dixon")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL, slong, 1, 512, PML_KNOB_MACHINE,
+         "divide-and-conquer leaf width, one transform or large modulus, m <= 8")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM, slong, 1, 512, PML_KNOB_MACHINE,
+         "same, 8 < m <= 64")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE, slong, 1, 512, PML_KNOB_MACHINE,
+         "same, m > 64")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL, slong, 1, 512, PML_KNOB_MACHINE,
+         "divide-and-conquer leaf width, several transforms, m < 128")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE, slong, 1, 512, PML_KNOB_MACHINE,
+         "same, m >= 128")
