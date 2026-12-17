@@ -21,6 +21,8 @@
 #include "nmod_poly_mat_kernel.h"
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_multiply.h"
+
+#include "impl.h"  /* for the thresholds */
 #include "nmod_poly_mat_row_basis.h"
 
 /* In the general interface, a matrix with more than ROW_BASIS_TALL_RATIO

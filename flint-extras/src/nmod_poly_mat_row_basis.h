@@ -59,8 +59,8 @@ extern "C" {
  * is not `NULL`, the corresponding left factor. This is the general
  * interface. Writing `m x n` for the dimensions of `pmat` and `d` for its
  * degree:
- * - if `n * d` is at most #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES (or
- *   #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL if `m > 3 n`), it uses the
+ * - if `n * d` is at most a threshold, 8000 by default (20000 if `m > 3 n`;
+ *   these defaults may be changed by `make tune`), it uses the
  *   iterative weak Popov form algorithm of Mulders and Storjohann (see
  *   ::nmod_poly_mat_weak_popov_iter), so that the computed basis is in weak
  *   Popov form;
@@ -100,9 +100,8 @@ slong nmod_poly_mat_row_basis(nmod_poly_mat_t rbas,
                               const nmod_poly_mat_t pmat);
 
 /** Same as ::nmod_poly_mat_row_basis, with the thresholds given as input:
- * `thres` replaces #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES (also in the
- * rank deficient case) and `thres_tall` replaces
- * #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL. Meant for testing and
+ * `thres` replaces the threshold for `m <= 3 n` (also in the rank deficient
+ * case) and `thres_tall` the one for `m > 3 n`. Meant for testing and
  * tuning (a negative threshold disables the corresponding weak Popov
  * branch). */
 slong _nmod_poly_mat_row_basis(nmod_poly_mat_t rbas,
@@ -110,26 +109,6 @@ slong _nmod_poly_mat_row_basis(nmod_poly_mat_t rbas,
                                const nmod_poly_mat_t pmat,
                                slong thres,
                                slong thres_tall);
-
-/** Threshold on `pmat->c * deg(pmat)` below which the general interface uses
- * ::_nmod_poly_mat_row_basis_weak_popov rather than the Zhou-Labahn approach,
- * for matrices with at most 3 times more rows than columns. Rough value from
- * timings on an Intel Xeon (AVX-512) with a 60-bit prime: with 2n x n
- * inputs, the crossover is around n * deg = 5000 for n <= 4 and around
- * n * deg = 12000 for n = 10, 20. It is also used for the row bases
- * computed in ::nmod_poly_mat_hnf_diagonal_lnz.
- * \todo threshold to be retuned and tested on a few machines
- * */
-#define NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES 8000
-
-/** Same as #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES, for matrices with more
- * than 3 times more rows than columns, which the Zhou-Labahn approach
- * processes by blocks: for tall matrices with nontrivial row space, the weak
- * Popov approach remained faster in all tested cases (Intel Xeon, AVX-512,
- * 60-bit prime, dimensions up to 400 x 40, degree up to 1000).
- * \todo threshold to be studied more thoroughly
- * */
-#define NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL 20000
 
 /** Computes a row basis `rbas` of `pmat` (see @ref row_basis), which is in
  * (row-wise, lower) weak Popov form, by computing a weak Popov form of `pmat`

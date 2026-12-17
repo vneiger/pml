@@ -189,7 +189,10 @@ BUILD_DIRS :=                                                               \
         $(patsubst %, $(BUILD_DIR)/%/test, $(DIRS))                         \
         $(patsubst %, $(BUILD_DIR)/%/tune, $(DIRS))                         \
         $(BUILD_DIR)/examples           $(BUILD_DIR)/profile                \
-        $(BUILD_DIR)/test               $(BUILD_DIR)/tune
+        $(BUILD_DIR)/test               $(BUILD_DIR)/tune                   \
+        $(BUILD_DIR)/tunelib            $(BUILD_DIR)/tunelib/fw             \
+        $(patsubst %, $(BUILD_DIR)/tunelib/%, $(DIRS))                      \
+        $(patsubst %, $(BUILD_DIR)/tunelib/%/test, $(DIRS))
 
 ifneq ($(COVERAGE), 0)
 BUILD_DIRS +=                                                               \
@@ -240,9 +243,9 @@ $(foreach dir, $(DIRS), $(eval $(call xxx_TEST_SOURCES,$(dir))))
 TEST_SOURCES := $(_TEST_SOURCES) $(foreach dir,$(DIRS),$($(dir)_TEST_SOURCES)) $(fq_zech_vec_TEST_SOURCES)
 
 define xxx_TUNE_SOURCES
-$(1)_TUNE_SOURCES := $(wildcard $(ABS_SRC_DIR)/$(1)/tune/*.c)
+$(1)_TUNE_SOURCES := $(wildcard $(ABS_SRC_DIR)/$(1)/tune/main.c)
 endef
-_TUNE_SOURCES := $(wildcard $(ABS_SRC_DIR)/tune/*.c)
+_TUNE_SOURCES :=
 $(foreach dir, $(DIRS), $(eval $(call xxx_TUNE_SOURCES,$(dir))))
 TUNE_SOURCES := $(foreach dir,$(DIRS),$($(dir)_TUNE_SOURCES)) $(_TUNE_SOURCES)
 
@@ -298,6 +301,34 @@ endef
 _TUNES := $(patsubst $(ABS_SRC_DIR)/%.c,$(BUILD_DIR)/%$(EXEEXT),$(_TUNE_SOURCES))
 $(foreach dir, $(DIRS), $(eval $(call xxx_TUNES,$(dir))))
 TUNES := $(foreach dir,$(DIRS),$($(dir)_TUNES)) $(_TUNES)
+
+# tuning build (make tune, make check-tune; see src/tune/pml_tune.h): the
+# library sources compiled again, with every registered knob NAME turned into
+# the variable _pml_tune_NAME
+TUNE_DIR := $(BUILD_DIR)/tunelib
+TUNE_LIB := $(TUNE_DIR)/libpml-tune.a
+TUNE_REGISTRIES := $(wildcard $(ABS_SRC_DIR)/*/tune/knobs.def)
+TUNE_PARAMS := $(patsubst $(ABS_SRC_DIR)/%/tune/knobs.def,$(SRC_DIR)/%/tune/params.h,$(TUNE_REGISTRIES))
+_TUNE_LP := (
+TUNE_KNOB_DEFS := $(shell sed -n 's/^PML_KNOB$(_TUNE_LP)\([A-Za-z0-9_]*\),.*/-D\1=_pml_tune_\1/p' $(TUNE_REGISTRIES))
+TUNE_CPPFLAGS := -DPML_TUNE_BUILD -include $(ABS_SRC_DIR)/tune/vars.h $(TUNE_KNOB_DEFS)
+TUNE_FW_OBJS := $(patsubst $(ABS_SRC_DIR)/tune/%.c,$(TUNE_DIR)/fw/%.o,$(wildcard $(ABS_SRC_DIR)/tune/*.c))
+define xxx_TOBJS
+$(1)_TOBJS := $(patsubst $(ABS_SRC_DIR)/%.c,$(TUNE_DIR)/%.o,$(filter-out %.s,$($(1)_SOURCES)))
+endef
+$(foreach dir, $(DIRS), $(eval $(call xxx_TOBJS,$(dir))))
+# modules with a tune driver, bottom-up
+TUNE_MODS_ORDER := nmod_vec_extra nmod32_vec nmod_extra fmpz_extra nmod_mat_extra \
+                   nmod_mat_poly_extra nmod_poly_extra nmod_poly_mat_extra
+TUNE_MODS := $(filter $(patsubst $(ABS_SRC_DIR)/%/tune/main.c,%,$(wildcard $(ABS_SRC_DIR)/*/tune/main.c)),$(TUNE_MODS_ORDER))
+# TUNE_TIME: quick, normal or long; TUNE_ONLY: run only the tuners whose
+# name contains it (e.g. TUNE_ONLY=series); TUNE_CPU: run on that CPU (a
+# number on Linux, p or e on macOS; see make tune-info), unset by default;
+# TUNE_ROUNDS: of check-tune
+TUNE_TIME ?= normal
+TUNE_ONLY ?=
+TUNE_CPU ?=
+TUNE_ROUNDS ?= 4
 
 EXMPS := $(patsubst $(ABS_PML_DIR)/%.c,$(BUILD_DIR)/%$(EXEEXT),$(EXMP_SOURCES))
 
@@ -487,13 +518,19 @@ endif
 
 DEPFLAGS = -MMD -MP -MF $(@:%=%.d)
 
+ifneq ($(WANT_DEPS), 0)
+-include $(TUNE_DIR)/*/*.o.d
+-include $(TUNE_DIR)/*/test/*.d
+-include $(BUILD_DIR)/*/tune/*.d
+endif
+
 ###############################################################################
 # objects
 ###############################################################################
 
 ifneq ($(STATIC), 0)
 define xxx_OBJS_rule
-$(BUILD_DIR)/$(1)/%.o: $(ABS_SRC_DIR)/$(1)/%.c | $(BUILD_DIR)/$(1)
+$(BUILD_DIR)/$(1)/%.o: $(ABS_SRC_DIR)/$(1)/%.c | $(BUILD_DIR)/$(1) $(TUNE_PARAMS)
 	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%)"
 	@$(CC) $(CFLAGS) $($(1)_CFLAGS) $(CPPFLAGS) $(LIB_CPPFLAGS) -c $$< -o $$@ $$(DEPFLAGS)
 endef
@@ -507,7 +544,7 @@ endif
 
 ifneq ($(SHARED), 0)
 define xxx_LOBJS_rule
-$(BUILD_DIR)/$(1)/%.lo: $(ABS_SRC_DIR)/$(1)/%.c | $(BUILD_DIR)/$(1)
+$(BUILD_DIR)/$(1)/%.lo: $(ABS_SRC_DIR)/$(1)/%.c | $(BUILD_DIR)/$(1) $(TUNE_PARAMS)
 	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%)"
 	@$(CC) $(PIC_FLAG) $(CFLAGS) $($(1)_CFLAGS) $(CPPFLAGS) $(LIB_CPPFLAGS) -c $$< -o $$@ $$(DEPFLAGS)
 endef
@@ -571,31 +608,55 @@ endif
 
 $(foreach dir, $(DIRS), $(eval $(call xxx_TESTS_rule,$(dir))))
 
-ifeq ($(SHARED), 0)
-$(BUILD_DIR)/tune/%$(EXEEXT): $(ABS_SRC_DIR)/tune/%.c $(PML_DIR)/$(PML_LIB_STATIC) | $(BUILD_DIR)/tune
-	@echo "  CC  $(<:$(ABS_SRC_DIR)/%=%)"
-	@$(CC) $(TESTCFLAGS) $(CPPFLAGS2) $< -o $@ $(EXE_LDFLAGS) $(LIBS2) $(DEPFLAGS)
-else
-$(BUILD_DIR)/tune/%$(EXEEXT): $(ABS_SRC_DIR)/tune/%.c | $(PML_DIR)/$(PML_LIB_FULL) $(BUILD_DIR)/tune
-	@echo "  CC  $(<:$(ABS_SRC_DIR)/%=%)"
-	@$(CC) $(TESTCFLAGS) $(CPPFLAGS2) $< -o $@ $(EXE_LDFLAGS) $(LIBS2) $(DEPFLAGS)
-endif
+# tuning build: the params.h of each registry (the defaults until make tune
+# writes it), the library objects with the knobs as variables, the knob table
+# (src/tune/pml_tune.c, compiled without them so that it sees the values of
+# the build), the module drivers and the tests of make check-tune
+$(TUNE_PARAMS):
+	@$(MKDIR_P) $(dir $@)
+	@printf '%s\n' '/* No tuned values: the defaults apply. make tune writes this file. */' > $@
 
-ifeq ($(SHARED), 0)
-define xxx_TUNES_rule
-$(BUILD_DIR)/$(1)/tune/%$(EXEEXT): $(ABS_SRC_DIR)/$(1)/tune/%.c $(PML_DIR)/$(PML_LIB_STATIC) | $(BUILD_DIR)/$(1)/tune
-	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%)"
-	@$(CC) $(TESTCFLAGS) $(CPPFLAGS2) $$< -o $$@ $(EXE_LDFLAGS) $(LIBS2) $$(DEPFLAGS)
+define xxx_TOBJS_rule
+$(TUNE_DIR)/$(1)/%.o: $(ABS_SRC_DIR)/$(1)/%.c | $(TUNE_DIR)/$(1) $(TUNE_PARAMS)
+	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%) (tuning build)"
+	@$(CC) $(PIC_FLAG) $(CFLAGS) $($(1)_CFLAGS) $(TUNE_CPPFLAGS) $(CPPFLAGS) $(LIB_CPPFLAGS) -c $$< -o $$@ $$(DEPFLAGS)
 endef
-else
-define xxx_TUNES_rule
-$(BUILD_DIR)/$(1)/tune/%$(EXEEXT): $(ABS_SRC_DIR)/$(1)/tune/%.c | $(PML_DIR)/$(PML_LIB_FULL) $(BUILD_DIR)/$(1)/tune
-	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%)"
-	@$(CC) $(TESTCFLAGS) $(CPPFLAGS2) $$< -o $$@ $(EXE_LDFLAGS) $(LIBS2) $$(DEPFLAGS)
-endef
-endif
+$(foreach dir, $(DIRS), $(eval $(call xxx_TOBJS_rule,$(dir))))
 
+define xxx_tmerged_rule
+$(TUNE_DIR)/$(1)_merged.o: $($(1)_TOBJS) | $(TUNE_DIR)
+	@$(LD) -r $($(1)_TOBJS) -o $(TUNE_DIR)/$(1)_merged.o
+endef
+$(foreach dir, $(DIRS), $(eval $(call xxx_tmerged_rule,$(dir))))
+
+$(TUNE_DIR)/pml_tune_build_info.h: FORCE | $(TUNE_DIR)
+	@printf '#define PML_TUNE_COMMIT "%s"\n#define PML_TUNE_CFLAGS "%s"\n' \
+	    "$$(cd $(ABS_PML_DIR) && git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+	    "$(subst ",,$(_CFLAGS))" > $@.tmp
+	@if cmp -s $@.tmp $@; then $(RM_F) $@.tmp; else mv $@.tmp $@; fi
+
+$(TUNE_FW_OBJS): $(TUNE_DIR)/fw/%.o: $(ABS_SRC_DIR)/tune/%.c $(TUNE_DIR)/pml_tune_build_info.h | $(TUNE_DIR)/fw $(TUNE_PARAMS)
+	@echo "  CC  tune/$*.c"
+	@$(CC) $(PIC_FLAG) $(CFLAGS) -DPML_TUNE_BUILD -I$(TUNE_DIR) $(CPPFLAGS) $(LIB_CPPFLAGS) -c $< -o $@ $(DEPFLAGS)
+
+$(TUNE_LIB): $(foreach dir, $(DIRS), $(TUNE_DIR)/$(dir)_merged.o) $(TUNE_FW_OBJS)
+	@echo "Building $(notdir $@)"
+	@$(RM_F) $@
+	@$(AR) rcs $@ $^
+
+define xxx_TUNES_rule
+$(BUILD_DIR)/$(1)/tune/main$(EXEEXT): $(ABS_SRC_DIR)/$(1)/tune/main.c $(TUNE_LIB) | $(BUILD_DIR)/$(1)/tune
+	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%)"
+	@$(CC) $(TESTCFLAGS) $(TUNE_CPPFLAGS) $(CPPFLAGS) $$< -o $$@ $(TUNE_LIB) $(EXE_LDFLAGS) $(LIBS) -lm $$(DEPFLAGS)
+endef
 $(foreach dir, $(DIRS), $(eval $(call xxx_TUNES_rule,$(dir))))
+
+define xxx_TTESTS_rule
+$(TUNE_DIR)/$(1)/test/main$(EXEEXT): $(ABS_SRC_DIR)/$(1)/test/main.c $(TUNE_LIB) | $(TUNE_DIR)/$(1)/test
+	@echo "  CC  $$(<:$(ABS_SRC_DIR)/%=%) (tuning build)"
+	@$(CC) $(TESTCFLAGS) $(TUNE_CPPFLAGS) $(CPPFLAGS) $$< -o $$@ $(TUNE_LIB) $(EXE_LDFLAGS) $(LIBS) -lm $$(DEPFLAGS)
+endef
+$(foreach dir, $(DIRS), $(eval $(call xxx_TTESTS_rule,$(dir))))
 
 ifeq ($(SHARED), 0)
 $(BUILD_DIR)/examples/%$(EXEEXT): $(ABS_PML_DIR)/examples/%.c $(PML_DIR)/$(PML_LIB_STATIC) | $(BUILD_DIR)/examples $(BUILD_DIR)/include
@@ -718,7 +779,51 @@ endif
 # tuning
 ###############################################################################
 
-tune: library $(TUNES)
+# make tune [MOD=...] [TUNE_TIME=quick|normal|long]: runs the driver of each
+# module, bottom-up, each writing src/<module>/tune/params.h; one make per
+# module, so that each driver is linked with the values found below it
+tune:
+	@for m in $(if $(MOD),$(MOD),$(TUNE_MODS)); do \
+	    $(MAKE) --no-print-directory _tune_one TUNE_MOD=$$m || exit 1; \
+	done
+	@$(MAKE) --no-print-directory tune-check
+	@echo "make tune: done. Run make (and make check) to build the library with these values; make tune-reset goes back to the defaults."
+
+_tune_one: $(BUILD_DIR)/$(TUNE_MOD)/tune/main$(EXEEXT)
+	@$< --time $(TUNE_TIME) --output $(SRC_DIR)/$(TUNE_MOD)/tune/params.h \
+	    --csv $(BUILD_DIR)/$(TUNE_MOD)/tune/measurements.csv \
+	    $(if $(TUNE_ONLY),--only "$(TUNE_ONLY)") $(if $(TUNE_CPU),--cpu "$(TUNE_CPU)")
+
+# make tune-info: the CPUs and their core types, for TUNE_CPU
+tune-info: $(BUILD_DIR)/$(lastword $(TUNE_MODS))/tune/main$(EXEEXT)
+	@$< --info
+
+# make tune-check: warns about the params.h tuned with values of lower knobs
+# that have changed since (AT-13 of the design)
+tune-check: $(foreach m, $(TUNE_MODS), $(BUILD_DIR)/$(m)/tune/main$(EXEEXT))
+	@for m in $(TUNE_MODS); do \
+	    $(BUILD_DIR)/$$m/tune/main$(EXEEXT) --check-stale $(SRC_DIR)/$$m/tune/params.h || true; \
+	done
+
+# make tune-reset [MOD=...]: back to the defaults
+tune-reset:
+	$(RM_F) $(if $(MOD),$(patsubst %,$(SRC_DIR)/%/tune/params.h,$(MOD)),$(TUNE_PARAMS))
+	@$(MAKE) --no-print-directory $(TUNE_PARAMS)
+
+# make check-tune [MOD=...] [ARGS=...] [TUNE_ROUNDS=4]: the tests linked with
+# the tuning build, run TUNE_ROUNDS times with the knobs at their minimum, at
+# their maximum, then at random values (see pml_tune_randomize_knobs)
+TUNE_TEST_MODS := $(if $(MOD),$(MOD),$(patsubst $(ABS_SRC_DIR)/%/test/main.c,%,$(foreach dir,$(DIRS),$($(dir)_TEST_SOURCES))))
+check-tune: $(foreach m, $(TUNE_TEST_MODS), $(TUNE_DIR)/$(m)/test/main$(EXEEXT))
+	@for t in $^; do \
+	    s=1; while [ $$s -le $(TUNE_ROUNDS) ]; do \
+	        echo "check-tune: $$t, PML_TUNE_SEED=$$s"; \
+	        PML_TUNE_SEED=$$s $$t $(ARGS) || exit 1; \
+	        s=$$((s + 1)); \
+	    done; \
+	done
+
+FORCE:
 
 ###############################################################################
 # valgrind
@@ -762,6 +867,7 @@ endif
 
 distclean: clean
 	$(RM_F) $(CFG_FILES)
+	$(RM_F) $(TUNE_PARAMS)
 
 ###############################################################################
 # install and uninstall
@@ -875,4 +981,4 @@ dist:
 print-%:
 	@echo "$*=$($*)"
 
-.PHONY: all library shared static examples checkexamples profile tests check tune valgrind clean distclean install uninstall dist %_TEST_RUN %_TEST_RUN_% %_TEST_DGB_RUN_ARGS %_VALGRIND_RUN print-% coverage coverage_html debug
+.PHONY: all library shared static examples checkexamples profile tests check tune _tune_one tune-info tune-check tune-reset check-tune FORCE valgrind clean distclean install uninstall dist %_TEST_RUN %_TEST_RUN_% %_TEST_DGB_RUN_ARGS %_VALGRIND_RUN print-% coverage coverage_html debug

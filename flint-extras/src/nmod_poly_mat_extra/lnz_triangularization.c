@@ -24,6 +24,8 @@
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_determinant.h"  /* for _nmod_poly_mat_upper_triangularize_iter */
 
+#include "impl.h"  /* for the thresholds */
+
 /* This file implements the triangularization of
  *   [LNZ17] George Labahn, Vincent Neiger, Wei Zhou -- "Fast, deterministic
  *   computation of the Hermite normal form and determinant of a polynomial

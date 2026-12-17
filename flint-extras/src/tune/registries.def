@@ -1,0 +1,19 @@
+/*
+    Copyright (C) 2026 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
+/* The knob registries of the modules, bottom-up (the order in which make
+ * tune tunes them). Included with PML_KNOB defined, see pml_tune.h. No
+ * include guard: included several times. */
+
+#define PML_TUNE_MODULE "nmod_poly_mat_extra"
+#include "nmod_poly_mat_extra/tune/knobs.def"
+#undef PML_TUNE_MODULE
