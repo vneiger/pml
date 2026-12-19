@@ -648,6 +648,68 @@ void _nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * shift,
                                       const nmod_mat_t V, nn_srcptr pts,
                                       const _nmod_poly_mat_relation_basis_dac_params_t prm);
 
+/* Krylov leaf of the congruence bases (congruence_basis.c): a node with
+ * moduli of total degree D, mz nonzero rows of F and a shift of amplitude a
+ * on these rows is solved by linear algebra if D <= c mz, with c the
+ * Hermite value if a >= D, the spread value if a mz >= SPREAD D and the
+ * modulus has at most SPREAD_BITS bits, and CUTOFF otherwise */
+#ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF
+# define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF 6.0
+#endif
+#ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_SPREAD
+# define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_SPREAD 10.0
+#endif
+#ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD
+# define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD 2.0
+#endif
+#ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_HERMITE
+# define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_HERMITE 32.0
+#endif
+/* the spread value is for the moduli where nmod_mat_mul has its fast
+ * kernel: up to 52 bits with the IFMA kernel (FLINT's nmod_mat_mul_u52),
+ * up to 32 bits otherwise. Above, the spread value made the (0, 1, ...,
+ * m-1) shift 1.02 to 1.10 of the best variant in geometric mean instead of
+ * 1.01 to 1.04 (timings of Dec 2026: six machines at 60 bits, two without
+ * IFMA at 40 and 50 bits); below, CUTOFF made it 1.08 to 1.15 instead of
+ * 1.02 to 1.04 */
+#ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS
+# if PML_NMOD_MAT_MUL_IFMA
+#  define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS 52
+# else
+#  define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS 32
+# endif
+#endif
+
+/* congruence bases, relations modulo polynomials (congruence_basis.c); F
+ * is m x n with deg(F[:,j]) < deg(moduli[j]) and deg(moduli[j]) >= 1, m,
+ * n >= 1; shift: input shift, then shift-row degree of the ordered weak
+ * Popov basis P */
+slong _nmod_poly_mat_congruence_basis_generic_level(const slong * shift, slong m, slong Dg);
+slong _nmod_poly_mat_congruence_basis_approx(nmod_poly_mat_t P, slong * shift,
+        const nmod_poly_mat_t F, const nmod_poly_struct * moduli, slong e0,
+        const _nmod_poly_mat_relation_basis_dac_params_t prm);
+void _nmod_poly_mat_congruence_basis_kernel(nmod_poly_mat_t P, slong * shift,
+        const nmod_poly_mat_t F, const nmod_poly_struct * moduli);
+void _nmod_poly_mat_congruence_basis_dac(nmod_poly_mat_t P, slong * shift,
+        const nmod_poly_mat_t F, const nmod_poly_struct * moduli, slong nleaf,
+        const _nmod_poly_mat_relation_basis_dac_params_t prm);
+void _nmod_poly_mat_congruence_basis_krylov(nmod_poly_mat_t P, const slong * shift,
+        const nmod_poly_mat_t F, const nmod_poly_struct * moduli);
+
+/* nmod_poly_mat_congruence_basis (any F, any nonzero moduli) with a given
+ * method, for tests and profiles: AUTO is nmod_poly_mat_congruence_basis; DAC
+ * the divide and conquer with leaves of at most nleaf columns; APPROX and
+ * KERNEL one call on all the columns; KRYLOV the Popov basis */
+#define _NMOD_POLY_MAT_CONGRUENCE_BASIS_AUTO 0
+#define _NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV 1
+#define _NMOD_POLY_MAT_CONGRUENCE_BASIS_APPROX 2
+#define _NMOD_POLY_MAT_CONGRUENCE_BASIS_DAC 3
+#define _NMOD_POLY_MAT_CONGRUENCE_BASIS_KERNEL 4
+void _nmod_poly_mat_congruence_basis_method(nmod_poly_mat_t P, slong * rdeg,
+        const nmod_poly_mat_t F, const nmod_poly_struct * moduli,
+        const slong * shift, poly_mat_form_t form, int method, slong nleaf);
+
+
 /* the s-Popov basis from an s-ordered weak Popov basis P of the module, with
  * pivots on the diagonal and shifted row degree rdeg (in place): with delta =
  * rdeg - s, by ::_nmod_poly_mat_popov_from_weak_popov when its simple
