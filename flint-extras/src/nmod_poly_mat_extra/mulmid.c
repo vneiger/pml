@@ -482,10 +482,11 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
         the windowed fft_small routines everything else, sd_fft_matmul from
         dimension mm_dim except for long windows (nhi above mm_nhi) below
         dimension mm_long_dim, where its grouping under the memory bound
-        costs more than it saves, sd_fft_direct otherwise; see the tables
-        below. They transform at length about nhi (a power of two N
-        fitting the window, or the transposed product when it is shorter,
-        see impl.h).
+        costs more than it saves, sd_fft_direct otherwise. The tables (one
+        row per kind of modulus) and the rule are in impl.h: they are tuning
+        knobs, which make tune can set (tune/tune-mul.c). They transform at
+        length about nhi (a power of two N fitting the window, or the
+        transposed product when it is shorter, see impl.h).
     */
     {
         const ulong modn = pmat1->modulus;
@@ -497,9 +498,7 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
         /* 0, 1: a single transform, p of at most 32 bits or more; several
            transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS bits,
            3: at most 52 bits, 4: more */
-        const int kind = single_prime ? (modbits <= 32 ? 0 : 1)
-                                      : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
-                                         : (modbits <= 52 ? 3 : 4));
+        const int kind = _pml_mul_modulus_kind(modn, single_prime);
 
         /* thin shapes, i.e. a row vector times a matrix (pmat1->r == 1) or
            an inner dimension 1: the thresholds below were fitted on square
@@ -568,61 +567,27 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
                 return;
             }
         }
-        /* the Vandermonde routines up to nhi = min(max(lo, a2 * dim / 2), cap),
-           vandermonde1 up to vdm1; sd_fft_matmul from dimension mm_dim, for
-           nhi at most mm_nhi unless the dimension is at least mm_long_dim */
-        typedef struct { slong lo, a2, cap, vdm1, mm_dim, mm_nhi, mm_long_dim; } _thr_t;
-#if PML_NMOD_MAT_MUL_IFMA
-        static const _thr_t thr[5] = {
-            { 24,  4,   24, 24, 16, WORD_MAX,  0 },
-            {  0,  4,   24, 24, 16, WORD_MAX,  0 },
-            {  0, 16,  384, 32, 24, WORD_MAX,  0 },
-            {  0, 32, 1024, 32, 16,     3072, 64 },
-            {  0,  4,   12,  9, 16,     3072, 64 } };
-#else
-        static const _thr_t thr[5] = {
-            {  0,  4,   24, 12, 12, WORD_MAX,   0 },
-            {  0,  1,   12,  9, 48, WORD_MAX,   0 },
-            { 48, 16, 1024, 16, 48,     1024, 128 },
-            {  0,  8,  384,  9, 96, WORD_MAX,   0 },
-            { 48,  4,  384,  9, 48,      768, 128 } };
-#endif
-        const _thr_t * t = thr + kind;
-        const slong vdm_nhi = (dim <= 4) ? 16
-                              : FLINT_MIN(FLINT_MAX(t->lo, t->a2 * dim / 2), t->cap);
-        const slong vdm1_nhi = t->vdm1;
+        /* the table, one row per kind of modulus, and the rule: see impl.h */
+        PML_TUNE_STATIC const _pml_mulmid_thr_t thr[5] = _PML_MULMID_THR_TABLE;
 
-        /* the Vandermonde points must be distinct with invertible
-           differences, hence the primality test, which comes last so as to
-           be reached only for the windows where they are wanted */
-        if (nhi <= vdm_nhi)
+        switch (_nmod_poly_mat_mulmid_choice(thr + kind, dim, len1, len2, nlo, nhi, modn))
         {
-            const slong npts = FLINT_MIN(len1, len2)
-                               + FLINT_MIN(nhi, len1 + len2 - 1) - nlo - 1;
-            if (nhi <= vdm1_nhi && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, npts)
-                && n_is_prime(modn))
-            {
+            case _PML_MULMID_VANDERMONDE1:
                 _nmod_poly_mat_mulmid_vandermonde1(res, pmat1, len1, pmat2, len2, nlo, nhi);
                 return;
-            }
-            if (NMOD_POLY_CAN_USE_VANDERMONDE2(modn, npts) && n_is_prime(modn))
-            {
+            case _PML_MULMID_VANDERMONDE2:
                 _nmod_poly_mat_mulmid_vandermonde2(res, pmat1, len1, pmat2, len2, nlo, nhi);
                 return;
-            }
-            /* composite modulus, or not enough points */
-            if (nhi <= 16)
-            {
+            case _PML_MULMID_NAIVE:
                 _nmod_poly_mat_mulmid_naive(res, pmat1, len1, pmat2, len2, nlo, nhi);
                 return;
-            }
+            case _PML_MULMID_SD_FFT_MATMUL:
+                _nmod_poly_mat_mulmid_sd_fft_matmul(res, pmat1, len1, pmat2, len2, nlo, nhi);
+                return;
+            default:
+                _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
+                return;
         }
-
-        if (dim >= t->mm_dim && (nhi <= t->mm_nhi || dim >= t->mm_long_dim))
-            _nmod_poly_mat_mulmid_sd_fft_matmul(res, pmat1, len1, pmat2, len2, nlo, nhi);
-        else
-            _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
-        return;
     }
 #endif /* PML_HAVE_MACHINE_VECTORS */
 

@@ -10,8 +10,8 @@
     <https://www.gnu.org/licenses/>.
 */
 
-/* Core types, and the CPU the tuner runs on (make tune-info, TUNE_CPU; AT-17
- * of the design). On a hybrid processor (P-cores and E-cores) two routines
+/* Core types, and the CPU the tuner runs on (make tune-info, TUNE_CPU).
+ * On a hybrid processor (P-cores and E-cores) two routines
  * timed in turn may run on different core types; nothing is pinned unless
  * TUNE_CPU is given.
  *
@@ -30,7 +30,7 @@
  * the CPUs (/proc/stat on Linux, host_statistics on macOS) minus the CPU
  * time of this process: make tune warns when other programs kept a CPU or
  * more busy, since they share caches, memory bandwidth and the clock budget
- * with the tuner (TK-10 of the kit results). */
+ * with the tuner. */
 
 #if defined(__linux__)
 # define _GNU_SOURCE        /* sched_setaffinity, sched_getcpu, CPU_SET */

@@ -122,8 +122,8 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
 
     /* warm-up: one call each. A call of at least half the budget is long:
        its first-call costs are small next to it, so the warm-up counts as
-       its first timing, and one round follows, two calls in all (AT-14 of
-       the design). For the others, a second call, without the first-call
+       its first timing, and one round follows, two calls in all. For the
+       others, a second call, without the first-call
        costs, gives the batch size */
     for (i = 0; i < k; i++)
     {

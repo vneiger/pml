@@ -21,6 +21,193 @@
  * Not registered: NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP, which selects code
  * with #if (compile-time only). No include guard: included several times. */
 
+/* dispatch table of nmod_poly_mat_multiply (mul.c, rule and defaults in
+   impl.h), one row per kind of modulus K0..K4 */
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM1_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde1 up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_31, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 31")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_63, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 63")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_127, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 127")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_255, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 255")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_511, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 511")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_1023, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 1023")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_VDM2_DIM_2047, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: vandermonde2 from this dimension, lengths <= 2047")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_MM_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: sd_fft_matmul up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p <= 32 bits: sd_fft_matmul at any length from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM1_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde1 up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_31, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 31")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_63, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 63")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_127, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 127")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_255, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 255")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_511, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 511")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_1023, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 1023")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_VDM2_DIM_2047, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: vandermonde2 from this dimension, lengths <= 2047")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_MM_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: sd_fft_matmul up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, single transform, p > 32 bits: sd_fft_matmul at any length from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM1_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde1 up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_31, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 31")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_63, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 63")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_127, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 127")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_255, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 255")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_511, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 511")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_1023, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 1023")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_VDM2_DIM_2047, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: vandermonde2 from this dimension, lengths <= 2047")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_MM_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: sd_fft_matmul up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= SMALL_BITS bits: sd_fft_matmul at any length from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM1_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde1 up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_31, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 31")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_63, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 63")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_127, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 127")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_255, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 255")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_511, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 511")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_1023, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 1023")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_VDM2_DIM_2047, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: vandermonde2 from this dimension, lengths <= 2047")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_MM_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: sd_fft_matmul up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p <= 52 bits: sd_fft_matmul at any length from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM1_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde1 up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_31, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 31")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_63, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 63")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_127, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 127")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_255, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 255")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_511, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 511")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_1023, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 1023")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_VDM2_DIM_2047, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: vandermonde2 from this dimension, lengths <= 2047")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_MM_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: sd_fft_matmul up to this result length")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mul, p > 52 bits: sd_fft_matmul at any length from this dimension")
+
+/* dispatch table of _nmod_poly_mat_mulmid (mulmid.c, rule and defaults in
+   impl.h), one row per kind of modulus K0..K4; A2 is bounded so that
+   A2 * dim does not overflow */
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_LO, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: Vandermonde routines up to nhi >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_A2, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: Vandermonde routines up to nhi = A2 dim / 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_CAP, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: Vandermonde routines up to nhi <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_VDM1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: vandermonde1 up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_MM_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: sd_fft_matmul up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: sd_fft_matmul at any nhi from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_LO, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: Vandermonde routines up to nhi >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_A2, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: Vandermonde routines up to nhi = A2 dim / 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_CAP, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: Vandermonde routines up to nhi <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_VDM1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: vandermonde1 up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_MM_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: sd_fft_matmul up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: sd_fft_matmul at any nhi from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_LO, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: Vandermonde routines up to nhi >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_A2, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: Vandermonde routines up to nhi = A2 dim / 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_CAP, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: Vandermonde routines up to nhi <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_VDM1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: vandermonde1 up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_MM_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: sd_fft_matmul up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: sd_fft_matmul at any nhi from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_LO, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: Vandermonde routines up to nhi >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_A2, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: Vandermonde routines up to nhi = A2 dim / 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_CAP, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: Vandermonde routines up to nhi <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_VDM1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: vandermonde1 up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_MM_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: sd_fft_matmul up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: sd_fft_matmul at any nhi from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_LO, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: Vandermonde routines up to nhi >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_A2, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: Vandermonde routines up to nhi = A2 dim / 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_CAP, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: Vandermonde routines up to nhi <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_VDM1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: vandermonde1 up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_MM_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: sd_fft_matmul from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_MM_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: sd_fft_matmul up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: sd_fft_matmul at any nhi from this dimension")
+
 /* middle product by coefficient matrices (impl.h) */
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K, slong, 0, 1024, PML_KNOB_MACHINE,
          "mulmid by coefficient matrices: largest inner dimension")
@@ -42,6 +229,18 @@ PML_KNOB(NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK, double, 0, 4, PML_KNOB_MAC
          "close orders in the approximant divide and conquer")
 PML_KNOB(NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF, double, 0, 1024, PML_KNOB_MACHINE,
          "Popov form by simple transformations: c in c m^2 D log2(D/m + 2)")
+
+/* Krylov leaves in congruence bases (impl.h, congruence_basis.c) */
+PML_KNOB(NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF, double, 0, 128, PML_KNOB_MACHINE,
+         "Krylov leaf of congruence bases, other cases: D <= c mz, mz nonzero rows")
+PML_KNOB(NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_SPREAD, double, 0, 128, PML_KNOB_MACHINE,
+         "same, spread shifts and p <= SPREAD_BITS bits")
+PML_KNOB(NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_CUTOFF_HERMITE, double, 0, 128, PML_KNOB_MACHINE,
+         "same, Hermite-type shifts (amplitude at least D)")
+PML_KNOB(NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD, double, 0, 1024, PML_KNOB_MACHINE,
+         "congruence bases: spread shift if amplitude times mz >= SPREAD D")
+PML_KNOB(NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS, slong, 0, 64, PML_KNOB_MACHINE,
+         "congruence bases: spread cutoff for moduli up to this number of bits")
 
 /* geometric interpolants by blocks of points (impl.h) */
 PML_KNOB(NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR, slong, 1, 16, PML_KNOB_MACHINE,
@@ -119,9 +318,9 @@ PML_KNOB(NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG, slong, 0, 100000, PML_KNOB_MACHIN
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR, double, 0.125, 64, PML_KNOB_MACHINE,
          "series solving: divide and conquer if prec n <= c m d, else Dixon")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL, slong, 1, 512, PML_KNOB_MACHINE,
-         "divide-and-conquer leaf width, one transform or large modulus, m <= 8")
+         "divide-and-conquer leaf width, one transform or large modulus, m <= 16")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM, slong, 1, 512, PML_KNOB_MACHINE,
-         "same, 8 < m <= 64")
+         "same, 16 < m <= 64")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE, slong, 1, 512, PML_KNOB_MACHINE,
          "same, m > 64")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL, slong, 1, 512, PML_KNOB_MACHINE,

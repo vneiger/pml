@@ -18,26 +18,48 @@
 
 #include "pml.h"               /* for PML_HAVE_MACHINE_VECTORS */
 #include "nmod_mat_poly.h"     /* for nmod_mat_poly_t */
+#include "nmod_poly_mat_forms.h"  /* for poly_mat_form_t */
 
 /* Values written by make tune (src/nmod_poly_mat_extra/tune/params.h,
    generated, empty unless tuned): they take precedence over the defaults
    below, which are all under #ifndef. The knobs are listed in
-   tune/knobs.def; see src/tune/pml_tune.h. */
-#include "nmod_poly_mat_extra/tune/params.h"
+   tune/knobs.def; see src/tune/pml_tune.h. (Not with
+   PML_TUNE_DEFAULTS_ONLY: src/tune/pml_tune_family.c reads the defaults.) */
+#ifndef PML_TUNE_DEFAULTS_ONLY
+# include "nmod_poly_mat_extra/tune/params.h"
+#endif
 
-/* Two families of thresholds for nmod_poly_mat_multiply and
-   nmod_poly_mat_mulmid (mul.c, mulmid.c): whether nmod_mat_mul has FLINT's
-   AVX512-IFMA kernel, which mirrors NMOD_MAT_HAVE_MUL_U52 in FLINT's
-   src/nmod_mat/impl.h (PML is assumed to be compiled for the same ISA as
-   FLINT). They were measured on machines with that kernel (Zen 4, Ice Lake)
-   and without it (Apple M4): the cost of nmod_mat_mul -- what the
-   Vandermonde routines and sd_fft_matmul spend their time in -- relative to
-   the fft_small transforms differs by up to 2x between them. */
+/* Whether nmod_mat_mul has FLINT's AVX512-IFMA kernel, which mirrors
+   NMOD_MAT_HAVE_MUL_U52 in FLINT's src/nmod_mat/impl.h (PML is assumed to
+   be compiled for the same ISA as FLINT). The cost of nmod_mat_mul -- what
+   the Vandermonde routines and sd_fft_matmul spend their time in -- relative
+   to the fft_small transforms differs by up to 2x with and without it. */
 #if defined(__AVX512F__) && defined(__AVX512DQ__) && defined(__AVX512IFMA__)
 # define PML_NMOD_MAT_MUL_IFMA 1
 #else
 # define PML_NMOD_MAT_MUL_IFMA 0
 #endif
+
+/* Three families of defaults for the dispatch tables of
+   nmod_poly_mat_multiply and nmod_poly_mat_mulmid (below): PML_FAMILY is 0
+   with the IFMA kernel of nmod_mat_mul, 1 on aarch64, 2 otherwise (x86
+   without that kernel, AVX-512 or not), and PML_FAMILY_DEFAULT(ifma,
+   aarch64, other) is the default for the family of the build. The tuning
+   build also reads the defaults of the other families
+   (src/tune/pml_tune_family.c), from which make tune starts its search as
+   well. PML_FAMILY can be set by hand,
+   e.g. -DPML_FAMILY=2. */
+#ifndef PML_FAMILY
+# if PML_NMOD_MAT_MUL_IFMA
+#  define PML_FAMILY 0
+# elif defined(__aarch64__)
+#  define PML_FAMILY 1
+# else
+#  define PML_FAMILY 2
+# endif
+#endif
+#define PML_FAMILY_DEFAULT(ifma, aarch64, other) \
+    (PML_FAMILY == 0 ? (ifma) : PML_FAMILY == 1 ? (aarch64) : (other))
 
 /* With several transforms, the moduli up to this size form a class of their
    own, for which nmod_mat_mul is fastest: up to 40 bits with the IFMA
@@ -1352,6 +1374,490 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 
 #endif  /* PML_HAVE_MACHINE_VECTORS */
 
+/* ------------------------------------------------------------------------ */
+/* dispatch tables of nmod_poly_mat_multiply and _nmod_poly_mat_mulmid       */
+/* ------------------------------------------------------------------------ */
+
+/*
+    With PML_HAVE_MACHINE_VECTORS, nmod_poly_mat_multiply (mul.c) and
+    _nmod_poly_mat_mulmid (mulmid.c) choose between their routines with the
+    rules _nmod_poly_mat_mul_choice and _nmod_poly_mat_mulmid_choice below,
+    whose thresholds depend on the kind of the modulus p
+    (_pml_mul_modulus_kind):
+      0, 1: fft_small uses a single transform, p of at most 32 bits or more;
+      several transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS
+      bits, 3: at most 52 bits, 4: more.
+    Each threshold is a knob, NMOD_POLY_MAT_MUL_K<kind>_<column> and
+    NMOD_POLY_MAT_MULMID_K<kind>_<column>, which make tune can set
+    (tune/tune-mul.c). The defaults below, PML_FAMILY_DEFAULT(ifma, aarch64,
+    other), are one row per family fitted on make tune runs (Dec 2026):
+    with the IFMA kernel on a Sapphire Rapids VM, Zen 4 and Ice
+    Lake, aarch64 on an Apple M4 Max, other on Meteor Lake (AVX2). They are
+    within 1.03 of the best routine on the grid of each of these machines
+    (square shapes, dimensions 6 to 64, lengths up to 2047), where the rows
+    measured by hand before (on Zen 4, Ice Lake and M4) were up to 1.09 off,
+    and 1.27 on x86 without IFMA. WORD_MAX stands for "never".
+
+    The tables are static constants, except in the tuning build, where the
+    knobs are variables and the tables are built at each call
+    (PML_TUNE_STATIC).
+*/
+#ifdef PML_TUNE_BUILD
+# define PML_TUNE_STATIC
+#else
+# define PML_TUNE_STATIC static
+#endif
+
+/* nmod_poly_mat_multiply, for dimension dim > 4 and result length len (dim =
+   cbrt(m k n) for m x k times k x n): vandermonde1 up to len = VDM1_LEN;
+   vandermonde2 for the tiers of lengths up to 31, 63, 127, ..., 2047 from
+   the dimension VDM2_DIM_<tier> on (any tier that covers len; the tier 31
+   lets vandermonde2 take only short lengths, as it does at 60 bits on
+   Zen 4 and Ice Lake, from length 11 to 19); otherwise sd_fft_matmul from
+   dimension MM_DIM on, for len up to MM_LEN unless the dimension is at
+   least MM_LONG_DIM, and sd_fft_direct. */
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM1_LEN
+# define NMOD_POLY_MAT_MUL_K0_VDM1_LEN      PML_FAMILY_DEFAULT(39, 23, 23)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_31
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_31   WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_63
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_63   512
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_127
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_127  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_255
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_255  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_511
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_511  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_1023
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_1023 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_VDM2_DIM_2047
+# define NMOD_POLY_MAT_MUL_K0_VDM2_DIM_2047 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_MM_DIM
+# define NMOD_POLY_MAT_MUL_K0_MM_DIM        PML_FAMILY_DEFAULT(16, 12, 17)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_MM_LEN
+# define NMOD_POLY_MAT_MUL_K0_MM_LEN        WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_MM_LONG_DIM
+# define NMOD_POLY_MAT_MUL_K0_MM_LONG_DIM   0
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM1_LEN
+# define NMOD_POLY_MAT_MUL_K1_VDM1_LEN      PML_FAMILY_DEFAULT(23, 7, 13)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_31
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_31   PML_FAMILY_DEFAULT(WORD_MAX, WORD_MAX, 32)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_63
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_63   WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_127
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_127  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_255
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_255  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_511
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_511  WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_1023
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_1023 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_VDM2_DIM_2047
+# define NMOD_POLY_MAT_MUL_K1_VDM2_DIM_2047 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_MM_DIM
+# define NMOD_POLY_MAT_MUL_K1_MM_DIM        PML_FAMILY_DEFAULT(24, 48, 48)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_MM_LEN
+# define NMOD_POLY_MAT_MUL_K1_MM_LEN        WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_MM_LONG_DIM
+# define NMOD_POLY_MAT_MUL_K1_MM_LONG_DIM   0
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM1_LEN
+# define NMOD_POLY_MAT_MUL_K2_VDM1_LEN      PML_FAMILY_DEFAULT(31, 22, 22)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_31
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_31   6
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_63
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_63   PML_FAMILY_DEFAULT(6, 6, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_127
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_127  PML_FAMILY_DEFAULT(8, 8, 9)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_255
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_255  PML_FAMILY_DEFAULT(12, 12, 17)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_511
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_511  PML_FAMILY_DEFAULT(24, 24, 33)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_1023
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_1023 65
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_VDM2_DIM_2047
+# define NMOD_POLY_MAT_MUL_K2_VDM2_DIM_2047 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_MM_DIM
+# define NMOD_POLY_MAT_MUL_K2_MM_DIM        PML_FAMILY_DEFAULT(17, 48, 49)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_MM_LEN
+# define NMOD_POLY_MAT_MUL_K2_MM_LEN        PML_FAMILY_DEFAULT(2047, 1279, 1023)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_MM_LONG_DIM
+# define NMOD_POLY_MAT_MUL_K2_MM_LONG_DIM   128
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM1_LEN
+# define NMOD_POLY_MAT_MUL_K3_VDM1_LEN      PML_FAMILY_DEFAULT(22, 6, 15)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_31
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_31   6
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_63
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_63   PML_FAMILY_DEFAULT(6, 12, 6)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_127
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_127  PML_FAMILY_DEFAULT(6, 24, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_255
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_255  PML_FAMILY_DEFAULT(8, 32, 24)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_511
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_511  PML_FAMILY_DEFAULT(12, 65, 65)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_1023
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_1023 PML_FAMILY_DEFAULT(24, 65, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_VDM2_DIM_2047
+# define NMOD_POLY_MAT_MUL_K3_VDM2_DIM_2047 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_MM_DIM
+# define NMOD_POLY_MAT_MUL_K3_MM_DIM        PML_FAMILY_DEFAULT(32, 32, 64)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_MM_LEN
+# define NMOD_POLY_MAT_MUL_K3_MM_LEN        PML_FAMILY_DEFAULT(3071, 639, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_MM_LONG_DIM
+# define NMOD_POLY_MAT_MUL_K3_MM_LONG_DIM   PML_FAMILY_DEFAULT(64, 64, 0)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM1_LEN
+# define NMOD_POLY_MAT_MUL_K4_VDM1_LEN      PML_FAMILY_DEFAULT(8, 7, 15)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_31
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_31   PML_FAMILY_DEFAULT(6, 6, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_63
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_63   PML_FAMILY_DEFAULT(WORD_MAX, 8, 32)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_127
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_127  PML_FAMILY_DEFAULT(WORD_MAX, 24, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_255
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_255  PML_FAMILY_DEFAULT(WORD_MAX, 128, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_511
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_511  PML_FAMILY_DEFAULT(WORD_MAX, 256, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_1023
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_1023 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_VDM2_DIM_2047
+# define NMOD_POLY_MAT_MUL_K4_VDM2_DIM_2047 WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_MM_DIM
+# define NMOD_POLY_MAT_MUL_K4_MM_DIM        PML_FAMILY_DEFAULT(24, 48, 49)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_MM_LEN
+# define NMOD_POLY_MAT_MUL_K4_MM_LEN        PML_FAMILY_DEFAULT(2047, 767, 894)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_MM_LONG_DIM
+# define NMOD_POLY_MAT_MUL_K4_MM_LONG_DIM   PML_FAMILY_DEFAULT(48, 128, 48)
+#endif
+
+/* _nmod_poly_mat_mulmid, for the window [nlo, nhi) and dimension dim > 4,
+   outside the thin shapes of mulmid.c: the Vandermonde routines up to nhi =
+   min(max(LO, A2 * dim / 2), CAP), vandermonde1 up to nhi = VDM1 and
+   vandermonde2 above; otherwise sd_fft_matmul from dimension MM_DIM on, for
+   nhi up to MM_NHI unless the dimension is at least MM_LONG_DIM, and
+   sd_fft_direct. */
+#ifndef NMOD_POLY_MAT_MULMID_K0_LO
+# define NMOD_POLY_MAT_MULMID_K0_LO          PML_FAMILY_DEFAULT(0, 24, 0)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_A2
+# define NMOD_POLY_MAT_MULMID_K0_A2          PML_FAMILY_DEFAULT(8, 8, 4)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_CAP
+# define NMOD_POLY_MAT_MULMID_K0_CAP         PML_FAMILY_DEFAULT(48, 40, 24)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_VDM1
+# define NMOD_POLY_MAT_MULMID_K0_VDM1        PML_FAMILY_DEFAULT(12, 14, 20)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_MM_DIM
+# define NMOD_POLY_MAT_MULMID_K0_MM_DIM      PML_FAMILY_DEFAULT(16, 12, 17)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_MM_NHI
+# define NMOD_POLY_MAT_MULMID_K0_MM_NHI      WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_MM_LONG_DIM
+# define NMOD_POLY_MAT_MULMID_K0_MM_LONG_DIM 0
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_LO
+# define NMOD_POLY_MAT_MULMID_K1_LO          PML_FAMILY_DEFAULT(14, 8, 10)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_A2
+# define NMOD_POLY_MAT_MULMID_K1_A2          PML_FAMILY_DEFAULT(4, 1, 2)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_CAP
+# define NMOD_POLY_MAT_MULMID_K1_CAP         PML_FAMILY_DEFAULT(28, 10, 24)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_VDM1
+# define NMOD_POLY_MAT_MULMID_K1_VDM1        PML_FAMILY_DEFAULT(9, 7, 7)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_MM_DIM
+# define NMOD_POLY_MAT_MULMID_K1_MM_DIM      PML_FAMILY_DEFAULT(24, 48, 48)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_MM_NHI
+# define NMOD_POLY_MAT_MULMID_K1_MM_NHI      WORD_MAX
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_MM_LONG_DIM
+# define NMOD_POLY_MAT_MULMID_K1_MM_LONG_DIM 0
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_LO
+# define NMOD_POLY_MAT_MULMID_K2_LO          PML_FAMILY_DEFAULT(111, 111, 0)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_A2
+# define NMOD_POLY_MAT_MULMID_K2_A2          PML_FAMILY_DEFAULT(32, 32, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_CAP
+# define NMOD_POLY_MAT_MULMID_K2_CAP         PML_FAMILY_DEFAULT(384, 767, 448)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_VDM1
+# define NMOD_POLY_MAT_MULMID_K2_VDM1        PML_FAMILY_DEFAULT(20, 15, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_MM_DIM
+# define NMOD_POLY_MAT_MULMID_K2_MM_DIM      PML_FAMILY_DEFAULT(24, 48, 49)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_MM_NHI
+# define NMOD_POLY_MAT_MULMID_K2_MM_NHI      PML_FAMILY_DEFAULT(WORD_MAX, 1280, 1024)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_MM_LONG_DIM
+# define NMOD_POLY_MAT_MULMID_K2_MM_LONG_DIM PML_FAMILY_DEFAULT(0, 128, 128)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_LO
+# define NMOD_POLY_MAT_MULMID_K3_LO          PML_FAMILY_DEFAULT(223, 40, 0)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_A2
+# define NMOD_POLY_MAT_MULMID_K3_A2          PML_FAMILY_DEFAULT(64, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_CAP
+# define NMOD_POLY_MAT_MULMID_K3_CAP         PML_FAMILY_DEFAULT(640, 224, 384)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_VDM1
+# define NMOD_POLY_MAT_MULMID_K3_VDM1        PML_FAMILY_DEFAULT(9, 7, 7)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_MM_DIM
+# define NMOD_POLY_MAT_MULMID_K3_MM_DIM      PML_FAMILY_DEFAULT(32, 33, 96)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_MM_NHI
+# define NMOD_POLY_MAT_MULMID_K3_MM_NHI      PML_FAMILY_DEFAULT(3072, 1024, 3072)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_MM_LONG_DIM
+# define NMOD_POLY_MAT_MULMID_K3_MM_LONG_DIM 64
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_LO
+# define NMOD_POLY_MAT_MULMID_K4_LO          PML_FAMILY_DEFAULT(24, 48, 24)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_A2
+# define NMOD_POLY_MAT_MULMID_K4_A2          PML_FAMILY_DEFAULT(4, 8, 4)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_CAP
+# define NMOD_POLY_MAT_MULMID_K4_CAP         PML_FAMILY_DEFAULT(24, 192, 48)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_VDM1
+# define NMOD_POLY_MAT_MULMID_K4_VDM1        PML_FAMILY_DEFAULT(9, 7, 7)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_MM_DIM
+# define NMOD_POLY_MAT_MULMID_K4_MM_DIM      PML_FAMILY_DEFAULT(24, 48, 48)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_MM_NHI
+# define NMOD_POLY_MAT_MULMID_K4_MM_NHI      PML_FAMILY_DEFAULT(768, 1024, 512)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM
+# define NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM PML_FAMILY_DEFAULT(32, 64, 128)
+#endif
+
+#if PML_HAVE_MACHINE_VECTORS
+
+#include <flint/ulong_extras.h>      /* for n_is_prime */
+#include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
+
+/* the kind of the modulus modn, for the tables above; single_prime: whether
+   the fft_small plan uses a single transform
+   (_pml_fft_small_single_transform) */
+static inline int _pml_mul_modulus_kind(ulong modn, int single_prime)
+{
+    const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
+
+    return single_prime ? (modbits <= 32 ? 0 : 1)
+                        : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
+                           : (modbits <= 52 ? 3 : 4));
+}
+
+/* one row of the table of nmod_poly_mat_multiply */
+typedef struct
+{
+    slong vdm1_len;
+    slong vdm2_dim[7];
+    slong mm_dim;
+    slong mm_len;
+    slong mm_long_dim;
+}
+_pml_mul_thr_t;
+
+#define _PML_MUL_THR_ROW(k)                                            \
+    { NMOD_POLY_MAT_MUL_K##k##_VDM1_LEN,                               \
+      { NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_31,                          \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_63,                          \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_127,                         \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_255,                         \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_511,                         \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_1023,                        \
+        NMOD_POLY_MAT_MUL_K##k##_VDM2_DIM_2047 },                      \
+      NMOD_POLY_MAT_MUL_K##k##_MM_DIM,                                 \
+      NMOD_POLY_MAT_MUL_K##k##_MM_LEN,                                 \
+      NMOD_POLY_MAT_MUL_K##k##_MM_LONG_DIM }
+
+#define _PML_MUL_THR_TABLE                                             \
+    { _PML_MUL_THR_ROW(0), _PML_MUL_THR_ROW(1), _PML_MUL_THR_ROW(2),   \
+      _PML_MUL_THR_ROW(3), _PML_MUL_THR_ROW(4) }
+
+/* the routines of nmod_poly_mat_multiply */
+enum
+{
+    _PML_MUL_WAKSMAN,
+    _PML_MUL_VANDERMONDE1,
+    _PML_MUL_VANDERMONDE2,
+    _PML_MUL_SD_FFT_MATMUL,
+    _PML_MUL_SD_FFT_DIRECT
+};
+
+/*
+    The routine of nmod_poly_mat_multiply for dimension dim, result length
+    len and modulus modn, with the row t of the table (also used by the
+    tuner). Waksman divides by 2, and the Vandermonde routines invert
+    differences of their points, which the cardinality tests of the CAN_USE
+    macros do not ensure for a composite modulus (with modn = 1000, Waksman
+    is silently wrong and vandermonde2 raises "Impossible inverse"). The
+    fft_small routines work modulo their own primes and are correct for any
+    modulus, so they take those cases. The primality test is only reached
+    for the shapes where a Vandermonde routine is wanted.
+*/
+static inline int _nmod_poly_mat_mul_choice(const _pml_mul_thr_t * t,
+                                            slong dim, slong len, ulong modn)
+{
+    if (dim <= 4)
+    {
+        if (len < 31 && (modn & 1))
+            return _PML_MUL_WAKSMAN;
+    }
+    else if (len <= t->vdm1_len)
+    {
+        if (NMOD_POLY_CAN_USE_VANDERMONDE1(modn, len) && n_is_prime(modn))
+            return _PML_MUL_VANDERMONDE1;
+    }
+    else
+    {
+        slong i, tier_len;
+        for (i = 0, tier_len = 31; i < 7; i++, tier_len = 2 * tier_len + 1)
+        {
+            if (len <= tier_len && dim >= t->vdm2_dim[i])
+            {
+                if (NMOD_POLY_CAN_USE_VANDERMONDE2(modn, len) && n_is_prime(modn))
+                    return _PML_MUL_VANDERMONDE2;
+                break;
+            }
+        }
+    }
+
+    if (dim >= t->mm_dim && (len <= t->mm_len || dim >= t->mm_long_dim))
+        return _PML_MUL_SD_FFT_MATMUL;
+    return _PML_MUL_SD_FFT_DIRECT;
+}
+
+/* one row of the table of _nmod_poly_mat_mulmid */
+typedef struct
+{
+    slong lo, a2, cap, vdm1, mm_dim, mm_nhi, mm_long_dim;
+}
+_pml_mulmid_thr_t;
+
+#define _PML_MULMID_THR_ROW(k)                                         \
+    { NMOD_POLY_MAT_MULMID_K##k##_LO, NMOD_POLY_MAT_MULMID_K##k##_A2,  \
+      NMOD_POLY_MAT_MULMID_K##k##_CAP, NMOD_POLY_MAT_MULMID_K##k##_VDM1, \
+      NMOD_POLY_MAT_MULMID_K##k##_MM_DIM,                              \
+      NMOD_POLY_MAT_MULMID_K##k##_MM_NHI,                              \
+      NMOD_POLY_MAT_MULMID_K##k##_MM_LONG_DIM }
+
+#define _PML_MULMID_THR_TABLE                                          \
+    { _PML_MULMID_THR_ROW(0), _PML_MULMID_THR_ROW(1),                  \
+      _PML_MULMID_THR_ROW(2), _PML_MULMID_THR_ROW(3),                  \
+      _PML_MULMID_THR_ROW(4) }
+
+/* the routines of _nmod_poly_mat_mulmid */
+enum
+{
+    _PML_MULMID_VANDERMONDE1,
+    _PML_MULMID_VANDERMONDE2,
+    _PML_MULMID_NAIVE,
+    _PML_MULMID_SD_FFT_MATMUL,
+    _PML_MULMID_SD_FFT_DIRECT
+};
+
+/*
+    The routine of _nmod_poly_mat_mulmid outside its thin shapes, for
+    dimension dim, operands of lengths len1 and len2, the window [nlo, nhi)
+    and modulus modn, with the row t of the table (also used by the tuner).
+    The Vandermonde points must be distinct with invertible differences,
+    hence the primality test, which comes last so as to be reached only for
+    the windows where they are wanted; naive takes their place up to nhi =
+    16 when they do not apply. The routines transform at length about nhi.
+*/
+static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
+                                               slong dim, slong len1, slong len2,
+                                               slong nlo, slong nhi, ulong modn)
+{
+    const slong vdm_nhi = (dim <= 4) ? 16
+                          : FLINT_MIN(FLINT_MAX(t->lo, t->a2 * dim / 2), t->cap);
+
+    if (nhi <= vdm_nhi)
+    {
+        const slong npts = FLINT_MIN(len1, len2)
+                           + FLINT_MIN(nhi, len1 + len2 - 1) - nlo - 1;
+        if (nhi <= t->vdm1 && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, npts)
+            && n_is_prime(modn))
+            return _PML_MULMID_VANDERMONDE1;
+        if (NMOD_POLY_CAN_USE_VANDERMONDE2(modn, npts) && n_is_prime(modn))
+            return _PML_MULMID_VANDERMONDE2;
+        /* composite modulus, or not enough points */
+        if (nhi <= 16)
+            return _PML_MULMID_NAIVE;
+    }
+
+    if (dim >= t->mm_dim && (nhi <= t->mm_nhi || dim >= t->mm_long_dim))
+        return _PML_MULMID_SD_FFT_MATMUL;
+    return _PML_MULMID_SD_FFT_DIRECT;
+}
+
+#endif  /* PML_HAVE_MACHINE_VECTORS */
+
 /* Series solving (solve_series.c). */
 
 /* The choices below compare products of constant matrices (nmod_mat_mul, in
@@ -1376,27 +1882,38 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 
 /* Divide and conquer or Dixon's lifting in nmod_poly_mat_solve_series, past
    the basecase: the divide and conquer if prec n <= c m d, for A m x m of
-   degree d and B with n rows (see _solve_series_choice). */
+   degree d and B with n rows (see _solve_series_choice). The make tune runs
+   of Dec 2026 chose c = 3 on every run with IFMA and c = 2.5 on every other
+   run (Apple M4, Meteor Lake, Cascade Lake; eight runs each), 1 to 1.5
+   percent better than 3 there. */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR
-# define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR 3.0
+# define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR PML_FAMILY_DEFAULT(3.0, 2.5, 2.5)
 #endif
 
 /* Default width of the leaves of the divide and conquer (see
    _solve_series_divconquer_base), doubled with IFMA below
    SOLVE_SERIES_MATMUL_BITS: with a single transform or a modulus above
-   SOLVE_SERIES_MATMUL_BITS (SINGLE), for m <= 8, m <= 64, larger m; with
-   several transforms (SEVERAL), for m < 128 and larger m. */
+   SOLVE_SERIES_MATMUL_BITS (SINGLE), for m <= 16, m <= 64, larger m; with
+   several transforms (SEVERAL), for m < 128 and larger m. From the make
+   tune runs of Dec 2026: SINGLE_SMALL was 32 for m <= 8, where 16 was
+   better on four of the five machines (the Apple M4 kept 32); with a
+   single transform the best width is 16 at m = 16 and 8 at m = 32 and 64
+   on almost every run, so SINGLE_SMALL covers m <= 16 and SINGLE_MEDIUM
+   is 8 (was 16 for 8 < m <= 64): 1.000 to 1.020 of the best width on
+   these inputs in all twelve runs, against up to 1.123 before (m from 17
+   to 31 is not measured). SEVERAL is 16 on aarch64: on the Apple M4, 1.036
+   of the best width against 1.071 with 32 (runs of Dec 17 and 18). */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
-# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL 32
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL 16
 #endif
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM
-# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM 16
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM 8
 #endif
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE
 # define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE 8
 #endif
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL
-# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL 32
+# define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL PML_FAMILY_DEFAULT(32, 16, 32)
 #endif
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE
 # define NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE 16

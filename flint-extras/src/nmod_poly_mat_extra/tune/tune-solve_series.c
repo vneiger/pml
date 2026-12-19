@@ -28,7 +28,7 @@
  * The inputs are past the basecase bound of _solve_series_choice (at most
  * 96, for m <= 8 with IFMA): d >= 128 for m <= 8, d >= 64 above. Moduli:
  * 30 and 60 bits, and with TUNE_TIME=normal or long 50 bits and the
- * fft_small-sized prime c 2^k + 1 below 2^50 (P-TUNE-13). Included by
+ * fft_small-sized prime c 2^k + 1 below 2^50. Included by
  * main.c. */
 
 #include <math.h>
@@ -93,7 +93,7 @@ static pml_knob_srcptr _ss_leaf_knob(slong * twice, slong m, slong d, ulong p)
     const char * name;
 
     if (single || big)
-        name = (m <= 8) ? "NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL"
+        name = (m <= 16) ? "NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL"
                : ((m <= 64) ? "NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM"
                             : "NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE");
     else
@@ -356,7 +356,7 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
             if (cand[j] == bv)
                 fprintf(stderr, "  factor: build value %g (geometric mean %.3f)\n",
                         bv, exp(fac_loss[j] / fac_count));
-        /* diagnostic (P-TUNE-13): the best factor for each modulus alone,
+        /* diagnostic: the best factor for each modulus alone,
            which says whether one factor fits all moduli */
         for (ip = 0; ip < np; ip++)
         {

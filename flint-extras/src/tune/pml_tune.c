@@ -57,6 +57,15 @@ const pml_knob_struct pml_knobs[] =
 
 const slong pml_knobs_num = sizeof(pml_knobs) / sizeof(pml_knobs[0]);
 
+/* the family of the build (PML_FAMILY in the private headers; the defaults
+   of each family are read in pml_tune_family.c) */
+const char * const pml_family_names[PML_NUM_FAMILIES] = { "IFMA", "aarch64", "other" };
+#ifdef PML_FAMILY
+const int pml_build_family = PML_FAMILY;
+#else
+const int pml_build_family = -1;
+#endif
+
 /* 1: set by a tuner of this run; 2: read from the previous params.h, kept */
 static unsigned char _pml_knob_tuned[sizeof(pml_knobs) / sizeof(pml_knobs[0])];
 
@@ -286,6 +295,9 @@ int pml_tune_write_params(const char * module, const char * path,
     fprintf(out, " *\n");
     fprintf(out, " * date:       %s\n", date);
     fprintf(out, " * CPU:        %s\n", cpu);
+    if (pml_build_family >= 0)
+        fprintf(out, " * family:     %s (PML_FAMILY %d)\n",
+                pml_family_names[pml_build_family], pml_build_family);
     fprintf(out, " * tuner CPU:  %s%s\n", pml_tune_cpu_choice(),
             (strncmp(pml_tune_cpu_choice(), "not chosen", 10) == 0
              && pml_tune_cpu_is_hybrid()) ? "; several core types" : "");
@@ -539,7 +551,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
             fprintf(stderr, "pml tune: cannot write %s, no CSV log\n", csv);
     }
 
-    /* the CPU (AT-17 of the design): pinned only if asked */
+    /* the CPU: pinned only if asked */
     pml_tune_cpu_info(stderr);
     if (cpu != NULL)
     {

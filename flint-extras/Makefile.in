@@ -799,7 +799,7 @@ tune-info: $(BUILD_DIR)/$(lastword $(TUNE_MODS))/tune/main$(EXEEXT)
 	@$< --info
 
 # make tune-check: warns about the params.h tuned with values of lower knobs
-# that have changed since (AT-13 of the design)
+# that have changed since
 tune-check: $(foreach m, $(TUNE_MODS), $(BUILD_DIR)/$(m)/tune/main$(EXEEXT))
 	@for m in $(TUNE_MODS); do \
 	    $(BUILD_DIR)/$$m/tune/main$(EXEEXT) --check-stale $(SRC_DIR)/$$m/tune/params.h || true; \

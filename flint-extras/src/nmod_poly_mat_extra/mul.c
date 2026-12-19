@@ -183,10 +183,12 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
 
         The rule, for dimension above 4 (Waksman below, as before):
         vandermonde1 up to result length vdm1_len; vandermonde2, for the
-        tiers of lengths up to 63, 127, ..., 2047, from the dimensions
+        tiers of lengths up to 31, 63, ..., 2047, from the dimensions
         vdm2_dim; otherwise sd_fft_matmul from dimension mm_dim, except for
         long products (length above mm_len) below dimension mm_long_dim,
-        and sd_fft_direct; see the tables below.
+        and sd_fft_direct. The tables (one row per kind of modulus, see
+        below) and the rule are in impl.h: they are tuning knobs, which make
+        tune can set (tune/tune-mul.c).
 
         The modulus enters through two properties: whether fft_small uses
         a single transform (single_prime), and the size of p: nmod_mat_mul
@@ -195,8 +197,6 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
         or 40 bits and within the fast kernels up to 52 bits.
     */
 
-    const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
-
     /* whether fft_small uses a single transform rather than several CRT
      * primes, i.e. np == 1 (primality is left to the plan, which checks
      * it) */
@@ -204,88 +204,35 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
                                     FLINT_BIT_COUNT((ulong) len + 3),
                                     (ulong) pmat1->c * FLINT_MIN(len1, len2));
 
-    /* 0, 1: a single transform, p of at most 32 bits or more; several
-       transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS bits,
-       3: at most 52 bits, 4: more */
-    const int kind = single_prime ? (modbits <= 32 ? 0 : 1)
-                                  : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
-                                     : (modbits <= 52 ? 3 : 4));
-    /* vandermonde1 up to result length vdm1_len; vandermonde2 for result
-       lengths up to 63, 127, ..., 2047 from the dimensions vdm2_dim (N:
-       never); sd_fft_matmul from dimension mm_dim, for result lengths up to
-       mm_len unless the dimension is at least mm_long_dim */
-#define N WORD_MAX
-    typedef struct { slong vdm1_len, vdm2_dim[6], mm_dim, mm_len, mm_long_dim; } _thr_t;
-#if PML_NMOD_MAT_MUL_IFMA
-    static const _thr_t thr[5] = {
-        { 23, { N, N,  N,   N,  N, N }, 16,    N,  0 },
-        { 23, { N, N,  N,   N,  N, N }, 16,    N,  0 },
-        { 31, { 8, 8, 16, 128,  N, N }, 16,    N,  0 },
-        { 31, { 8, 8,  8,  16, 32, N }, 16, 3071, 64 },
-        { 11, { N, N,  N,   N,  N, N }, 16, 3071, 64 } };
-#else
-    static const _thr_t thr[5] = {
-        { 23, { 512,  N,   N,   N, N, N }, 12,    N,   0 },
-        {  5, { 512,  N,   N,   N, N, N }, 48,    N,   0 },
-        { 23, {   8,  8,  16,  32, 64, N }, 48, 1023, 128 },
-        { 23, {  24, 32,  48, 128, N, N }, 96,    N,   0 },
-        { 11, {   8, 32, 128, 256, N, N }, 48,  767, 128 } };
-#endif
-#undef N
-    const _thr_t * t = thr + kind;
+    /* the table, one row per kind of modulus, and the rule: see impl.h */
+    PML_TUNE_STATIC const _pml_mul_thr_t thr[5] = _PML_MUL_THR_TABLE;
+    const int kind = _pml_mul_modulus_kind(modn, single_prime);
 
-    /* Waksman divides by 2, and the Vandermonde routines invert differences
-       of their points, which the cardinality tests of the CAN_USE macros
-       do not ensure for a composite modulus (with modn = 1000, Waksman is
-       silently wrong and vandermonde2 raises "Impossible inverse"). The
-       fft_small routines work modulo their own primes and are correct for
-       any modulus, so they take those cases. The primality test is only
-       reached for the shapes where a Vandermonde routine is wanted. */
-    if (dim <= 4)
+    switch (_nmod_poly_mat_mul_choice(thr + kind, dim, len, modn))
     {
-        if (len < 31 && (modn & 1))
-        {
+        case _PML_MUL_WAKSMAN:
             nmod_poly_mat_mul_waksman(res, pmat1, pmat2);
             return;
-        }
-    }
-    else if (len <= t->vdm1_len)
-    {
-        if (NMOD_POLY_CAN_USE_VANDERMONDE1(modn, len) && n_is_prime(modn))
-        {
+        case _PML_MUL_VANDERMONDE1:
             nmod_poly_mat_mul_vandermonde1(res, pmat1, pmat2);
             return;
-        }
+        case _PML_MUL_VANDERMONDE2:
+            nmod_poly_mat_mul_vandermonde2(res, pmat1, pmat2);
+            return;
+        case _PML_MUL_SD_FFT_MATMUL:
+            nmod_poly_mat_mul_sd_fft_matmul(res, pmat1, pmat2);
+            return;
+        default:
+            nmod_poly_mat_mul_sd_fft_direct(res, pmat1, pmat2);
+            return;
     }
-    else
-    {
-        slong i, tier_len;
-        for (i = 0, tier_len = 63; i < 6; i++, tier_len = 2 * tier_len + 1)
-        {
-            if (len <= tier_len && dim >= t->vdm2_dim[i])
-            {
-                if (NMOD_POLY_CAN_USE_VANDERMONDE2(modn, len) && n_is_prime(modn))
-                {
-                    nmod_poly_mat_mul_vandermonde2(res, pmat1, pmat2);
-                    return;
-                }
-                break;
-            }
-        }
-    }
-
-    if (dim >= t->mm_dim && (len <= t->mm_len || dim >= t->mm_long_dim))
-        nmod_poly_mat_mul_sd_fft_matmul(res, pmat1, pmat2);
-    else
-        nmod_poly_mat_mul_sd_fft_direct(res, pmat1, pmat2);
-    return;
 
 #endif /* PML_HAVE_MACHINE_VECTORS */
 
     /* the evaluation points of geometric and vandermonde2 need inverses of
        their differences, which the cardinality tests of the CAN_USE macros
        do not ensure for a composite modulus; Waksman needs an odd one (see
-       above). The primality test (< 1us for 64-bit moduli) comes
+       _nmod_poly_mat_mul_choice in impl.h). The primality test (< 1us for 64-bit moduli) comes
        last, so that it is only reached when one of these routines is
        wanted, never for the small products. */
     /* TODO this is (as in some other places) a situation where one would like

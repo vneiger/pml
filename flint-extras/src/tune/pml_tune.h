@@ -83,6 +83,15 @@ double pml_knob_get(pml_knob_srcptr knob);
  * marks it as tuned (written to params.h by pml_tune_write_params). */
 void pml_knob_set(pml_knob_srcptr knob, double value);
 
+/* The default of a knob for each family of machines (PML_FAMILY_DEFAULT
+ * in the private headers: 0 IFMA, 1 aarch64, 2 other), and the family of
+ * this build; a knob that does not depend on the family has the same
+ * default for the three. */
+#define PML_NUM_FAMILIES 3
+extern const char * const pml_family_names[PML_NUM_FAMILIES];
+extern const int pml_build_family;
+double pml_knob_family_default(pml_knob_srcptr knob, int family);
+
 /* Back to the build value, not marked as tuned. */
 void pml_knob_reset(pml_knob_srcptr knob);
 void pml_knobs_reset_all(void);
@@ -164,7 +173,7 @@ void pml_tune_csv(const pml_tune_options_struct * opt, const char * fmt, ...);
 /* chosen / best, 1 if best is 0 */
 double pml_tune_loss(double chosen, double best);
 
-/* The CPU (pml_tune.c, pml_tune_cpu.c; AT-17 of the design). The model
+/* The CPU (pml_tune.c, pml_tune_cpu.c). The model
  * name; whether the machine has several core types (P-cores and E-cores);
  * a description of them (make tune-info); the choice of TUNE_CPU, a CPU
  * number on Linux (sched_setaffinity), p or e on macOS (QoS class), which

@@ -662,7 +662,9 @@ static void _solve_series_divconquer(nmod_poly_mat_t X,
  * transform and large m, and the leaves are cheaper when nmod_mat_mul is
  * faster (with IFMA, below 2^52), more expensive above 2^50 without IFMA.
  *
- * thresholds from a 2026-12-04 run, on five machines. */
+ * thresholds from a 2026-12-04 run, on five machines; with a single
+ * transform, the bound 16 of SINGLE_SMALL from the make tune runs of Dec
+ * 2026 (width 16 is best at m = 16, 8 at m = 32 and 64). */
 static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn)
 {
     (void) n;
@@ -676,7 +678,7 @@ static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn
     const int big = (FLINT_BIT_COUNT(modn) > SOLVE_SERIES_MATMUL_BITS);
     slong w;
     if (single || big)
-        w = (m <= 8) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
+        w = (m <= 16) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
             : ((m <= 64) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM
                          : NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE);
     else
