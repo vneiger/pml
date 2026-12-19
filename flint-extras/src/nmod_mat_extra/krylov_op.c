@@ -331,6 +331,86 @@ _nmod_mat_krylov_op_init_mosaic_companion_lazy(_nmod_mat_krylov_op_t op,
 }
 
 /*
+    Diagonal companion kind: the blocks in off, as for the Jordan kinds,
+    and top in eig (NULL if zero). The sizes are validated by a throw,
+    since the public functions pass them from the user. The minimal
+    polynomial lcm(f_b) is x^max(d_b) if top is zero (as for the shift
+    kind), f_0 if all blocks are equal; otherwise D is used, since its
+    degree is not known without gcds.
+*/
+void
+_nmod_mat_krylov_op_init_diag_companion(_nmod_mat_krylov_op_t op,
+        nn_srcptr top, const slong * sizes, slong nblocks, nmod_t mod)
+{
+    slong b, d, D;
+    int equal;
+
+    if (nblocks < 0)
+        flint_throw(FLINT_ERROR,
+            "nmod_mat_krylov: the number of blocks must be nonnegative\n");
+
+    op->kind = _NMOD_MAT_KRYLOV_DIAG_COMPANION;
+    op->mod = mod;
+    op->M = NULL;
+    op->R = NULL;
+    op->top = op->upos = op->usrc = NULL;
+    op->nruns = 0;
+    op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    op->nblocks = nblocks;
+    op->eig = NULL;
+    op->off = flint_malloc((nblocks + 1) * sizeof(slong));
+    op->off[0] = 0;
+
+    for (b = 0; b < nblocks; b++)
+    {
+        d = (sizes == NULL) ? 1 : sizes[b];
+
+        if (d <= 0)
+        {
+            flint_free(op->off);
+            flint_throw(FLINT_ERROR,
+                "nmod_mat_krylov: block sizes must be positive\n");
+        }
+
+        op->off[b + 1] = op->off[b] + d;
+    }
+
+    D = op->off[nblocks];
+    op->D = D;
+
+    if (top != NULL && D > 0)
+    {
+        op->eig = _nmod_vec_init(D);
+        _nmod_vec_reduce(op->eig, top, D, mod);
+        if (_nmod_vec_is_zero(op->eig, D))
+        {
+            _nmod_vec_clear(op->eig);
+            op->eig = NULL;
+        }
+    }
+
+    if (op->eig == NULL)
+    {
+        op->mpdeg = _krylov_jordan_minpoly_degree(NULL, op->off, nblocks);
+        return;
+    }
+
+    d = op->off[1];
+    equal = 1;
+    for (b = 1; b < nblocks && equal; b++)
+        equal = (op->off[b + 1] - op->off[b] == d)
+                && _nmod_vec_equal(op->eig + op->off[b], op->eig, d);
+    op->mpdeg = equal ? d : D;
+}
+
+/*
     Local kind. P is read through nxt (nxt[s] = image of s, or -1): the
     runs are the maximal sequences of consecutive sources whose images are
     consecutive, by increasing source (a run may cross blocks: the copies
@@ -740,6 +820,60 @@ _nmod_mat_krylov_lazy_apply_vec(nn_ptr out, nn_srcptr in,
     _nmod_vec_clear(tv);
 }
 
+/*
+    Diagonal companion kind, w = v M for one row (w and v not aliased):
+    one shifted copy of the whole row, the bottom of each block set to
+    zero, then one _nmod_vec_scalar_addmul_nmod per block, of top times
+    the entry of v at its top, as for the Jordan kind. With all blocks of
+    size one, M is the diagonal matrix of top: one _nmod_vec_mul, 4 to 19
+    times faster than the general case.
+
+    Measured (one row, D = 256 to 2048, blocks of 1 to 2048 entries, 30,
+    60 and 64 bits, medians of 3 runs, Xeon with AVX-512 IFMA, Dec 2026),
+    relative to this product: per block, _nmod_vec_scalar_mul_nmod then
+    _nmod_vec_add of the shifted block, 1.07 to 2.2 below 64 bits and
+    0.83 to 1.43 at 64 bits; for blocks of fewer than 16 entries, the
+    entries of v at the tops gathered in a vector of D entries (through a
+    table of the top of each position), then one _nmod_vec_mul and one
+    _nmod_vec_add of the whole row, 0.35 to 1.14 for blocks of 2 to 8
+    entries (0.35 to 0.68 for 2), but 0.96 to 3.0 from 16 entries on; not
+    kept, for its workspace and table.
+
+    Products of several rows (_nmod_mat_krylov_op_apply) are done row by
+    row. Measured for c = 4 to 128 rows, D = 1024 and 2048, blocks of 4 to
+    2048 entries, 30 and 60 bits, relative to row by row: the same
+    operations block by block over the rows, 0.95 to 2.2; the grouped
+    product of the mosaic companion kind (the c x t matrix of the tops
+    times the t x D matrix of the top rows by nmod_mat_mul, then the
+    shift), 1.4 to 42 (1.4 to 6.7 for one block). Hence the kind is not
+    in _nmod_mat_krylov_op_batch: the iteration generates its rows from
+    the source rows, without copies.
+*/
+static void
+_krylov_diag_companion_apply_row(nn_ptr w, nn_srcptr v,
+        const _nmod_mat_krylov_op_struct * op)
+{
+    slong b, D = op->D, nb = op->nblocks;
+    const slong * off = op->off;
+    nn_srcptr top = op->eig;
+
+    if (top != NULL && nb == D)
+    {
+        _nmod_vec_mul(w, v, top, D, op->mod);
+        return;
+    }
+
+    if (D > 1)
+        memcpy(w + 1, v, (D - 1) * sizeof(ulong));
+    for (b = 0; b < nb; b++)
+        w[off[b]] = 0;
+
+    if (top != NULL)
+        for (b = 0; b < nb; b++)
+            _nmod_vec_scalar_addmul_nmod(w + off[b], top + off[b],
+                    off[b + 1] - off[b], v[off[b + 1] - 1], op->mod);
+}
+
 void
 _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op)
@@ -876,6 +1010,10 @@ _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
             nmod_mat_mul(Y, X, op->M);
             break;
         }
+
+        case _NMOD_MAT_KRYLOV_DIAG_COMPANION:
+            _krylov_diag_companion_apply_row(out, in, op);
+            break;
 
         default:
             flint_throw(FLINT_ERROR, "_nmod_mat_krylov_op_apply_vec: dense operator\n");

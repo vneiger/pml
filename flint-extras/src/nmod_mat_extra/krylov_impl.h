@@ -113,6 +113,18 @@ extern "C" {
     4096, Xeon with AVX-512 IFMA). The values are those of the mosaic
     companion product with the same top rows (the rows not formed are
     multiplied by zero).
+
+    Diagonal companion kind: M = diag(C_0, ..., C_{t-1}), C_b the companion
+    matrix of a monic polynomial f_b of degree d_b >= 1, on the contiguous
+    block b of positions o_b, ..., o_b + d_b - 1 (o_b = d_0 + ... +
+    d_{b-1}): the mosaic companion kind with contiguous chains whose top
+    row R_b is supported on its own chain. The positions of block b hold
+    the coefficients of a polynomial of degree less than d_b, low degree
+    first, and v M is x v mod f_b on each block. The top rows are stored
+    as one vector `top` of D entries, top[o_b + k] = -(coefficient of x^k
+    in f_b), so that on block b, (v M)[o_b + k] = v[o_b + k - 1] + v[o_b +
+    d_b - 1] top[o_b + k] (v[o_b - 1] read as 0): a product of one row by
+    M costs O(D) operations instead of O(t D).
 */
 
 #define _NMOD_MAT_KRYLOV_DENSE 0     /* dense matrix */
@@ -125,6 +137,8 @@ extern "C" {
 #define _NMOD_MAT_KRYLOV_KRONECKER 6 /* I_d (x) N */
 #define _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY 7 /* mosaic companion, top
                                                     rows on demand */
+#define _NMOD_MAT_KRYLOV_DIAG_COMPANION 8 /* block diagonal of companion
+                                             matrices */
 
 typedef struct
 {
@@ -145,15 +159,19 @@ typedef struct
                                    (Jordan and local kinds; D for the
                                    dense kind): degree bounds are capped
                                    at mpdeg; for the Kronecker kind, the
-                                   bound d */
+                                   bound d; for the diagonal companion
+                                   kind, a bound (see its init) */
     int predict;                /* budget of the indices in a chunk (see
                                    _nmod_mat_krylov_basis_iter): 1 (default)
                                    from the generic profile until an index
                                    stops before its predicted rows, 0 never
                                    (max(1, f_i) only), 2 always (tests) */
-    slong nblocks;              /* Jordan kinds: number of blocks; mosaic
-                                   companion kinds: number of chains t */
-    nn_ptr eig;                 /* eigenvalues (reduced), NULL for SHIFT */
+    slong nblocks;              /* Jordan and diagonal companion kinds:
+                                   number of blocks; mosaic companion
+                                   kinds: number of chains t */
+    nn_ptr eig;                 /* eigenvalues (reduced), NULL for SHIFT;
+                                   diagonal companion kind: the vector top
+                                   (D entries, reduced), NULL if zero */
     slong * off;                /* block or chain offsets, nblocks + 1
                                    entries (chain order) */
     const nmod_mat_struct * R;  /* mosaic companion kind: the t x D matrix
@@ -207,6 +225,20 @@ void _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op,
 void _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
         const nmod_mat_t R, const slong * sizes, slong nchains,
         const slong * perm);
+
+/*
+    Diagonal companion kind (see above): nblocks blocks of sizes
+    sizes[0..nblocks) (NULL: all of size one), with the top coefficients
+    top[0..D) (NULL: all zero, that is, f_b = x^{d_b}), for the modulus
+    mod; sizes and top are copied, top reduced. D is the sum of the sizes.
+    Throws if nblocks is negative or a size is not positive. No powers of
+    M are used (logpow is ignored). mpdeg is a bound on the degree of the
+    minimal polynomial lcm(f_0, ..., f_{t-1}): max(d_b) if top is zero, d
+    if all blocks have the same size d and the same top coefficients (one
+    pass on top), and D otherwise.
+*/
+void _nmod_mat_krylov_op_init_diag_companion(_nmod_mat_krylov_op_t op,
+        nn_srcptr top, const slong * sizes, slong nblocks, nmod_t mod);
 
 /*
     Local kind (see above): nblocks contiguous blocks of sizes
@@ -269,7 +301,8 @@ void _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
     or row by row (see krylov_op.c), plus shiftdrop; for the lazy kind,
     after the call to prepare, the same if R is set, and otherwise row by
     row (see above); for the Kronecker kind, one product by N (see
-    krylov_op.c); row by row otherwise.
+    krylov_op.c); row by row otherwise (including the diagonal companion
+    kind, see krylov_op.c).
 */
 void _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op);

@@ -422,13 +422,39 @@ int _nmod_mat_charpoly_lnz_block_krylov(nmod_poly_t cp, const nmod_mat_t A, slon
  * the multiplication by a variable `x` in a monomial basis closed under
  * division, with one chain `c, x c, ..., x^{d-1} c` per monomial `c` of the
  * basis not divisible by `x`; for example, with one chain per block, the
- * block diagonal matrix of companion matrices. A row is multiplied by `M`
+ * block diagonal matrix of companion matrices (for which the functions with
+ * suffix `_diag_companion` below are faster). A row is multiplied by `M`
  * in `O(nchains D)` operations. Identifying the chain `b` of columns of
  * `V_i` with the coefficients of a polynomial of degree less than `d_b`,
  * the matrix `diag(x^{d_b}) - Mtop(x)` (column `a` of row `b` of `Mtop(x)`
  * being the polynomial of the entries of row `b` of `Mtop` on chain `a`) is
  * the kernel basis of the unit vectors at the bottoms of the chains, for the
  * shift `-d`.
+ *
+ * <b>Diagonal of companion matrices.</b> The functions with suffix
+ * `_diag_companion` take for `M` the block diagonal matrix `diag(C_0, ...,
+ * C_{nblocks-1})`, where `C_b` is the companion matrix of a monic polynomial
+ * `f_b` of degree `d_b = sizes[b] > 0` (`sizes == NULL`: all one), and `D =
+ * d_0 + ... + d_{nblocks-1}`. Block `b` has the positions `o_b, ..., o_b +
+ * d_b - 1`, with `o_b = d_0 + ... + d_{b-1}`, which hold the coefficients of
+ * a polynomial of degree less than `d_b`, low degree first, and the product
+ * of a row by `M` multiplies the polynomial of each block `b` by `x` modulo
+ * `f_b`. The polynomials are given by the vector `top` of `D` entries:
+ * `top[o_b + k]` is the opposite of the coefficient of `x^k` in `f_b`, for
+ * `0 <= k < d_b`, so that `x^{d_b} = sum_k top[o_b + k] x^k mod f_b`
+ * (`top == NULL`: all zero, that is, `f_b = x^{d_b}`; the entries are
+ * reduced modulo the modulus of `V`). Thus the row of `M` at the top `o_b +
+ * d_b - 1` of block `b` is `top` on this block and zero elsewhere, and the
+ * other rows of the block are the unit vectors of the next position: `M` is
+ * the mosaic companion matrix with contiguous chains of sizes `d_b` and
+ * `Mtop` the `nblocks x D` matrix whose row `b` is `top` on chain `b` and
+ * zero elsewhere, but a row is multiplied by `M` in `O(D)` operations
+ * instead of `O(nblocks D)`. Let `F` be the `m x nblocks` polynomial matrix
+ * whose entry `(i, b)` is the polynomial of block `b` of `V_i`: the row `V_i
+ * p(M)` corresponds to the polynomials `p F[i, b] mod f_b`, so that the
+ * kernel is the module of the vectors `p` of `m` polynomials such that `p
+ * F[:, b] = 0 mod f_b` for `0 <= b < nblocks`. For `nblocks = 1`, these are
+ * the Hermite-Pade approximants of `F` modulo `f_0`.
  *
  * <b>Conventions.</b>
  * - The modulus must be prime.
@@ -440,7 +466,11 @@ int _nmod_mat_charpoly_lnz_block_krylov(nmod_poly_t cp, const nmod_mat_t A, slon
  *   `p(M) = 0`, or `V_i p(M) = 0` for the bound `beta[i]`. For a Jordan
  *   matrix, bounds larger than the degree of its minimal polynomial (the sum,
  *   over its distinct eigenvalues, of their largest block size) are replaced
- *   by this degree.
+ *   by this degree. For a block diagonal matrix of companion matrices, whose
+ *   minimal polynomial is `lcm(f_0, ..., f_{nblocks-1})`, bounds larger than
+ *   `max(d_b)` are replaced by it if `top` is zero (all `f_b` are powers of
+ *   `x`), and bounds larger than `d` if all blocks have the same size `d`
+ *   and the same polynomial.
  * - Size of the integers (see @ref IntegerSizes): there is no condition on
  *   the shift, whose entries may be arbitrary `slong` values (they are only
  *   compared, after an internal normalization); degree bounds must be
@@ -604,6 +634,43 @@ slong nmod_mat_krylov_kernel_mosaic_companion(nmod_mat_t R,
                                               const slong * perm,
                                               const slong * shift,
                                               const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_matrix, for the block diagonal matrix of
+ * companion matrices `M` given by `top`, `sizes` and `nblocks` (see @ref
+ * KrylovMatrices). An exception is raised if `nblocks` is negative or if a
+ * size is not positive. */
+void nmod_mat_krylov_matrix_diag_companion(nmod_mat_t K,
+                                           const nmod_mat_t V,
+                                           nn_srcptr top,
+                                           const slong * sizes,
+                                           slong nblocks,
+                                           const slong * shift,
+                                           const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_basis, for a block diagonal matrix of
+ * companion matrices `M` (see ::nmod_mat_krylov_matrix_diag_companion). */
+slong nmod_mat_krylov_basis_diag_companion(nmod_mat_t B,
+                                           slong * rows,
+                                           slong * exps,
+                                           const nmod_mat_t V,
+                                           nn_srcptr top,
+                                           const slong * sizes,
+                                           slong nblocks,
+                                           const slong * shift,
+                                           const slong * degrees);
+
+/** Same as ::nmod_mat_krylov_kernel, for a block diagonal matrix of
+ * companion matrices `M` (see ::nmod_mat_krylov_matrix_diag_companion). */
+slong nmod_mat_krylov_kernel_diag_companion(nmod_mat_t R,
+                                            slong * rows,
+                                            slong * exps,
+                                            slong * deltas,
+                                            const nmod_mat_t V,
+                                            nn_srcptr top,
+                                            const slong * sizes,
+                                            slong nblocks,
+                                            const slong * shift,
+                                            const slong * degrees);
 
 //@} // doxygen group: Krylov matrices, bases and kernels
 

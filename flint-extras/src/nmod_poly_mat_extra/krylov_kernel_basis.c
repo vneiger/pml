@@ -152,3 +152,25 @@ nmod_poly_mat_krylov_kernel_basis_mosaic_companion(nmod_poly_mat_t P,
 
     return res;
 }
+
+int
+nmod_poly_mat_krylov_kernel_basis_diag_companion(nmod_poly_mat_t P,
+        const nmod_mat_t V, nn_srcptr top, const slong * sizes,
+        slong nblocks, const slong * shift, const slong * degrees)
+{
+    _nmod_mat_krylov_op_t op;
+    int res;
+
+    _nmod_mat_krylov_op_init_diag_companion(op, top, sizes, nblocks, V->mod);
+
+    if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
+        flint_throw(FLINT_ERROR, "nmod_poly_mat_krylov_kernel_basis_diag_companion: incompatible dimensions\n");
+    }
+
+    res = _nmod_poly_mat_krylov_kernel_basis(P, V, op, shift, degrees);
+    _nmod_mat_krylov_op_clear(op);
+
+    return res;
+}
