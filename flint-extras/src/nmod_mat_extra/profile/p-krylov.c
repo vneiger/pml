@@ -39,6 +39,11 @@
                      matrix given dense, for balanced chains (D/t = 4, 16,
                      64) and the chains of complete intersections, D up to
                      Dmax: p-krylov mosaic [bits] [Dmax]
+      mode = diagcomp  block diagonal matrix of t companion matrices of
+                     size D/t (relations modulo t polynomials):
+                     p-krylov diagcomp [bits] [Dmax]
+      mode = jordan  Jordan matrix with t blocks of size D/t (M-Pade with t
+                     points of multiplicity D/t): p-krylov jordan [bits] [Dmax]
 
     Times in seconds; "mul" is the time of nmod_mat_mul for D x D
     matrices.
@@ -63,6 +68,7 @@
 #include <flint/nmod_poly.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly_mat.h>
+#include "nmod_mat_extra.h"
 #include "nmod_mat_extra/krylov_impl.h"
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_interpolant.h"
@@ -708,6 +714,129 @@ profile_mosaic(flint_bitcnt_t bits, slong Dmax, flint_rand_t state)
     }
 }
 
+/*
+    Modes diagcomp (kind = 0) and jordan (kind = 1): t blocks of size D/t,
+    t = 1, 4, 16, 64, 256 with D/t >= 2 (blocks of size one are the
+    diagonal matrix of mode interp), D = 256, 1024, 2048 up to Dmax, m =
+    D/16, D/4 and D rows of random V. The blocks are distinct (random
+    moduli, or random distinct eigenvalues), or equal (the same modulus, or
+    the same eigenvalue), which lowers the degree of the minimal polynomial
+    from D to D/t; uniform shift, and the Hermite shift (0, D + 1, 2 (D +
+    1), ...) for distinct blocks. Public functions (operator set up
+    included): basis and compact kernel, times in seconds, and kernel /
+    mul, where mul is the time of nmod_mat_mul for D x D matrices.
+*/
+static void
+profile_blocks(flint_bitcnt_t bits, slong Dmax, int kind, flint_rand_t state)
+{
+    slong Ds[] = {256, 1024, 2048, 0};
+    slong ts[] = {1, 4, 16, 64, 256, 0};
+    slong a, k, l, v, b, i;
+    ulong p = n_randprime(state, bits, 1);
+    nmod_t mod;
+
+    nmod_init(&mod, p);
+
+    flint_printf("%s, %wu-bit prime\n", kind == 0 ? "block diagonal of companion matrices"
+                 : "Jordan matrix", bits);
+    flint_printf("    D     t  size     m blocks shift       mul      basis     kernel  (kernel/mul)\n");
+
+    for (a = 0; Ds[a] != 0 && Ds[a] <= Dmax; a++)
+    {
+        const slong D = Ds[a];
+        double tmul = _time_mul(D, p, state);
+
+        for (k = 0; ts[k] != 0 && 2 * ts[k] <= D; k++)
+        {
+            const slong t = ts[k], size = D / t;
+            slong * sizes = flint_malloc(t * sizeof(slong));
+            nn_ptr top = _nmod_vec_init(D);
+            nn_ptr eig = _nmod_vec_init(t);
+
+            for (b = 0; b < t; b++)
+                sizes[b] = size;
+
+            /* v = 0: distinct blocks, uniform shift; 1: distinct, Hermite
+             * shift; 2: equal blocks, uniform shift (t > 1) */
+            for (v = 0; v < 3; v++)
+            {
+                if (v == 2 && t == 1)
+                    continue;
+
+                if (kind == 0)
+                {
+                    _nmod_vec_rand(top, state, size, mod);
+                    for (b = 1; b < t; b++)
+                    {
+                        if (v == 2)
+                            _nmod_vec_set(top + b * size, top, size);
+                        else
+                            _nmod_vec_rand(top + b * size, state, size, mod);
+                    }
+                }
+                else
+                {
+                    /* distinct eigenvalues: consecutive values from a
+                     * random start (p > t here) */
+                    ulong e0 = n_randint(state, p);
+                    for (b = 0; b < t; b++)
+                        eig[b] = (v == 2) ? e0 : nmod_add(e0, b % p, mod);
+                }
+
+                for (l = 0; l < 3; l++)
+                {
+                    const slong m = (l == 0) ? D / 16 : ((l == 1) ? D / 4 : D);
+                    slong * shift = flint_malloc(m * sizeof(slong));
+                    slong * rows = flint_malloc(D * sizeof(slong));
+                    slong * exps = flint_malloc(D * sizeof(slong));
+                    slong * deltas = flint_malloc(m * sizeof(slong));
+                    nmod_mat_t V, Vraw, B, R;
+                    double tb, tk;
+
+                    for (i = 0; i < m; i++)
+                        shift[i] = (v == 1) ? i * (D + 1) : 0;
+                    _nmod_mat_krylov_work_init(V, Vraw, m, D, mod);
+                    nmod_mat_rand(V, state);
+                    nmod_mat_init(B, D, D, p);
+                    nmod_mat_init(R, m, D, p);
+
+                    if (kind == 0)
+                    {
+                        TIME_IT(tb, nmod_mat_krylov_basis_diag_companion(B, rows, exps, V,
+                                    top, sizes, t, shift, NULL));
+                        TIME_IT(tk, nmod_mat_krylov_kernel_diag_companion(R, rows, exps,
+                                    deltas, V, top, sizes, t, shift, NULL));
+                    }
+                    else
+                    {
+                        TIME_IT(tb, nmod_mat_krylov_basis_jordan(B, rows, exps, V,
+                                    eig, sizes, t, shift, NULL));
+                        TIME_IT(tk, nmod_mat_krylov_kernel_jordan(R, rows, exps,
+                                    deltas, V, eig, sizes, t, shift, NULL));
+                    }
+
+                    flint_printf("%5wd %5wd %5wd %5wd %-6s %-5s  %.2e  %.2e  %.2e  (%6.2f)\n",
+                        D, t, size, m, (v == 2) ? "equal" : "dist",
+                        (v == 1) ? "herm" : "unif", tmul, tb, tk, tk / tmul);
+                    fflush(stdout);
+
+                    _nmod_mat_krylov_work_clear(V, Vraw);
+                    nmod_mat_clear(B);
+                    nmod_mat_clear(R);
+                    flint_free(shift);
+                    flint_free(rows);
+                    flint_free(exps);
+                    flint_free(deltas);
+                }
+            }
+
+            flint_free(sizes);
+            _nmod_vec_clear(top);
+            _nmod_vec_clear(eig);
+        }
+    }
+}
+
 static void
 profile_hp(flint_bitcnt_t bits, flint_rand_t state)
 {
@@ -872,9 +1001,13 @@ main(int argc, char ** argv)
         profile_budget(bits, (argc > 3) ? atol(argv[3]) : 1024, state);
     else if (!strcmp(mode, "mosaic"))
         profile_mosaic(bits, (argc > 3) ? atol(argv[3]) : 1024, state);
+    else if (!strcmp(mode, "diagcomp"))
+        profile_blocks(bits, (argc > 3) ? atol(argv[3]) : 1024, 0, state);
+    else if (!strcmp(mode, "jordan"))
+        profile_blocks(bits, (argc > 3) ? atol(argv[3]) : 1024, 1, state);
     else
         flint_printf("unknown mode %s (dense, hp, interp, chunk, kernel, pow, "
-                     "budget, mosaic)\n", mode);
+                     "budget, mosaic, diagcomp, jordan)\n", mode);
 
     flint_rand_clear(state);
     flint_cleanup_master();

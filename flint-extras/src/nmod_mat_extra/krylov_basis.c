@@ -181,8 +181,9 @@ _nmod_mat_krylov_basis_iter_elim(nmod_mat_t B, slong * rows, slong * exps,
     int dense = (op->kind == _NMOD_MAT_KRYLOV_DENSE);
     /* rows generated at the same step in one batch
        (_nmod_mat_krylov_op_apply): dense, mosaic companion and Kronecker
-       kinds (_nmod_mat_krylov_op_batch); the Jordan and local kinds apply
-       the operator row by row from the source row, without copies */
+       kinds (_nmod_mat_krylov_op_batch); the Jordan, local and diagonal
+       companion kinds apply the operator row by row from the source row,
+       without copies */
     int batch = _nmod_mat_krylov_op_batch(op);
     nmod_mat_t own, Wk, X, Xk, S, O, Sc, Oc;
     _krylov_pow_cache_struct C;
@@ -882,6 +883,30 @@ nmod_mat_krylov_basis_mosaic_companion(nmod_mat_t B, slong * rows,
 
     if (op->D != V->c)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_mosaic_companion: incompatible dimensions\n");
+
+    r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
+                                       NULL, NULL, V, op, shift, degrees, 0);
+    _nmod_mat_krylov_op_clear(op);
+
+    return r;
+}
+
+slong
+nmod_mat_krylov_basis_diag_companion(nmod_mat_t B, slong * rows,
+        slong * exps, const nmod_mat_t V, nn_srcptr top,
+        const slong * sizes, slong nblocks,
+        const slong * shift, const slong * degrees)
+{
+    _nmod_mat_krylov_op_t op;
+    slong r;
+
+    _nmod_mat_krylov_op_init_diag_companion(op, top, sizes, nblocks, V->mod);
+
+    if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
+        flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_diag_companion: incompatible dimensions\n");
+    }
 
     r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
                                        NULL, NULL, V, op, shift, degrees, 0);

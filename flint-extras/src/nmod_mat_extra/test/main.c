@@ -14,6 +14,7 @@
 
 #include "t-charpoly_lnz_block_krylov.c"
 #include "t-krylov_basis.c"
+#include "t-krylov_diag_companion.c"
 #include "t-krylov_mosaic_companion.c"
 #include "t-krylov_elim.c"
 #include "t-krylov_elim_coeffs.c"
@@ -29,6 +30,7 @@ test_struct tests[] =
 {
     TEST_FUNCTION(nmod_mat_charpoly_lnz_block_krylov),
     TEST_FUNCTION(nmod_mat_krylov_basis),
+    TEST_FUNCTION(nmod_mat_krylov_diag_companion),
     TEST_FUNCTION(nmod_mat_krylov_mosaic_companion),
     TEST_FUNCTION(nmod_mat_krylov_elim),
     TEST_FUNCTION(nmod_mat_krylov_elim_coeffs),

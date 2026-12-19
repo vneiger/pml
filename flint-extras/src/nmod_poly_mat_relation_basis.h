@@ -34,6 +34,10 @@ extern "C" {
  * for interpolants): see ::nmod_poly_mat_approximant_basis_krylov and
  * ::nmod_poly_mat_mpade_basis_krylov in nmod_poly_mat_approximant.h, and
  * ::nmod_poly_mat_interpolant_basis_krylov in nmod_poly_mat_interpolant.h.
+ * Relations modulo polynomials, `p F[:, b] = 0 mod f_b` for each column `b`
+ * of a polynomial matrix `F`, are relation bases with respect to the block
+ * diagonal matrix of the companion matrices of the `f_b`: see
+ * ::nmod_poly_mat_krylov_kernel_basis_diag_companion.
  */
 
 /** @name Relation bases via Krylov matrices
@@ -77,6 +81,21 @@ int nmod_poly_mat_krylov_kernel_basis_mosaic_companion(nmod_poly_mat_t P,
                                                        const slong * perm,
                                                        const slong * shift,
                                                        const slong * degrees);
+
+/** Same as ::nmod_poly_mat_krylov_kernel_basis, for the block diagonal
+ * matrix `M` of the companion matrices of monic polynomials `f_0, ...,
+ * f_{nblocks-1}`, given by `top`, `sizes` and `nblocks` (as in
+ * ::nmod_mat_krylov_kernel_diag_companion). With `F` the `m x nblocks`
+ * polynomial matrix whose entry `(i, b)` has the coefficients of the block
+ * `b` of row `i` of `V` (see @ref KrylovMatrices), `P` is the basis of the
+ * module of vectors `p` such that `p F[:, b] = 0 mod f_b` for all `b`. */
+int nmod_poly_mat_krylov_kernel_basis_diag_companion(nmod_poly_mat_t P,
+                                                     const nmod_mat_t V,
+                                                     nn_srcptr top,
+                                                     const slong * sizes,
+                                                     slong nblocks,
+                                                     const slong * shift,
+                                                     const slong * degrees);
 
 //@} // doxygen group: Relation bases via Krylov matrices
 

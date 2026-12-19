@@ -140,8 +140,11 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
         slong t = (sizes == NULL) ? 1 : sizes[b];
 
         if (t <= 0)
+        {
+            flint_free(op->off);
             flint_throw(FLINT_ERROR,
                 "nmod_mat_krylov: Jordan block sizes must be positive\n");
+        }
 
         op->off[b + 1] = op->off[b] + t;
         if (t != 1)
@@ -328,6 +331,86 @@ _nmod_mat_krylov_op_init_mosaic_companion_lazy(_nmod_mat_krylov_op_t op,
     op->powruns = 0;
     op->predict = 1;
     _krylov_mosaic_chains(op, NULL, sizes, nchains, perm);
+}
+
+/*
+    Diagonal companion kind: the blocks in off, as for the Jordan kinds,
+    and top in eig (NULL if zero). The sizes are validated by a throw,
+    since the public functions pass them from the user. For mpdeg, the
+    minimal polynomial lcm(f_b) is known in two cases: x^max(d_b) if top
+    is zero, f_0 if all blocks are equal; otherwise D is used, and callers
+    who know a smaller degree give it as degree bounds.
+*/
+void
+_nmod_mat_krylov_op_init_diag_companion(_nmod_mat_krylov_op_t op,
+        nn_srcptr top, const slong * sizes, slong nblocks, nmod_t mod)
+{
+    slong b, d, D;
+    int equal;
+
+    if (nblocks < 0)
+        flint_throw(FLINT_ERROR,
+            "nmod_mat_krylov: the number of blocks must be nonnegative\n");
+
+    op->kind = _NMOD_MAT_KRYLOV_DIAG_COMPANION;
+    op->mod = mod;
+    op->M = NULL;
+    op->R = NULL;
+    op->top = op->upos = op->usrc = NULL;
+    op->nruns = 0;
+    op->run = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    op->nblocks = nblocks;
+    op->eig = NULL;
+    op->off = flint_malloc((nblocks + 1) * sizeof(slong));
+    op->off[0] = 0;
+
+    for (b = 0; b < nblocks; b++)
+    {
+        d = (sizes == NULL) ? 1 : sizes[b];
+
+        if (d <= 0)
+        {
+            flint_free(op->off);
+            flint_throw(FLINT_ERROR,
+                "nmod_mat_krylov: block sizes must be positive\n");
+        }
+
+        op->off[b + 1] = op->off[b] + d;
+    }
+
+    D = op->off[nblocks];
+    op->D = D;
+
+    if (top != NULL && D > 0)
+    {
+        op->eig = _nmod_vec_init(D);
+        _nmod_vec_reduce(op->eig, top, D, mod);
+        if (_nmod_vec_is_zero(op->eig, D))
+        {
+            _nmod_vec_clear(op->eig);
+            op->eig = NULL;
+        }
+    }
+
+    if (op->eig == NULL)
+    {
+        op->mpdeg = _krylov_jordan_minpoly_degree(NULL, op->off, nblocks);
+        return;
+    }
+
+    d = op->off[1];
+    equal = 1;
+    for (b = 1; b < nblocks && equal; b++)
+        equal = (op->off[b + 1] - op->off[b] == d)
+                && _nmod_vec_equal(op->eig + op->off[b], op->eig, d);
+    op->mpdeg = equal ? d : D;
 }
 
 /*
@@ -740,6 +823,45 @@ _nmod_mat_krylov_lazy_apply_vec(nn_ptr out, nn_srcptr in,
     _nmod_vec_clear(tv);
 }
 
+/*
+    Diagonal companion kind, w = v M for one row (w and v not aliased):
+    as for the Jordan kind, one shifted copy of the whole row with the
+    bottom of each block set to zero, then on each block, top times the
+    entry of v at the top of the block. With all blocks of size one, M is
+    the diagonal matrix of top: one _nmod_vec_mul.
+
+    Products of several rows are done row by row: the variants tried
+    (block by block over the rows, or the grouped product of the mosaic
+    companion kind) were not faster. So the kind is not in
+    _nmod_mat_krylov_op_batch, and the iteration generates its rows from
+    the source rows, without copies. These products are a small part of
+    the time of a Krylov basis or kernel.
+*/
+static void
+_krylov_diag_companion_apply_row(nn_ptr w, nn_srcptr v,
+        const _nmod_mat_krylov_op_struct * op)
+{
+    slong b, D = op->D, nb = op->nblocks;
+    const slong * off = op->off;
+    nn_srcptr top = op->eig;
+
+    if (top != NULL && nb == D)
+    {
+        _nmod_vec_mul(w, v, top, D, op->mod);
+        return;
+    }
+
+    if (D > 1)
+        memcpy(w + 1, v, (D - 1) * sizeof(ulong));
+    for (b = 0; b < nb; b++)
+        w[off[b]] = 0;
+
+    if (top != NULL)
+        for (b = 0; b < nb; b++)
+            _nmod_vec_scalar_addmul_nmod(w + off[b], top + off[b],
+                    off[b + 1] - off[b], v[off[b + 1] - 1], op->mod);
+}
+
 void
 _nmod_mat_krylov_op_apply(nmod_mat_t Out, const nmod_mat_t In,
         const _nmod_mat_krylov_op_t op)
@@ -876,6 +998,10 @@ _nmod_mat_krylov_op_apply_vec(nn_ptr out, nn_srcptr in,
             nmod_mat_mul(Y, X, op->M);
             break;
         }
+
+        case _NMOD_MAT_KRYLOV_DIAG_COMPANION:
+            _krylov_diag_companion_apply_row(out, in, op);
+            break;
 
         default:
             flint_throw(FLINT_ERROR, "_nmod_mat_krylov_op_apply_vec: dense operator\n");
