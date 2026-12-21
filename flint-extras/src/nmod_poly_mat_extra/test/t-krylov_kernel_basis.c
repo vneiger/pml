@@ -366,5 +366,197 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         flint_free(eig);
     }
 
+    /*
+        Block diagonal matrix of companion matrices: P is the relation basis
+        of F modulo diag(f_0, ..., f_{nb-1}), checked on the polynomials (P
+        F[:, b] = 0 mod f_b), for the shifted Popov form and the sum of the
+        degrees (the rank), and against the same matrix given dense and as
+        a mosaic companion matrix; the f_b are random, powers of x, all
+        equal, or in Smith form (f_{b+1} divides f_b).
+    */
+    for (iter = 0; iter < 300 * flint_test_multiplier(); iter++)
+    {
+        slong m, nb, D, b, i, k, o, rnaive, sumdeg;
+        ulong p;
+        int fkind, res, use_shift;
+        slong * sizes, * shift, * beta, * rows, * exps;
+        const slong * sz;
+        nn_ptr top;
+        nmod_poly_struct * f;
+        nmod_poly_t rem;
+        nmod_poly_mat_t F, P, P2, PF;
+        nmod_mat_t V, M, Mtop, B;
+        _nmod_mat_krylov_op_t op;
+
+        m = n_randint(state, 7);
+        nb = n_randint(state, 5);
+        if (n_randint(state, 3) == 0)
+            p = n_nth_prime(1 + n_randint(state, 4));
+        else
+            p = n_randtest_prime(state, 0);
+        fkind = n_randint(state, 4);
+
+        /* the moduli, monic of positive degrees */
+        f = flint_malloc((nb + 1) * sizeof(nmod_poly_struct));
+        sizes = flint_malloc((nb + 1) * sizeof(slong));
+        for (b = 0; b < nb; b++)
+            nmod_poly_init(f + b, p);
+        for (b = (fkind == 3) ? nb - 1 : 0; b >= 0 && b < nb; b += (fkind == 3) ? -1 : 1)
+        {
+            slong d = 1 + n_randint(state, n_randint(state, 5) ? 6 : 20);
+
+            if (fkind == 1)
+            {
+                nmod_poly_zero(f + b);
+                nmod_poly_set_coeff_ui(f + b, d, 1);
+            }
+            else if (fkind == 2 && b > 0)
+                nmod_poly_set(f + b, f);
+            else if (fkind == 3 && b < nb - 1)
+            {
+                nmod_poly_randtest_monic(f + b, state, 1 + n_randint(state, 4));
+                nmod_poly_mul(f + b, f + b, f + b + 1);
+            }
+            else
+                nmod_poly_randtest_monic(f + b, state, d + 1);
+        }
+
+        D = 0;
+        for (b = 0; b < nb; b++)
+        {
+            sizes[b] = nmod_poly_degree(f + b);
+            D += sizes[b];
+        }
+
+        top = _nmod_vec_init(D + 1);
+        nmod_mat_init(Mtop, nb, D, p);
+        for (b = 0, o = 0; b < nb; o += sizes[b], b++)
+            for (k = 0; k < sizes[b]; k++)
+            {
+                top[o + k] = nmod_neg(nmod_poly_get_coeff_ui(f + b, k), Mtop->mod);
+                nmod_mat_entry(Mtop, b, o + k) = top[o + k];
+            }
+        sz = (D == nb && n_randint(state, 2)) ? NULL : sizes;
+
+        /* F, with entries of degree less than d_b in column b, and V */
+        nmod_poly_mat_init(F, m, nb, p);
+        nmod_mat_init(V, m, D, p);
+        for (i = 0; i < m; i++)
+            for (b = 0, o = 0; b < nb; o += sizes[b], b++)
+            {
+                nmod_poly_struct * g = nmod_poly_mat_entry(F, i, b);
+
+                if (n_randint(state, 8) != 0)
+                    nmod_poly_randtest(g, state, sizes[b]);
+                for (k = 0; k < sizes[b]; k++)
+                    nmod_mat_entry(V, i, o + k) = nmod_poly_get_coeff_ui(g, k);
+            }
+
+        shift = flint_malloc((m + 1) * sizeof(slong));
+        beta = flint_malloc((m + 1) * sizeof(slong));
+        rows = flint_malloc((D + 1) * sizeof(slong));
+        exps = flint_malloc((D + 1) * sizeof(slong));
+        for (i = 0; i < m; i++)
+        {
+            switch (iter % 4)
+            {
+                case 0: shift[i] = 0; break;
+                case 1: shift[i] = i; break;
+                case 2: shift[i] = i * (D + 1); break;
+                default: shift[i] = (slong) n_randint(state, 100) - 50;
+            }
+        }
+        use_shift = n_randint(state, 5) != 0;
+
+        nmod_poly_mat_init(P, m, m, p);
+        nmod_poly_mat_init(P2, m, m, p);
+        nmod_poly_mat_init(PF, m, nb, p);
+        nmod_poly_init(rem, p);
+        nmod_mat_init(M, D, D, p);
+        nmod_mat_init(B, D, D, p);
+
+        res = nmod_poly_mat_krylov_kernel_basis_diag_companion(P, V, top, sz, nb,
+                use_shift ? shift : NULL, NULL);
+        if (!res)
+            TEST_FUNCTION_FAIL("diag companion: failure with default degree bounds\n");
+
+        if (!nmod_poly_mat_is_popov(P, use_shift ? shift : NULL, ROW_LOWER))
+            TEST_FUNCTION_FAIL("diag companion: not in shifted Popov form\n");
+
+        /* P F[:, b] = 0 mod f_b */
+        if (m > 0 && nb > 0)
+            nmod_poly_mat_mul(PF, P, F);
+        for (i = 0; i < m; i++)
+            for (b = 0; b < nb; b++)
+            {
+                nmod_poly_rem(rem, nmod_poly_mat_entry(PF, i, b), f + b);
+                if (!nmod_poly_is_zero(rem))
+                    TEST_FUNCTION_FAIL("diag companion: row %wd not a relation "
+                            "modulo f_%wd (fkind %d)\n", i, b, fkind);
+            }
+
+        /* the sum of the degrees is the rank of the Krylov matrix of the
+           dense matrix, and the dense and mosaic companion versions give
+           the same basis */
+        _nmod_mat_krylov_op_init_diag_companion(op, top, sz, nb, V->mod);
+        _nmod_mat_krylov_op_get_dense(M, op);
+        _nmod_mat_krylov_op_clear(op);
+        _nmod_mat_krylov_op_init_dense(op, M);
+        rnaive = _nmod_mat_krylov_basis_naive(B, rows, exps, V, op,
+                use_shift ? shift : NULL, NULL);
+        nmod_poly_mat_column_degree_sum(&sumdeg, P, NULL);
+        if (sumdeg != rnaive)
+            TEST_FUNCTION_FAIL("diag companion: sum of degrees %wd != rank %wd\n",
+                    sumdeg, rnaive);
+        _nmod_mat_krylov_op_clear(op);
+
+        res = nmod_poly_mat_krylov_kernel_basis(P2, V, M, use_shift ? shift : NULL, NULL);
+        if (!res || !nmod_poly_mat_equal(P, P2))
+            TEST_FUNCTION_FAIL("diag companion vs dense\n");
+        res = nmod_poly_mat_krylov_kernel_basis_mosaic_companion(P2, V, Mtop, sz, nb,
+                NULL, use_shift ? shift : NULL, NULL);
+        if (!res || !nmod_poly_mat_equal(P, P2))
+            TEST_FUNCTION_FAIL("diag companion vs mosaic companion\n");
+
+        /* degree bounds: the function fails exactly when they are not
+           valid, and otherwise gives the same basis */
+        for (i = 0; i < m; i++)
+            beta[i] = n_randint(state, D + 2);
+        {
+            int valid = 1;
+
+            for (k = 0; k < rnaive; k++)
+                if (exps[k] >= FLINT_MIN(beta[rows[k]], D))
+                    valid = 0;
+
+            res = nmod_poly_mat_krylov_kernel_basis_diag_companion(P2, V, top, sz, nb,
+                    use_shift ? shift : NULL, beta);
+            if (res != valid)
+                TEST_FUNCTION_FAIL("diag companion, degree bounds: res = %d, "
+                        "valid = %d\n", res, valid);
+            if (res && !nmod_poly_mat_equal(P, P2))
+                TEST_FUNCTION_FAIL("diag companion, degree bounds: different basis\n");
+        }
+
+        for (b = 0; b < nb; b++)
+            nmod_poly_clear(f + b);
+        flint_free(f);
+        flint_free(sizes);
+        flint_free(shift);
+        flint_free(beta);
+        flint_free(rows);
+        flint_free(exps);
+        _nmod_vec_clear(top);
+        nmod_poly_clear(rem);
+        nmod_poly_mat_clear(F);
+        nmod_poly_mat_clear(P);
+        nmod_poly_mat_clear(P2);
+        nmod_poly_mat_clear(PF);
+        nmod_mat_clear(V);
+        nmod_mat_clear(M);
+        nmod_mat_clear(Mtop);
+        nmod_mat_clear(B);
+    }
+
     TEST_FUNCTION_END(state);
 }
