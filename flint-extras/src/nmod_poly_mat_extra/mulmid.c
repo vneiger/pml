@@ -793,7 +793,7 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->pmat2 = pmat2;
     pre->len1 = len1;
     pre->nlo = nlo;
-    pre->nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    pre->nhi = FLINT_MIN(nhi, FLINT_MAX(len1 + len2 - 1, 0));
     pre->shift = 0;
     pre->row_len1 = 0;
     pre->automatic = (method < 0);
@@ -1038,8 +1038,12 @@ void _nmod_poly_mat_sub_mul_wrap_precomp_init(_nmod_poly_mat_sub_mul_wrap_precom
     if (method < 0)
         method = (B->r > 0 && B->c > 0)
                  && _nmod_poly_mat_wrap_wanted(1, B->r, B->c, lenQ, lenB, N, B->modulus, 1);
+    /* automatic choice: memory bound of nmod_poly_mat_mulmid_precomp_right_init */
+    const ulong maxbytes = (pre->method >= 0) ? 0
+        : FLINT_MAX(UWORD(1) << 30, 16 * (ulong) B->r * B->c * lenB * sizeof(ulong));
     if (method == 1 && N > 0 && lenQ > 0 && lenB > 0)
-        pre->wrap = _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(B, lenQ, lenB, N, 0);
+        pre->wrap = _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(B, lenQ, lenB, N,
+                                                                             maxbytes);
     if (pre->wrap != NULL)
     {
         pre->L = _nmod_poly_mat_wrap_length(N);

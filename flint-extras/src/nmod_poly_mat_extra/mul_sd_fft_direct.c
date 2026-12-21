@@ -718,10 +718,11 @@ static void _workers_clear(_sd_fft_direct_worker_struct * W, slong nthreads)
     with output coefficients [0, N) (see _nmod_poly_mat_mul_wrap_sd_fft_direct):
     the operands are reduced modulo x^L - 1, so that at most
     k * min(lenA, lenB, L) products of two residues accumulate onto one output
-    coefficient. FLINT's cyclic plans do not offer the direct single-prime
-    transform (fft_small_plan_init_nmod_cyclic has no direct_len argument):
-    the callers do not use them for the moduli which have one (see
-    _nmod_poly_mat_wrap_wanted). Returns 0 if no plan exists.
+    coefficient. The window [0, N) of a convolution of length L, a power of
+    two at least 16, is such a plan: fft_small_plan_init_nmod is used rather
+    than fft_small_plan_init_nmod_cyclic since it offers the direct
+    single-prime transform (as in FLINT's _mul_precomp_init), forced as in
+    _sd_fft_mulmid_plan_init. Returns 0 if no plan exists.
 */
 static int _sd_fft_wrap_plan_init(fft_small_plan_t P, _sd_fft_tr_struct * tr,
                                   mpn_ctx_struct * R, slong k, slong lenA,
@@ -736,8 +737,8 @@ static int _sd_fft_wrap_plan_init(fft_small_plan_t P, _sd_fft_tr_struct * tr,
     tr->lead = 0;
     tr->gn = 0;
 
-    return fft_small_plan_init_nmod_cyclic(P, R, n_clog2(L), N, len_bound,
-                                           2 * NMOD_BITS(mod), mod);
+    return fft_small_plan_init_nmod(P, R, 0, N, L, L, len_bound,
+                                    2 * NMOD_BITS(mod), mod, UWORD_MAX);
 }
 
 /*
@@ -1412,7 +1413,7 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
     /* unreachable: without machine vectors, the initializations return
        NULL, and their callers then use nmod_poly_mat_mulmid */
     (void) C; (void) A; (void) pre; (void) nhi;
-    FLINT_ASSERT(pre != NULL);
+    flint_throw(FLINT_ERROR, "_nmod_poly_mat_mulmid_sd_fft_direct_precomp_right: not available\n");
 }
 
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(void * pre)

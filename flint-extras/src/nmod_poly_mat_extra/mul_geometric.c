@@ -874,7 +874,7 @@ void _nmod_poly_mat_mulmid_geometric_precomp_bounded(nmod_poly_mat_t res,
                                              nmod_geometric_progression_t G,
                                              ulong membytes)
 {
-    PML_ASSERT(len1 <= nlo+1 || len2 <= nlo+1)
+    PML_ASSERT(len1 <= nlo+1 || len2 <= nlo+1);
 
     if (len1 == 0 || len2 == 0 || nlo >= nhi)
     {
@@ -1060,7 +1060,7 @@ void _nmod_poly_mat_mulmid_geometric(nmod_poly_mat_t res,
                                      const nmod_poly_mat_t pmat2, slong len2,
                                      slong nlo, slong nhi)
 {
-    PML_ASSERT(len1 <= nlo+1 || len2 <= nlo+1)
+    PML_ASSERT(len1 <= nlo+1 || len2 <= nlo+1);
 
     if (len1 == 0 || len2 == 0 || nlo >= nhi)
     {

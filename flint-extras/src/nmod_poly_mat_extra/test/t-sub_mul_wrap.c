@@ -18,7 +18,8 @@
 #include "nmod_poly_mat_multiply.h"
 
 /* moduli: 2, 3, small primes, primes of 30, 50, 60 and 64 bits, FFT primes
- * (with a direct fft_small transform: 2^a 3 + 1 and friends), composite */
+ * (1108307720798209 is the first CRT prime of the fft_small context, which
+ * any plan uses alone; the others have a direct transform), composite */
 static ulong _wraptest_modulus(flint_rand_t state)
 {
     switch (n_randint(state, 10))
@@ -31,7 +32,7 @@ static ulong _wraptest_modulus(flint_rand_t state)
         case 5: return n_nextprime(UWORD(1) << 59, 1);
         case 6: return n_randprime(state, 64, 1);
         case 7: return (n_randint(state, 2) == 0) ? UWORD(998244353) : UWORD(1108307720798209);
-        case 8: return UWORD(7340033);
+        case 8: return (n_randint(state, 2) == 0) ? UWORD(7340033) : UWORD(1125899865948161);
         default: return 2 * n_randint(state, UWORD(1) << 30) + 9;   /* odd, often composite */
     }
 }

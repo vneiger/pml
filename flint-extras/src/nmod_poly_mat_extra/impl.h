@@ -68,17 +68,6 @@
 # define NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE 32
 #endif
 
-/* Middle products of one row by a matrix (thin shapes of the dispatch of
-   _nmod_poly_mat_mulmid, mulmid.c), beyond the short operands of naive_len
-   there: the product followed by a truncation (_nmod_poly_mat_mulmid_naive,
-   which goes to FLINT's polynomial products for one row) rather than
-   sd_fft_direct, which transforms the k n entries of pmat2 for only n
-   outputs, when the shorter operand has length at most
-   NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, or for a low window (nlo = 0) at most
-   twice that, or four times that when the longer one is at least twice as
-   long.
-   Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
-   per machine. */
 /* Automatic choice of nmod_poly_mat_mulmid_precomp_right_init (mulmid.c):
    - the transforms of the right operand are stored only for left operands of
      length len1 at least NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 for moduli
@@ -127,6 +116,17 @@ static inline slong _nmod_poly_mat_mulmid_precomp_row_len1(ulong modn, slong k, 
     return (k < 32) ? b : b / 2;
 }
 
+/* Middle products of one row by a matrix (thin shapes of the dispatch of
+   _nmod_poly_mat_mulmid, mulmid.c), beyond the short operands of naive_len
+   there: the product followed by a truncation (_nmod_poly_mat_mulmid_naive,
+   which goes to FLINT's polynomial products for one row) rather than
+   sd_fft_direct, which transforms the k n entries of pmat2 for only n
+   outputs, when the shorter operand has length at most
+   NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, or for a low window (nlo = 0) at most
+   twice that, or four times that when the longer one is at least twice as
+   long.
+   Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
+   per machine. */
 #ifndef NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN
 # define NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN 32
 #endif
@@ -204,7 +204,14 @@ static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1
    on nhi and the bound c on one machine only (c extrapolated to the other
    families); to be retuned per machine. The table c (by kind 0 to 4) can be
    overridden by defining
-   NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED as a brace initializer. */
+   NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED as a brace initializer.
+   Never for s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM: from about
+   there (INTERPOLATE_MIN_DIM = 60 in FLINT's nmod_poly_mat/mul.c),
+   nmod_poly_mat_mul goes to nmod_poly_mat_mul_interpolate, whose cost is
+   about nhi products of matrices whatever len1. */
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM 60
+#endif
 #ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED
 # define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED { 32, 32, 128, 512, 128 }
 #endif
@@ -214,7 +221,8 @@ static inline int _nmod_poly_mat_mulmid_short_left_flint(int kind, slong k, slon
 {
     static const slong c[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED;
     const slong s = FLINT_MIN(FLINT_MIN(k, m), n);
-    if (len1 > 16 || nhi < 256 || s < 2)
+    if (len1 > 16 || nhi < 256 || s < 2
+        || s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM)
         return 0;
     if (stored && len1 * FLINT_MIN(m, n) > c[kind])
         return 0;
@@ -1391,17 +1399,13 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
     about lq + lb - 1, with lq = min(lenQ, N) and lb = min(lenB, N), against
     L for the wrapped product, which is never chosen when lq + lb - 1 <= L.
     Otherwise:
-    - fixed B: when lq >= 4;
+    - fixed B: when lq >= 4 and lq r >= N, r = m
+      NMOD_POLY_MAT_WRAP_FIXED_RATIO (for shorter Q and few rows of B, the
+      products without stored transforms are faster);
+    - never when the low product goes to FLINT's product for a very short
+      left operand (_nmod_poly_mat_mulmid_short_left_flint);
     - not below N = NMOD_POLY_MAT_WRAP_MIN_N, where the low product uses
       other routines than the fft_small transforms;
-    - not for a modulus supporting the direct (single-prime) transform at
-      the length of the low product, whatever its size: the plans of the low
-      product use it, while FLINT's cyclic plans have no direct transform
-      (fft_small_plan_init_nmod_cyclic would need a direct_len argument, as
-      fft_small_plan_init_nmod) and use CRT primes, which makes the wrapped
-      product slower; the stored transforms of a fixed B (fixed = 1) are not
-      concerned: there, the wrapped product stays faster (median 0.53 of the
-      stored low product at the 50-bit FFT prime);
     - thin shapes (one row, k = 1, one column, n = 1, or m = 1): only when
       lq r >= N, r = NMOD_POLY_MAT_WRAP_THIN_RATIO = 4, with IFMA and kind 3
       (below) r = 2 for several rows, 1 for one row: there the low
@@ -1429,6 +1433,10 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
 */
 #ifndef NMOD_POLY_MAT_WRAP_MIN_N
 # define NMOD_POLY_MAT_WRAP_MIN_N 16
+#endif
+
+#ifndef NMOD_POLY_MAT_WRAP_FIXED_RATIO
+# define NMOD_POLY_MAT_WRAP_FIXED_RATIO 8
 #endif
 
 #ifndef NMOD_POLY_MAT_WRAP_ROW_LEN
@@ -1492,18 +1500,15 @@ static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
     if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
         return 0;
     if (fixed)
-        return (lq >= 4);
+        return (lq >= 4 && NMOD_POLY_MAT_WRAP_FIXED_RATIO * m * lq >= N);
     if (N < NMOD_POLY_MAT_WRAP_MIN_N)
-        return 0;
-    /* TODO lift this exclusion when FLINT's fft_small_plan_init_nmod_cyclic
-       gets a direct_len argument (or an equivalent way to use the direct
-       single-prime transform in cyclic plans) */
-    if (FLINT_BIT_COUNT(modn) >= 20
-        && fft_small_prime_supports_depth(modn, n_clog2((ulong) (lq + lb - 1))))
         return 0;
 
     const slong s = FLINT_MIN(k, m);
     int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
+    if (k >= 2 && m >= 2 && 4 * lq <= N
+        && _nmod_poly_mat_mulmid_short_left_flint(kind, k, m, n, lq, N, 0))
+        return 0;
 #if !PML_NMOD_MAT_MUL_IFMA
     if (kind == 3)
         kind = 4;   /* not measured */

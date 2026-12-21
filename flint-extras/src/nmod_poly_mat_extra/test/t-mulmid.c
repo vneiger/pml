@@ -114,8 +114,9 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
        and 60 bits, FFT primes (a single transform), odd composites */
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
-        static const ulong fft_primes[3] = {UWORD(7340033), UWORD(998244353),
-                                            UWORD(1108307720798209)};
+        static const ulong fft_primes[4] = {UWORD(7340033), UWORD(998244353),
+                                            UWORD(1108307720798209),
+                                            UWORD(1125899865948161)};
         ulong prime;
         switch (n_randint(state, 6))
         {
@@ -123,7 +124,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
             case 1: prime = n_randprime(state, 2 + n_randint(state, 20), 1); break;
             case 2: prime = n_randprime(state, 30 + 10 * n_randint(state, 4), 1); break;
             case 3: prime = n_randprime(state, 2 + n_randint(state, 63), 1); break;
-            case 4: prime = fft_primes[n_randint(state, 3)]; break;
+            case 4: prime = fft_primes[n_randint(state, 4)]; break;
             default: prime = n_randint(state, UWORD(1) << 40) | UWORD(1);
                      prime = FLINT_MAX(prime, UWORD(9)); break;
         }

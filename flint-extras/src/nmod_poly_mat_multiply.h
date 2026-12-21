@@ -303,10 +303,8 @@ void _nmod_poly_mat_mulmid_sd_fft_matmul(nmod_poly_mat_t res,
 /** actual worker: the wrapped product at `N` (see above), via the fft_small
  * transforms of length `L` as in ::_nmod_poly_mat_mulmid_sd_fft_direct, with
  * the operands reduced modulo `x^L - 1` (entries of `pmat1`, `pmat2` of
- * length at most `len1`, `len2`, which may exceed `L`). With a modulus that
- * supports a direct (single-prime) fft_small transform, this uses CRT primes
- * nevertheless (FLINT's cyclic plans have no direct transform), see
- * ::_nmod_poly_mat_sub_mul_wrap. Output may alias input. Only with
+ * length at most `len1`, `len2`, which may exceed `L`). Output may alias
+ * input. Only with
  * PML_HAVE_MACHINE_VECTORS (without it, ::_nmod_poly_mat_sub_mul_wrap uses
  * the low product). */
 #if PML_HAVE_MACHINE_VECTORS
