@@ -30,11 +30,13 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
         const slong k = n_randint(state, 12);
         const slong n = n_randint(state, 12);
 
-        /* lengths and window: random, or the shapes of Dixon's lifting
-         * (low product by a long operand, and middle product by a short one
-         * of a long left operand) */
+        /* lengths and window: random, the shapes of Dixon's lifting (low
+         * product by a long operand, and middle product by a short one of a
+         * long left operand), or very short left operands and a long right
+         * one (remainders of a division by a fixed divisor, where
+         * nmod_poly_mat_mulmid may take FLINT's product) */
         slong len1, len2, nlo, nhi;
-        switch (n_randint(state, 3))
+        switch (n_randint(state, 4))
         {
             case 0:
                 len1 = n_randint(state, 40);
@@ -47,6 +49,12 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
                 len1 = 1 + n_randint(state, 20);
                 nlo = 0;
                 nhi = len2;
+                break;
+            case 2:
+                len1 = 1 + n_randint(state, 16);
+                len2 = 257 + n_randint(state, 200);
+                nlo = 0;
+                nhi = len2 - (slong) n_randint(state, 2);
                 break;
             default:
                 len1 = 1 + n_randint(state, 60);

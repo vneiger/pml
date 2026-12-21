@@ -361,6 +361,36 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
     _nmod_poly_mat_mulmid_dispatch(res, pmat1, len1, pmat2, len2, nlo, nhi);
 }
 
+#if PML_HAVE_MACHINE_VECTORS
+/* whether the rule of _nmod_poly_mat_mulmid_dispatch takes its short-operand
+   branch (products of coefficient matrices), for shapes that are not thin
+   (pmat1 with at least two rows and columns); stored = 1: against stored
+   transforms (see _nmod_poly_mat_mulmid_short_left) */
+static int _nmod_poly_mat_mulmid_short_left_branch(const nmod_poly_mat_t pmat1, slong len1,
+                                                   const nmod_poly_mat_t pmat2, slong len2,
+                                                   slong nhi, int kind, int stored)
+{
+    return len1 <= len2 && 4 * len1 <= FLINT_MIN(nhi, len1 + len2 - 1)
+        && _nmod_poly_mat_mulmid_short_left(kind, FLINT_MIN(FLINT_MIN(pmat1->r, pmat1->c),
+                                                            pmat2->c), len1, stored);
+}
+
+/* whether the rule of _nmod_poly_mat_mulmid_dispatch takes its branch of
+   FLINT's product for a very short left operand (shapes that are not thin);
+   stored = 1: moreover faster than stored transforms of pmat2 (see
+   _nmod_poly_mat_mulmid_short_left_flint) */
+static int _nmod_poly_mat_mulmid_short_left_flint_branch(const nmod_poly_mat_t pmat1, slong len1,
+                                                         const nmod_poly_mat_t pmat2, slong len2,
+                                                         slong nhi, int stored)
+{
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    return pmat1->r >= 2 && pmat1->c >= 2 && len1 <= len2 && 4 * len1 <= nhi
+        && _nmod_poly_mat_mulmid_short_left_flint(
+                _nmod_poly_mat_mulmid_kind(pmat1->modulus, pmat1->c, len1, len2),
+                pmat1->r, pmat1->c, pmat2->c, len1, nhi, stored);
+}
+#endif
+
 void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
                                     const nmod_poly_mat_t pmat1, slong len1,
                                     const nmod_poly_mat_t pmat2, slong len2,
@@ -374,6 +404,21 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
     }
 
     /* TODO handle constant pmat1 or pmat2 properly */
+
+#if PML_HAVE_MACHINE_VECTORS
+    /* 2026-12 A very short left operand (at most a quarter of the window),
+       shapes that are not thin: FLINT's nmod_poly_mat_mul followed by a
+       truncation (not PML's nmod_poly_mat_multiply, slower here),
+       by a rule per family of machines (_nmod_poly_mat_mulmid_short_left_flint
+       in impl.h); before the products of coefficient matrices below, which
+       it beats on some machines even for a constant left operand. */
+    if (_nmod_poly_mat_mulmid_short_left_flint_branch(pmat1, len1, pmat2, len2, nhi, 0))
+    {
+        nmod_poly_mat_mul(res, pmat1, pmat2);
+        nmod_poly_mat_shift_right_trunc(res, res, nlo, nhi - nlo);
+        return;
+    }
+#endif
 
     /*
         2026-11 A short left operand and few columns: products of
@@ -491,15 +536,10 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
         const ulong modn = pmat1->modulus;
         const slong dim = n_cbrt(pmat1->r * pmat1->c * pmat2->c);
         const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
-        const int single_prime = _pml_fft_small_single_transform(modn,
-                                        FLINT_BIT_COUNT((ulong) (len1 + len2 + 2)),
-                                        (ulong) pmat1->c * FLINT_MIN(len1, len2));
         /* 0, 1: a single transform, p of at most 32 bits or more; several
            transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS bits,
            3: at most 52 bits, 4: more */
-        const int kind = single_prime ? (modbits <= 32 ? 0 : 1)
-                                      : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
-                                         : (modbits <= 52 ? 3 : 4));
+        const int kind = _nmod_poly_mat_mulmid_kind(modn, pmat1->c, len1, len2);
 
         /* thin shapes, i.e. a row vector times a matrix (pmat1->r == 1) or
            an inner dimension 1: the thresholds below were fitted on square
@@ -536,12 +576,19 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
              than all the others on a Xeon with IFMA;
            - gains against the rule for square shapes: up to 5-20x for
              m <= 4, typically 1.5-2.7x elsewhere.
-           Exception: with IFMA and the 50-bit prime (kind 3), for unbalanced
-           operands (the shorter at most a quarter of the longer) from
-           dimension 6, the rule for square shapes is kept: there, its
-           Vandermonde routines were 1.3-1.6x faster than both naive and
-           sd_fft_direct on Ice Lake (low products of Dixon's lifting with the
-           default order, lengths deg and 8 deg, deg = 4..32, m = 16..128). */
+           An exception for IFMA and the 50-bit prime (kind 3), which kept
+           the rule for square shapes for unbalanced operands, was removed
+           in 2026-12: on later measurements, naive is faster on these very
+           shapes, and the exception also sent shapes far outside its range
+           to the routines of the square rule (1 x 32 times 32 x 32 of
+           lengths 2 and 257 went to sd_fft_direct, 44x slower than naive).
+
+           2026-12 One row times m x m, with longer operands (low products
+           Q B mod x^N with Q short or about as long as B): naive rather
+           than sd_fft_direct for the shorter operand of length up to 32,
+           and for low windows up to length about 64, or 128 when the other
+           is at least twice as long; see _nmod_poly_mat_mulmid_row_naive
+           (impl.h). */
         if (pmat1->r == 1 || pmat1->c == 1)
         {
             const slong npts = FLINT_MIN(len1, len2)
@@ -549,25 +596,47 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
 #if PML_NMOD_MAT_MUL_IFMA
             const slong vdm_npts = (kind == 3) ? 31 : 7;
             const slong naive_len = (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS) ? 16 : 8;
-            const int square_rule = (kind == 3 && dim >= 6
-                && 4 * FLINT_MIN(len1, len2) <= FLINT_MAX(len1, len2));
 #else
             const slong vdm_npts = (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS) ? 7 : 3;
             const slong naive_len = 16;
-            const int square_rule = 0;
 #endif
-            if (! square_rule)
-            {
-                if (dim >= 6 && npts <= vdm_npts && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, npts)
-                    && n_is_prime(modn))
-                    _nmod_poly_mat_mulmid_vandermonde1(res, pmat1, len1, pmat2, len2, nlo, nhi);
-                else if (FLINT_MIN(len1, len2) <= naive_len)
-                    _nmod_poly_mat_mulmid_naive(res, pmat1, len1, pmat2, len2, nlo, nhi);
-                else
-                    _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
-                return;
-            }
+            if (dim >= 6 && npts <= vdm_npts && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, npts)
+                && n_is_prime(modn))
+                _nmod_poly_mat_mulmid_vandermonde1(res, pmat1, len1, pmat2, len2, nlo, nhi);
+#if !PML_NMOD_MAT_MUL_IFMA
+            /* a single (direct) transform, one row, unbalanced operands, the
+               shorter of length at least 16: sd_fft_direct, faster than
+               naive there without IFMA (measured on Meteor Lake and the M4,
+               2026-12) */
+            else if (kind <= 1 && pmat1->r == 1 && FLINT_MIN(len1, len2) >= 16
+                     && 4 * FLINT_MIN(len1, len2) <= FLINT_MAX(len1, len2))
+                _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
+#endif
+            else if (FLINT_MIN(len1, len2) <= naive_len
+                     || (pmat1->r == 1 && _nmod_poly_mat_mulmid_row_naive(len1, len2, nlo)))
+                _nmod_poly_mat_mulmid_naive(res, pmat1, len1, pmat2, len2, nlo, nhi);
+            else
+                _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
+            return;
         }
+
+        /* 2026-12 A very short left operand (at most a quarter of the
+           window, which excludes the shapes the tables below were fitted
+           on): products of coefficient matrices, as in the rule above for
+           few columns, when len1 <= a + b / s, with s the smallest of the
+           three dimensions and (a, b) depending on kind
+           (_nmod_poly_mat_mulmid_short_left in impl.h). Their cost is about
+           len1 products of constant matrices with s rows or columns, against
+           transforms of length about nhi of operands with s rows or columns
+           for the routines below, whose cost per useful product is the
+           larger the smaller s is. FLINT's nmod_poly_mat_mul is tried
+           before (see the beginning of this function). */
+        if (_nmod_poly_mat_mulmid_short_left_branch(pmat1, len1, pmat2, len2, nhi, kind, 0))
+        {
+            _nmod_poly_mat_mulmid_coeffs(res, pmat1, len1, pmat2, len2, nlo, nhi);
+            return;
+        }
+
         /* the Vandermonde routines up to nhi = min(max(lo, a2 * dim / 2), cap),
            vandermonde1 up to vdm1; sd_fft_matmul from dimension mm_dim, for
            nhi at most mm_nhi unless the dimension is at least mm_long_dim */
@@ -726,6 +795,8 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->nlo = nlo;
     pre->nhi = FLINT_MIN(nhi, len1 + len2 - 1);
     pre->shift = 0;
+    pre->row_len1 = 0;
+    pre->automatic = (method < 0);
     pre->fft = NULL;
 
     if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= pre->nhi
@@ -742,13 +813,18 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     slong k1, h1, k2, h2;
     _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
 
-    /* automatic choice: stored transforms whenever they are available,
-     * within a memory bound of the larger of 1 GiB and 16 times the
-     * coefficients of pmat2 (method 1: no bound)
-     * TODO for short operands, products of short polynomials or the
-     * Vandermonde routines are faster than the stored transforms for small
-     * dimensions (see the rule of nmod_poly_mat_solve_series_dixon); for
-     * now, the callers decide */
+    /* automatic choice: stored transforms when the left operands are not
+     * short (len1 at least NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1, impl.h;
+     * below, the plain middle products use other routines than the
+     * transforms, or products of short polynomials, and are faster), within
+     * a memory bound of the larger of 1 GiB and 16 times the coefficients of
+     * pmat2 (method 1: no bound and no length condition); for nlo = 0, the
+     * products of one short row call nmod_poly_mat_mulmid (row_len1) */
+    if (method < 0 && h1 < _nmod_poly_mat_mulmid_precomp_min_len1(pmat2->modulus))
+        return;
+    if (method < 0 && nlo == 0)
+        pre->row_len1 = _nmod_poly_mat_mulmid_precomp_row_len1(pmat2->modulus,
+                                                               pmat2->r, h2 - k2);
     const ulong maxbytes = (method == 1) ? 0
         : FLINT_MAX(UWORD(1) << 30, 16 * (ulong) pmat2->r * pmat2->c * (h2 - k2) * sizeof(ulong));
 
@@ -775,6 +851,44 @@ void nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_
     _nmod_poly_mat_mulmid_precomp_right_init(pre, pmat2, len1, nlo, nhi, -1);
 }
 
+/* whether nmod_poly_mat_mulmid(res, pmat1, pmat2, nlo, nhi), with pmat1 of
+ * length len1, takes one of the short-operand branches of the dispatch,
+ * after the same reductions of the operands, and is then expected to be
+ * faster than the stored transforms of pmat2: FLINT's product, or else the
+ * products of coefficient matrices, each with its bound for stored
+ * transforms */
+static int _nmod_poly_mat_mulmid_short_left_plain(const nmod_poly_mat_t pmat1, slong len1,
+                                                  const nmod_poly_mat_t pmat2,
+                                                  slong nlo, slong nhi)
+{
+#if PML_HAVE_MACHINE_VECTORS
+    const slong len2 = nmod_poly_mat_max_length(pmat2);
+    slong k1, h1, k2, h2;
+    int rows;
+
+    if (pmat1->r <= 1 || pmat1->c <= 1 || len1 <= 0 || len2 <= 0)
+        return 0;
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+    if (nlo >= nhi)
+        return 0;
+    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
+    nlo -= k1 + k2;
+    nhi -= k1 + k2;
+    if (_nmod_poly_mat_mulmid_slices_wanted(&rows, pmat1->r, pmat1->c, pmat2->c,
+                                            h1 - k1, h2 - k2, nlo, nhi, pmat1->modulus) > 0)
+        return 0;
+    /* FLINT's product: not always faster than the stored transforms */
+    if (_nmod_poly_mat_mulmid_short_left_flint_branch(pmat1, h1 - k1, pmat2, h2 - k2, nhi, 0))
+        return _nmod_poly_mat_mulmid_short_left_flint_branch(pmat1, h1 - k1, pmat2, h2 - k2,
+                                                             nhi, 1);
+    return _nmod_poly_mat_mulmid_short_left_branch(pmat1, h1 - k1, pmat2, h2 - k2, nhi,
+                    _nmod_poly_mat_mulmid_kind(pmat1->modulus, pmat1->c, h1 - k1, h2 - k2), 1);
+#else
+    (void) pmat1; (void) len1; (void) pmat2; (void) nlo; (void) nhi;
+    return 0;
+#endif
+}
+
 void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
                                         const nmod_poly_mat_t pmat1,
                                         const nmod_poly_mat_mulmid_precomp_right_t pre,
@@ -782,8 +896,17 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
 {
     nhi = FLINT_MIN(nhi, pre->nhi);
 
-    if (pre->fft == NULL || nhi <= pre->nlo
-        || nmod_poly_mat_max_length(pmat1) > pre->len1)
+    /* without stored transforms, or with the automatic choice, when the
+     * plain middle product is expected to be faster: one short row (see
+     * _nmod_poly_mat_mulmid_precomp_right_init), or a short operand for
+     * which the dispatch takes FLINT's product or the products of
+     * coefficient matrices (the rows of pmat1 are not known at
+     * initialization: the transforms are stored all the same) */
+    const slong len1 = nmod_poly_mat_max_length(pmat1);
+    if (pre->fft == NULL || nhi <= pre->nlo || len1 > pre->len1
+        || (pmat1->r == 1 && len1 < pre->row_len1)
+        || (pre->automatic
+            && _nmod_poly_mat_mulmid_short_left_plain(pmat1, len1, pre->pmat2, pre->nlo, nhi)))
     {
         nmod_poly_mat_mulmid(res, pmat1, pre->pmat2, pre->nlo, nhi);
         return;
@@ -809,4 +932,166 @@ void nmod_poly_mat_mulmid_precomp_right_clear(nmod_poly_mat_mulmid_precomp_right
 {
     _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(pre->fft);
     pre->fft = NULL;
+}
+
+/*------------------------------------------------------------*/
+/* A - Q B with a short result, by wrapped (cyclic) products  */
+/*------------------------------------------------------------*/
+
+/* r = ((a mod (x^L - 1)) mod x^N) - p, for L >= N (L = 0: a mod x^N) and p
+ * of length at most N; r may alias a, not p */
+static void _sub_wrap_entry(nmod_poly_t r, const nmod_poly_t a, const nmod_poly_t p,
+                            slong L, slong N)
+{
+    const slong la = a->length;
+    const slong lr = FLINT_MIN(la, N);
+
+    if (r != a)
+    {
+        nmod_poly_fit_length(r, lr);
+        _nmod_vec_set(r->coeffs, a->coeffs, lr);
+    }
+    /* the coefficients t >= L of a are read before being discarded: they
+     * are not written, since L >= N; and lr = N as soon as la > L */
+    if (L > 0)
+        for (slong t = L; t < la; t += L)
+            _nmod_vec_add(r->coeffs, r->coeffs, a->coeffs + t,
+                          FLINT_MIN(N, la - t), r->mod);
+    _nmod_poly_set_length(r, lr);
+    _nmod_poly_normalise(r);
+    nmod_poly_sub(r, r, p);
+}
+
+/* R = (A mod (x^L - 1) mod x^N) - P entrywise; R may alias A */
+static void _sub_wrap_mat(nmod_poly_mat_t R, const nmod_poly_mat_t A,
+                          const nmod_poly_mat_t P, slong L, slong N)
+{
+    for (slong i = 0; i < A->r; i++)
+        for (slong j = 0; j < A->c; j++)
+            _sub_wrap_entry(nmod_poly_mat_entry(R, i, j), nmod_poly_mat_entry(A, i, j),
+                            nmod_poly_mat_entry(P, i, j), L, N);
+}
+
+void _nmod_poly_mat_sub_mul_wrap(nmod_poly_mat_t R,
+                                 const nmod_poly_mat_t A,
+                                 const nmod_poly_mat_t Q,
+                                 const nmod_poly_mat_t B,
+                                 slong N, int method)
+{
+    const slong k = A->r;
+    const slong n = A->c;
+
+    if (k == 0 || n == 0)
+        return;
+
+    if (N <= 0)
+    {
+        nmod_poly_mat_zero(R);
+        return;
+    }
+
+    if (R == Q || R == B)
+    {
+        nmod_poly_mat_t T;
+        nmod_poly_mat_init(T, k, n, A->modulus);
+        _nmod_poly_mat_sub_mul_wrap(T, A, Q, B, N, method);
+        nmod_poly_mat_swap_entrywise(R, T);
+        nmod_poly_mat_clear(T);
+        return;
+    }
+
+    nmod_poly_mat_t P;
+    nmod_poly_mat_init(P, k, n, A->modulus);
+    slong L = 0;
+#if PML_HAVE_MACHINE_VECTORS
+    const slong lenQ = nmod_poly_mat_max_length(Q);
+    const slong lenB = nmod_poly_mat_max_length(B);
+    if (method < 0)
+        method = _nmod_poly_mat_wrap_wanted(k, Q->c, B->c, lenQ, lenB, N, A->modulus, 0);
+    if (method == 1 && lenQ > 0 && lenB > 0 && Q->c > 0)
+    {
+        L = _nmod_poly_mat_wrap_length(N);
+        _nmod_poly_mat_mul_wrap_sd_fft_direct(P, Q, lenQ, B, lenB, N);
+    }
+    else
+#else
+    (void) method;
+#endif
+        nmod_poly_mat_mulmid(P, Q, B, 0, N);
+    _sub_wrap_mat(R, A, P, L, N);
+    nmod_poly_mat_clear(P);
+}
+
+void _nmod_poly_mat_sub_mul_wrap_precomp_init(_nmod_poly_mat_sub_mul_wrap_precomp_t pre,
+                                              const nmod_poly_mat_t B,
+                                              slong lenQ, slong N, int method)
+{
+    pre->B = B;
+    pre->lenQ = lenQ;
+    pre->N = N;
+    pre->method = method;
+    pre->L = 0;
+    pre->wrap = NULL;
+
+#if PML_HAVE_MACHINE_VECTORS
+    const slong lenB = nmod_poly_mat_max_length(B);
+    if (method < 0)
+        method = (B->r > 0 && B->c > 0)
+                 && _nmod_poly_mat_wrap_wanted(1, B->r, B->c, lenQ, lenB, N, B->modulus, 1);
+    if (method == 1 && N > 0 && lenQ > 0 && lenB > 0)
+        pre->wrap = _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(B, lenQ, lenB, N, 0);
+    if (pre->wrap != NULL)
+    {
+        pre->L = _nmod_poly_mat_wrap_length(N);
+        return;
+    }
+#endif
+
+    nmod_poly_mat_mulmid_precomp_right_init(pre->low, B, lenQ, 0, N);
+}
+
+void _nmod_poly_mat_sub_mul_wrap_precomp(nmod_poly_mat_t R,
+                                         const nmod_poly_mat_t A,
+                                         const nmod_poly_mat_t Q,
+                                         const _nmod_poly_mat_sub_mul_wrap_precomp_t pre)
+{
+    const slong k = A->r;
+    const slong n = A->c;
+    const slong N = pre->N;
+
+    if (k == 0 || n == 0)
+        return;
+
+    if (N <= 0)
+    {
+        nmod_poly_mat_zero(R);
+        return;
+    }
+
+    if (nmod_poly_mat_max_length(Q) > pre->lenQ)
+    {
+        _nmod_poly_mat_sub_mul_wrap(R, A, Q, pre->B, N, pre->method);
+        return;
+    }
+
+    nmod_poly_mat_t P;
+    nmod_poly_mat_init(P, k, n, A->modulus);
+    if (pre->L > 0)
+    {
+        if (Q->r > 0 && nmod_poly_mat_max_length(Q) > 0)
+            _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(P, Q, pre->wrap, N);
+    }
+    else
+        nmod_poly_mat_mulmid_precomp_right(P, Q, pre->low, N);
+    _sub_wrap_mat(R, A, P, pre->L, N);
+    nmod_poly_mat_clear(P);
+}
+
+void _nmod_poly_mat_sub_mul_wrap_precomp_clear(_nmod_poly_mat_sub_mul_wrap_precomp_t pre)
+{
+    if (pre->L > 0)
+        _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(pre->wrap);
+    else
+        nmod_poly_mat_mulmid_precomp_right_clear(pre->low);
+    pre->wrap = NULL;
 }

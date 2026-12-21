@@ -374,9 +374,13 @@ static int _transform_entry(const _tiles_struct * R, ulong o, fft_small_op_t X,
                             const _sd_fft_tr_struct * tr, int rev,
                             nmod_t mod, const fft_small_plan_t P)
 {
+    /* an entry longer than the transform (cyclic plans of
+       _nmod_poly_mat_mul_wrap_sd_fft_direct) is reduced modulo
+       x^(2^depth) - 1 by the conversion of fft_small_fft_nmod */
     if (!tr->on)
         fft_small_fft_nmod(X, pol->coeffs, pol->length,
-                           _fft_small_op_trunc((ulong) pol->length, P), mod, P);
+                           n_min(_fft_small_op_trunc((ulong) pol->length, P), P->ztrunc),
+                           mod, P);
     else if (rev)
         _sd_fft_tr_fft_rev(X, t, pol, tr, mod, P);
     else if (_sd_fft_tr_shift_is_zero(pol->length, tr))
@@ -710,17 +714,47 @@ static void _workers_clear(_sd_fft_direct_worker_struct * W, slong nthreads)
 }
 
 /*
+    Plan of the cyclic product modulo x^L - 1, L = _nmod_poly_mat_wrap_length(N),
+    with output coefficients [0, N) (see _nmod_poly_mat_mul_wrap_sd_fft_direct):
+    the operands are reduced modulo x^L - 1, so that at most
+    k * min(lenA, lenB, L) products of two residues accumulate onto one output
+    coefficient. FLINT's cyclic plans do not offer the direct single-prime
+    transform (fft_small_plan_init_nmod_cyclic has no direct_len argument):
+    the callers do not use them for the moduli which have one (see
+    _nmod_poly_mat_wrap_wanted). Returns 0 if no plan exists.
+*/
+static int _sd_fft_wrap_plan_init(fft_small_plan_t P, _sd_fft_tr_struct * tr,
+                                  mpn_ctx_struct * R, slong k, slong lenA,
+                                  slong lenB, slong N, nmod_t mod)
+{
+    const ulong L = _nmod_poly_mat_wrap_length(N);
+    const ulong len_bound = (ulong) k * n_min(L, n_min(lenA, lenB));
+
+    tr->on = 0;
+    tr->revA = 0;
+    tr->sn = 0;
+    tr->lead = 0;
+    tr->gn = 0;
+
+    return fft_small_plan_init_nmod_cyclic(P, R, n_clog2(L), N, len_bound,
+                                           2 * NMOD_BITS(mod), mod);
+}
+
+/*
     The driver: C = the coefficients nlo, ..., nhi-1 of A * B, where the
     entries of A and B have length at most lenA and lenB (both > 0) and
     0 <= nlo < nhi <= lenA + lenB - 1; a plain product is nlo = 0,
     nhi = lenA + lenB - 1. C must not alias A or B, m, k, n are nonzero.
     membytes is the soft bound on the memory for the transforms, 0 for
-    the default.
+    the default. With wrap = 1, nlo = 0 and C is the cyclic product modulo
+    x^L - 1, L = _nmod_poly_mat_wrap_length(nhi), truncated at nhi (see
+    _nmod_poly_mat_mul_wrap_sd_fft_direct); the entries of A and B may be
+    longer than L, and nhi at most L (not lenA + lenB - 1).
 */
 static void _sd_fft_direct(nmod_poly_mat_t C,
                            const nmod_poly_mat_t A, slong lenA,
                            const nmod_poly_mat_t B, slong lenB,
-                           slong nlo, slong nhi, ulong membytes)
+                           slong nlo, slong nhi, ulong membytes, int wrap)
 {
     const slong m = A->r;
     const slong k = A->c;
@@ -739,11 +773,13 @@ static void _sd_fft_direct(nmod_poly_mat_t C,
     fft_small_plan_t P;
     _sd_fft_tr_struct tr[1];
 
-    if (!_sd_fft_mulmid_plan_init(P, tr, R, lenA, lenB, nlo, nhi, len_bound, mod))
+    if (wrap ? !_sd_fft_wrap_plan_init(P, tr, R, k, lenA, lenB, nhi, mod)
+             : !_sd_fft_mulmid_plan_init(P, tr, R, lenA, lenB, nlo, nhi, len_bound, mod))
     {
         /* bound beyond the capacity of the eight primes: needs
            k * min(lenA, lenB) > 2^(400 - 2*64), which no representable
-           matrix reaches */
+           matrix reaches; the wrapped product has no fallback */
+        FLINT_ASSERT(!wrap);
         if (nlo == 0 && (ulong) nhi == zn)
             nmod_poly_mat_mul(C, A, B);
         else
@@ -972,7 +1008,7 @@ void nmod_poly_mat_mul_sd_fft_direct(nmod_poly_mat_t C,
         return;
     }
 
-    _sd_fft_direct(C, A, lenA, B, lenB, 0, lenA + lenB - 1, 0);
+    _sd_fft_direct(C, A, lenA, B, lenB, 0, lenA + lenB - 1, 0, 0);
 }
 
 void _nmod_poly_mat_mulmid_sd_fft_direct_bounded(nmod_poly_mat_t res,
@@ -1005,7 +1041,7 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_bounded(nmod_poly_mat_t res,
         return;
     }
 
-    _sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi, membytes);
+    _sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi, membytes, 0);
 }
 
 void _nmod_poly_mat_mulmid_sd_fft_direct(nmod_poly_mat_t res,
@@ -1015,6 +1051,37 @@ void _nmod_poly_mat_mulmid_sd_fft_direct(nmod_poly_mat_t res,
 {
     _nmod_poly_mat_mulmid_sd_fft_direct_bounded(res, pmat1, len1, pmat2, len2,
                                                 nlo, nhi, 0);
+}
+
+void _nmod_poly_mat_mul_wrap_sd_fft_direct(nmod_poly_mat_t res,
+                                           const nmod_poly_mat_t pmat1, slong len1,
+                                           const nmod_poly_mat_t pmat2, slong len2,
+                                           slong N)
+{
+    const slong m = pmat1->r;
+    const slong k = pmat1->c;
+    const slong n = pmat2->c;
+
+    if (m == 0 || n == 0)
+        return;
+
+    if (k == 0 || len1 <= 0 || len2 <= 0 || N <= 0)
+    {
+        nmod_poly_mat_zero(res);
+        return;
+    }
+
+    if (res == pmat1 || res == pmat2)
+    {
+        nmod_poly_mat_t T;
+        nmod_poly_mat_init(T, m, n, pmat1->modulus);
+        _nmod_poly_mat_mul_wrap_sd_fft_direct(T, pmat1, len1, pmat2, len2, N);
+        nmod_poly_mat_swap_entrywise(res, T);
+        nmod_poly_mat_clear(T);
+        return;
+    }
+
+    _sd_fft_direct(res, pmat1, len1, pmat2, len2, 0, N, 0, 1);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1055,17 +1122,17 @@ typedef struct
 }
 _sd_fft_direct_precomp_right_struct;
 
-void * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init(const nmod_poly_mat_t B,
-                                                              slong lenA, slong lenB,
-                                                              slong nlo, slong nhi,
-                                                              ulong maxbytes)
+/* wrap = 1: the cyclic plan of _nmod_poly_mat_mul_wrap_sd_fft_direct, with
+   nlo = 0 and nhi = N (at most L, whatever lenA + lenB - 1) */
+static void * _precomp_right_init(const nmod_poly_mat_t B, slong lenA, slong lenB,
+                                  slong nlo, slong nhi, ulong maxbytes, int wrap)
 {
     const slong k = B->r;
     const slong n = B->c;
     _sd_fft_direct_precomp_right_struct * S;
 
     if (k == 0 || n == 0 || lenA <= 0 || lenB <= 0
-        || nlo < 0 || nhi > lenA + lenB - 1 || nlo >= nhi)
+        || nlo < 0 || (!wrap && nhi > lenA + lenB - 1) || nlo >= nhi)
         return NULL;
 
     S = flint_malloc(sizeof(_sd_fft_direct_precomp_right_struct));
@@ -1073,7 +1140,8 @@ void * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init(const nmod_poly_ma
 
     mpn_ctx_struct * R = get_default_mpn_ctx();
     const ulong len_bound = (ulong) k * n_min(lenA, lenB);
-    if (!_sd_fft_mulmid_plan_init(S->P, S->tr, R, lenA, lenB, nlo, nhi, len_bound, S->mod))
+    if (wrap ? !_sd_fft_wrap_plan_init(S->P, S->tr, R, k, lenA, lenB, nhi, S->mod)
+             : !_sd_fft_mulmid_plan_init(S->P, S->tr, R, lenA, lenB, nlo, nhi, len_bound, S->mod))
     {
         flint_free(S);
         return NULL;
@@ -1142,6 +1210,21 @@ void * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init(const nmod_poly_ma
     flint_give_back_threads(handles, nworkers);
 
     return S;
+}
+
+void * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init(const nmod_poly_mat_t B,
+                                                              slong lenA, slong lenB,
+                                                              slong nlo, slong nhi,
+                                                              ulong maxbytes)
+{
+    return _precomp_right_init(B, lenA, lenB, nlo, nhi, maxbytes, 0);
+}
+
+void * _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(const nmod_poly_mat_t B,
+                                                                slong lenA, slong lenB,
+                                                                slong N, ulong maxbytes)
+{
+    return _precomp_right_init(B, lenA, lenB, 0, N, maxbytes, 1);
 }
 
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
@@ -1314,12 +1397,22 @@ void * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init(const nmod_poly_ma
     return NULL;
 }
 
+void * _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(const nmod_poly_mat_t B,
+                                                                slong lenA, slong lenB,
+                                                                slong N, ulong maxbytes)
+{
+    (void) B; (void) lenA; (void) lenB; (void) N; (void) maxbytes;
+    return NULL;
+}
+
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
                                                        const nmod_poly_mat_t A,
                                                        const void * pre, slong nhi)
 {
+    /* unreachable: without machine vectors, the initializations return
+       NULL, and their callers then use nmod_poly_mat_mulmid */
     (void) C; (void) A; (void) pre; (void) nhi;
-    flint_throw(FLINT_ERROR, "_nmod_poly_mat_mulmid_sd_fft_direct_precomp_right: not available\n");
+    FLINT_ASSERT(pre != NULL);
 }
 
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(void * pre)

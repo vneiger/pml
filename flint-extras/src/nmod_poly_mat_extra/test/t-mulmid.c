@@ -105,6 +105,62 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         nmod_poly_mat_clear(pmat2);
     }
 
+    /* a very short left operand times a long right one (the low products
+       of the remainders of a division, and middle products), which the
+       dispatch sends to the products of coefficient matrices (short-operand
+       branch, see _nmod_poly_mat_mulmid_short_left in impl.h) or to FLINT's
+       product (_nmod_poly_mat_mulmid_short_left_flint), with moduli
+       of each kind of the dispatch: 2, 3, small primes, primes of 30, 50
+       and 60 bits, FFT primes (a single transform), odd composites */
+    for (i = 0; i < 100 * flint_test_multiplier(); i++)
+    {
+        static const ulong fft_primes[3] = {UWORD(7340033), UWORD(998244353),
+                                            UWORD(1108307720798209)};
+        ulong prime;
+        switch (n_randint(state, 6))
+        {
+            case 0: prime = 2 + n_randint(state, 2); break;
+            case 1: prime = n_randprime(state, 2 + n_randint(state, 20), 1); break;
+            case 2: prime = n_randprime(state, 30 + 10 * n_randint(state, 4), 1); break;
+            case 3: prime = n_randprime(state, 2 + n_randint(state, 63), 1); break;
+            case 4: prime = fft_primes[n_randint(state, 3)]; break;
+            default: prime = n_randint(state, UWORD(1) << 40) | UWORD(1);
+                     prime = FLINT_MAX(prime, UWORD(9)); break;
+        }
+        const slong rdim = 2 + n_randint(state, 12);
+        const slong idim = 2 + n_randint(state, 12);
+        const slong cdim = 2 + n_randint(state, 12);
+        const slong len1 = 1 + n_randint(state, 16);
+        const slong len2 = 4 * len1 + n_randint(state, (n_randint(state, 8) == 0) ? 1100 : 300);
+        slong nlo, nhi;
+        if (n_randint(state, 2))
+        {
+            nlo = 0;
+            nhi = len2 - n_randint(state, 2);
+        }
+        else
+        {
+            nlo = len1 - 1;
+            nhi = len2;
+        }
+
+        nmod_poly_mat_t pmat1, pmat2;
+        nmod_poly_mat_init(pmat1, rdim, idim, prime);
+        nmod_poly_mat_randtest(pmat1, state, len1);
+        nmod_poly_mat_init(pmat2, idim, cdim, prime);
+        nmod_poly_mat_randtest(pmat2, state, len2);
+
+        result = test_mat_mulmid(prime, pmat1, pmat2, nlo, nhi);
+        if (!result)
+            TEST_FUNCTION_FAIL(
+                    "short left operand: prime = %wu, rdim = %wd, idim = %wd, cdim = %wd\n"
+                    "len1 = %wd, len2 = %wd, nlo = %wd, nhi = %wd\n",
+                    prime, rdim, idim, cdim, len1, len2, nlo, nhi);
+
+        nmod_poly_mat_clear(pmat1);
+        nmod_poly_mat_clear(pmat2);
+    }
+
     /* the geometric variant directly, with a memory bound small enough to
        force the grouping of rows and columns, several threads, and
        entries of unequal lengths with zero entries, rows and columns

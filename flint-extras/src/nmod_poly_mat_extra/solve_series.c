@@ -20,6 +20,7 @@
 #include <flint/nmod_vec.h>
 #include <flint/ulong_extras.h>
 
+#include "nmod_poly_mat_inverse.h"
 #include "nmod_poly_mat_linsolve.h"
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"
@@ -756,7 +757,8 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
 
 /* Choice of the algorithm of nmod_poly_mat_solve_series, for A of dimension
  * m >= 2 and degree d >= 1 (modulo x^prec), and n >= 1 rows in B: 0 for the
- * basecase, 1 for the divide and conquer, 2 for Dixon's lifting.
+ * basecase, 1 for the divide and conquer, 2 for Dixon's lifting, 3 for the
+ * truncated inverse at order prec followed by one product.
  *
  * - Basecase: it costs about d blocks of n m^2 operations per coefficient of
  *   X, while the other two cost a number of pointwise products per
@@ -776,7 +778,50 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *   pays for log(d / base) levels and for its leaves): the inverse pays off
  *   when prec n is large compared with m d.
  *
- * thresholds from a 2026-12-04 run, on six machines */
+ * thresholds from a 2026-12-04 run, on six machines
+ *
+ * For prec at most SOLVE_SERIES_NEAR (d + 1), with d = min(deg(A), prec - 1)
+ * (precision close to the degree, as for the quotient of a division with
+ * remainder computed on reversed matrices), three changes, measured on one
+ * machine only (Sapphire Rapids, 2026-12); the constants below are to be
+ * retuned per machine.
+ * (a) n >= m and prec <= 2 (d + 1): the truncated inverse at order prec and
+ *   one product (method 3) is the fastest for n >= 4m from m d of a few
+ *   hundreds and d >= 64, and for n >= m from d of about 512 (at 30 bits
+ *   only for m <= 4): the other methods process the rows by the structure
+ *   of the series, while one product of a 4m x m by an m x m matrix is
+ *   efficient;
+ * (b) big moduli: for prec up to 4 (d + 1), the basecase is the fastest up
+ *   to d of about 256 (m = 2), 128 (m = 4), 64 (m = 8), 32 (m <= 32), 16
+ *   (m = 64), and its d m^3 for the Ahat_i matters only when n prec < 4 m;
+ *   for longer prec, half these bounds, n <= m (or m d <= 128) and n prec
+ *   at least m d / 4 (the stored transforms of the divide and conquer and
+ *   Dixon's lifting are reused more);
+ * (c) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
+ *   is faster than the basecase, whose d m^3 dominates (at 30 bits, the
+ *   basecase stays faster there). */
+#ifndef SOLVE_SERIES_NEAR
+# define SOLVE_SERIES_NEAR 8
+#endif
+#ifndef SOLVE_SERIES_NEAR_BIG_DB
+# define SOLVE_SERIES_NEAR_BIG_DB 32
+#endif
+#ifndef SOLVE_SERIES_TINY_M
+# define SOLVE_SERIES_TINY_M 32
+#endif
+#ifndef SOLVE_SERIES_TINY_D
+# define SOLVE_SERIES_TINY_D 8
+#endif
+#ifndef SOLVE_SERIES_INV_MD
+# define SOLVE_SERIES_INV_MD 512
+#endif
+#ifndef SOLVE_SERIES_INV_D
+# define SOLVE_SERIES_INV_D 64
+#endif
+#ifndef SOLVE_SERIES_INV_D1
+# define SOLVE_SERIES_INV_D1 512
+#endif
+
 static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong prec)
 {
 #if PML_HAVE_MACHINE_VECTORS
@@ -809,6 +854,43 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
 
     const double sn = (double) prec * (double) n;
     const double md = (double) m * (double) d;
+
+    /* precision at most a few times the degree (see the comment above
+     * _solve_series_choice) */
+    if (prec <= SOLVE_SERIES_NEAR * (d + 1))
+    {
+        /* (c) big moduli, large dimension, tiny degree, many rows */
+        if (big && m >= SOLVE_SERIES_TINY_M && d <= SOLVE_SERIES_TINY_D && 4 * n >= m)
+            return 1;
+        /* (a) truncated inverse at order prec, then one product: many rows
+         * and prec close to d */
+        if (prec <= 2 * (d + 1) && n >= m
+            && ((n >= 4 * m && m * d >= SOLVE_SERIES_INV_MD && d >= SOLVE_SERIES_INV_D)
+                || (d >= SOLVE_SERIES_INV_D1 && (m <= 4 || big))))
+            return 3;
+        /* (b) big moduli: larger bound for the basecase; for prec up to
+         * 4 (d + 1) its d m^3 for the Ahat_i only compared with its n m^2
+         * prec d; for longer prec, half the bound, few rows */
+        if (big)
+        {
+            const slong dBn = (m <= 2) ? 8 * SOLVE_SERIES_NEAR_BIG_DB
+                              : (m <= 4) ? 4 * SOLVE_SERIES_NEAR_BIG_DB
+                              : (m <= 8) ? 2 * SOLVE_SERIES_NEAR_BIG_DB
+                              : (m <= 32) ? SOLVE_SERIES_NEAR_BIG_DB
+                              : SOLVE_SERIES_NEAR_BIG_DB / 2;
+            if (prec <= 4 * (d + 1))
+            {
+                if (d <= dBn && sn >= 4.0 * m)
+                    return 0;
+            }
+            else if (2 * d <= dBn && (n <= m || m * d <= 128) && 4.0 * sn >= md)
+                return 0;
+        }
+        else if (d <= dB && sn * smd >= md)
+            return 0;
+        return (sn <= 3.0 * md) ? 1 : 2;
+    }
+
     if (d <= dB && sn * smd >= md)
         return 0;
     return (sn <= 3.0 * md) ? 1 : 2;
@@ -823,7 +905,7 @@ int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
     const slong m = A->r;
     const slong n = B->r;
 
-    if (method > 2)
+    if (method > 3)
         flint_throw(FLINT_ERROR, "Exception (_nmod_poly_mat_solve_series). Invalid method.\n");
 
     if (prec <= 0 || m == 0)
@@ -858,7 +940,19 @@ int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
     {
         case 0: return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
         case 1: return nmod_poly_mat_solve_series_divconquer(X, A, B, prec);
-        default: return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
+        case 2: return nmod_poly_mat_solve_series_dixon(X, A, B, 0, prec);
+        default:
+        {
+            /* X = B (A^{-1} mod x^prec) mod x^prec; X is not modified if
+             * A(0) is singular */
+            nmod_poly_mat_t C;
+            nmod_poly_mat_init(C, m, m, A->modulus);
+            const int ok = nmod_poly_mat_inv_series(C, A, prec);
+            if (ok)
+                nmod_poly_mat_mulmid(X, B, C, 0, prec);
+            nmod_poly_mat_clear(C);
+            return ok;
+        }
     }
 }
 

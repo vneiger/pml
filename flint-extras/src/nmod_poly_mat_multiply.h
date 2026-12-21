@@ -187,6 +187,8 @@ typedef struct
     slong nlo;
     slong nhi;
     slong shift;    /* coefficients of pmat2 dropped below shift */
+    slong row_len1; /* one-row pmat1 shorter than this: no stored transforms */
+    int automatic;  /* automatic choice (method -1 at initialization) */
     void * fft;     /* stored transforms, or NULL */
 } nmod_poly_mat_mulmid_precomp_right_struct;
 
@@ -194,19 +196,28 @@ typedef nmod_poly_mat_mulmid_precomp_right_struct nmod_poly_mat_mulmid_precomp_r
 
 /** Initializes the precomputation; stores transforms whenever they are
  * available (fft_small transforms, and a plan exists), unless they would take
- * more than the larger of 1 GiB and 16 times the coefficients of pmat2
- *
- * \todo for short operands and small dimensions, products of short
- * polynomials or the Vandermonde routines are faster than stored transforms
- * (see the rule of ::nmod_poly_mat_solve_series_dixon, which makes this
- * choice itself) */
+ * more than the larger of 1 GiB and 16 times the coefficients of pmat2, or
+ * the left operands are short (len1 below 4 for moduli above 32 bits, below
+ * 8 otherwise, see NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 in
+ * nmod_poly_mat_extra/impl.h): then nothing is stored and each product calls
+ * ::nmod_poly_mat_mulmid, whose routines for short operands (products of
+ * short polynomials, Vandermonde, products of coefficient matrices) are
+ * faster than stored transforms. For `nlo = 0`, the products of one row
+ * shorter than a bound depending on the modulus and on the dimensions and
+ * length of pmat2 (16 to 256, see NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1)
+ * also call ::nmod_poly_mat_mulmid, even if transforms are stored; so do the
+ * products for which ::nmod_poly_mat_mulmid would use FLINT's product or the
+ * products of coefficient matrices of its rule for a very short left
+ * operand, with smaller bounds on the length than in that rule (see
+ * `_nmod_poly_mat_mulmid_short_left_flint` and
+ * `_nmod_poly_mat_mulmid_short_left` in nmod_poly_mat_extra/impl.h). */
 void nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_t pre,
                                              const nmod_poly_mat_t pmat2,
                                              slong len1, slong nlo, slong nhi);
 
 /** Same as ::nmod_poly_mat_mulmid_precomp_right_init, with the choice given by
  * `method`: 0 for no precomputation, 1 for stored transforms when available
- * (without memory bound), -1 for the automatic choice */
+ * (without memory bound nor condition on len1), -1 for the automatic choice */
 void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_t pre,
                                               const nmod_poly_mat_t pmat2,
                                               slong len1, slong nlo, slong nhi,
@@ -272,6 +283,90 @@ void _nmod_poly_mat_mulmid_sd_fft_matmul(nmod_poly_mat_t res,
                                          const nmod_poly_mat_t pmat1, slong len1,
                                          const nmod_poly_mat_t pmat2, slong len2,
                                          slong nlo, slong nhi);
+
+/** A - Q B with a short result, by wrapped (cyclic) products.
+ *
+ * Let `L = 2^max(4, ceil(log2(N)))` for `N >= 1` (the smallest power of two
+ * at least `max(N, 16)`, see `_nmod_poly_mat_wrap_length` in
+ * nmod_poly_mat_extra/impl.h). The wrapped product of `pmat1` and `pmat2`
+ * at `N` is the polynomial matrix whose entry `(i,j)` is `(pmat1 * pmat2)[i,j]
+ * mod (x^L - 1)`, truncated at `x^N`. If `A` is a matrix such that every
+ * entry of `A - pmat1 * pmat2` has length at most `N` (degree less than `N`),
+ * then `A - pmat1 * pmat2` is `(A mod (x^L - 1)) mod x^N` minus the wrapped
+ * product: this computes `R = A - Q B` when all entries of `R` have length
+ * at most `N` (e.g. the remainder of a division by a column reduced `B`,
+ * with `N` its largest column degree) with transforms of length `L`, about
+ * `N`, instead of about `N + length(Q)` for the low product `(Q B) mod
+ * x^N`.
+ */
+
+/** actual worker: the wrapped product at `N` (see above), via the fft_small
+ * transforms of length `L` as in ::_nmod_poly_mat_mulmid_sd_fft_direct, with
+ * the operands reduced modulo `x^L - 1` (entries of `pmat1`, `pmat2` of
+ * length at most `len1`, `len2`, which may exceed `L`). With a modulus that
+ * supports a direct (single-prime) fft_small transform, this uses CRT primes
+ * nevertheless (FLINT's cyclic plans have no direct transform), see
+ * ::_nmod_poly_mat_sub_mul_wrap. Output may alias input. Only with
+ * PML_HAVE_MACHINE_VECTORS (without it, ::_nmod_poly_mat_sub_mul_wrap uses
+ * the low product). */
+#if PML_HAVE_MACHINE_VECTORS
+void _nmod_poly_mat_mul_wrap_sd_fft_direct(nmod_poly_mat_t res,
+                                           const nmod_poly_mat_t pmat1, slong len1,
+                                           const nmod_poly_mat_t pmat2, slong len2,
+                                           slong N);
+#endif
+
+/** Computes `R = A - Q B`, assuming that every entry of `A - Q B` has length
+ * at most `N` (not checked: otherwise `R` is not specified), for `A` and `R`
+ * of size `k x n`, `Q` of size `k x m`, `B` of size `m x n`. `R` may alias
+ * `A`, `Q` or `B`. Nonpositive `N`: `R` is zero.
+ *
+ * `method`: 1 for the wrapped product (see above;
+ * ::_nmod_poly_mat_mul_wrap_sd_fft_direct, then `R = (A mod (x^L - 1)) mod
+ * x^N` minus it), 0 for the low product (`R = (A mod x^N) - (Q B mod x^N)`,
+ * by ::nmod_poly_mat_mulmid), -1 for the rule in
+ * nmod_poly_mat_extra/impl.h (`_nmod_poly_mat_wrap_wanted`). Without
+ * PML_HAVE_MACHINE_VECTORS, the low product is always used. */
+void _nmod_poly_mat_sub_mul_wrap(nmod_poly_mat_t R,
+                                 const nmod_poly_mat_t A,
+                                 const nmod_poly_mat_t Q,
+                                 const nmod_poly_mat_t B,
+                                 slong N, int method);
+
+/** Same as ::_nmod_poly_mat_sub_mul_wrap, with `B` and `N` fixed and `Q`
+ * varying with entries of length at most `lenQ`: the transforms of `B` are computed once, either at the
+ * wrapped length `L` (`_nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init`)
+ * or for the low product (::nmod_poly_mat_mulmid_precomp_right_init on `B`
+ * with the window `[0, N)`), the choice being made by `method` as in
+ * ::_nmod_poly_mat_sub_mul_wrap.
+ * - `B` must not be modified or cleared while the precomputation is in use;
+ * - if `Q` has an entry longer than `lenQ`, the product is still correct
+ *   (::_nmod_poly_mat_sub_mul_wrap is called);
+ * - in the product, `R` may alias `A` or `Q`, not `B`. */
+typedef struct
+{
+    const nmod_poly_mat_struct * B;
+    slong lenQ;
+    slong N;
+    int method;     /* the method of _nmod_poly_mat_sub_mul_wrap */
+    slong L;        /* the wrapped length, 0 for the low product */
+    void * wrap;    /* stored transforms at length L, or NULL */
+    nmod_poly_mat_mulmid_precomp_right_t low;   /* if L == 0 */
+} _nmod_poly_mat_sub_mul_wrap_precomp_struct;
+
+typedef _nmod_poly_mat_sub_mul_wrap_precomp_struct _nmod_poly_mat_sub_mul_wrap_precomp_t[1];
+
+void _nmod_poly_mat_sub_mul_wrap_precomp_init(_nmod_poly_mat_sub_mul_wrap_precomp_t pre,
+                                              const nmod_poly_mat_t B,
+                                              slong lenQ, slong N, int method);
+
+void _nmod_poly_mat_sub_mul_wrap_precomp(nmod_poly_mat_t R,
+                                         const nmod_poly_mat_t A,
+                                         const nmod_poly_mat_t Q,
+                                         const _nmod_poly_mat_sub_mul_wrap_precomp_t pre);
+
+void _nmod_poly_mat_sub_mul_wrap_precomp_clear(_nmod_poly_mat_sub_mul_wrap_precomp_t pre);
+
 
 /** actual worker: transposed multiplication, via evaluation-interpolation at geometric progression
  * - requires len1 <= nlo+1 or len2 <= nlo+1
