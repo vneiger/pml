@@ -2720,17 +2720,31 @@ _nmod_poly_mat_divrem_entrywise_wanted(slong k, slong degb, slong lq, ulong modu
 /* Fixed divisor (nmod_poly_mat_divrem_precomp_init): choice of the
  * precomputation, for the bound sigma on the quotient length, the average
  * column degree Da = S / m with S = sum(cdeg(B)), and D = max(cdeg(B)): the
- * schoolbook if Da sigma <= NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES (Da
- * rather than D, as for one division: the cost of the schoolbook follows S,
- * and that of the series remainder, one product at D, does not); otherwise,
- * nothing if m <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM, sigma <=
- * NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN and D >=
- * NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG (each division calls
- * nmod_poly_mat_divrem_right_column_reduced); otherwise the series with stored
- * transforms. make tune compares the times of one division, without that of
- * the initialization. The default for the case without precomputation was
- * measured on one machine only (there, with m = 4, sigma = 8 and deg(B) >=
- * 256, the series was up to 1.5 times slower than no precomputation). */
+ * first of these cases that applies,
+ * - nothing if m = 1 and sigma < T (see below);
+ * - the schoolbook if Da sigma <= NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES
+ *   (Da rather than D, as for one division: the cost of the schoolbook follows
+ *   S, and that of the series remainder, one product at D, does not);
+ * - nothing if m <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM, sigma <=
+ *   NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN and D >=
+ *   NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG;
+ * - the series with stored transforms.
+ * With no precomputation, each division calls
+ * nmod_poly_mat_divrem_right_column_reduced. make tune compares the times of
+ * one division, without that of the initialization. The default for the third
+ * case was measured on one machine only (there, with m = 4, sigma = 8 and
+ * deg(B) >= 256, the series was up to 1.5 times slower than no
+ * precomputation).
+ *
+ * For m = 1, no precomputation means the rule above, often nmod_poly_divrem on
+ * each entry, which is faster than the schoolbook here. The stored transforms
+ * replace it early if a single transform is enough, and otherwise only for
+ * quotients too long for FLINT's products by a short operand. Hence T =
+ * NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN_FFT for a single transform, unless
+ * nmod_poly_divrem accumulates in one word, and T =
+ * NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN otherwise. These two were measured
+ * on one machine only (Intel Sapphire Rapids, 2026-12); without IFMA they are
+ * 0, which disables this case. */
 #ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES
 # define NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES 224
 #endif
@@ -2743,12 +2757,24 @@ _nmod_poly_mat_divrem_entrywise_wanted(slong k, slong degb, slong lq, ulong modu
 #ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG
 # define NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG 256
 #endif
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN PML_FAMILY_DEFAULT(256, 0, 0)
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN_FFT
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN_FFT PML_FAMILY_DEFAULT(12, 0, 0)
+#endif
 
-/* the method of _nmod_poly_mat_divrem_precomp_init for m >= 1: 0 for the
- * series, 1 for none, 2 for the schoolbook */
+/* the method of _nmod_poly_mat_divrem_precomp_init for m >= 1 and sigma >= 1:
+ * 0 for the series, 1 for none, 2 for the schoolbook */
 static inline int
-_nmod_poly_mat_divrem_precomp_choice(slong m, slong S, slong D, slong sigma)
+_nmod_poly_mat_divrem_precomp_choice(slong m, slong S, slong D, slong sigma, ulong modulus)
 {
+    if (m == 1
+        && sigma < ((_nmod_poly_mat_divrem_single_transform(modulus, D, sigma)
+                     && !_nmod_poly_mat_divrem_one_word(modulus, sigma))
+                        ? NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN_FFT
+                        : NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN))
+        return 1;
     if (sigma <= m * NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES / FLINT_MAX(S, 1))
         return 2;
     return m <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM

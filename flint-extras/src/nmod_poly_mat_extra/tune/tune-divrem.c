@@ -392,25 +392,26 @@ static const pml_tune_rule_struct _td_entry_rule = {
 /* by value of the method of _nmod_poly_mat_divrem_precomp_init */
 static const char * const _td_pre_vars[3] = { "series", "none", "schoolbook" };
 
-/* D sigma log-uniform, m >= 2; one input out of three with a short quotient,
-   large degree and small dimension, also m = 1, where no precomputation may
-   be better */
+/* one input out of four with m = 1; one with a short quotient, large degree
+   and small dimension, where no precomputation may be better; the other ones
+   with D sigma log-uniform */
 static void _td_pre_random(void * item, slong i, flint_rand_t state,
                            const pml_tune_options_struct * opt)
 {
     _td_item_struct * S = item;
-    const int none = (i % 3 == 0);
+    const int kind = i % 4;
     _td_rand_prime(S, state);
     S->quo = 0;
     do
     {
         const slong Ds = pml_tune_rand_log(state, 4, 8192);
-        const slong D = none ? pml_tune_rand_log(state, 32, TD_MAXLEN)
-                             : pml_tune_rand_log(state, 1, FLINT_MIN(Ds, TD_MAXLEN));
-        const slong s = none ? pml_tune_rand_log(state, 1, 64)
-                             : FLINT_MIN(Ds / D, TD_MAXLEN);
-        S->m = none ? pml_tune_rand_log(state, 1, 16) : pml_tune_rand_log(state, 2, TD_MAXDIM);
-        S->k = _td_rand_rows(S->m, state);
+        const slong D = (kind <= 1) ? pml_tune_rand_log(state, 32, TD_MAXLEN)
+                                    : pml_tune_rand_log(state, 1, FLINT_MIN(Ds, TD_MAXLEN));
+        const slong s = (kind <= 1) ? pml_tune_rand_log(state, 1, (kind == 0) ? TD_MAXLEN : 64)
+                                    : FLINT_MIN(Ds / D, TD_MAXLEN);
+        S->m = (kind == 0) ? 1 : pml_tune_rand_log(state, 2, (kind == 1) ? 16 : TD_MAXDIM);
+        S->k = (kind == 0 && n_randint(state, 2)) ? pml_tune_rand_log(state, 1, TD_MAXDIM)
+                                                  : _td_rand_rows(S->m, state);
         _td_rand_lengths(S->cdeg, S->m, D, TD_EQUAL, state);
         _td_rand_lengths(S->qlen, S->k, s, TD_EQUAL, state);
         _td_set_sums(S);
@@ -446,7 +447,7 @@ static void _td_pre_time(double * t, const void * item, unsigned which, flint_ra
 static int _td_pre_choice(const void * item)
 {
     const _td_item_struct * S = item;
-    return _nmod_poly_mat_divrem_precomp_choice(S->m, S->S, S->deg, S->sigma);
+    return _nmod_poly_mat_divrem_precomp_choice(S->m, S->S, S->deg, S->sigma, S->modn);
 }
 
 static int _td_pre_knob(double * hi, pml_knob_srcptr knob)

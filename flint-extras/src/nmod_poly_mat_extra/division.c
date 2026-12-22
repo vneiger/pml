@@ -1641,7 +1641,8 @@ int _nmod_poly_mat_divrem_precomp_init(nmod_poly_mat_divrem_precomp_t pre,
     if (m > 0)
     {
         if (method < 0)
-            method = _nmod_poly_mat_divrem_precomp_choice(m, S, D->N, pre->sigma);
+            method = _nmod_poly_mat_divrem_precomp_choice(m, S, D->N, pre->sigma,
+                                                          B->modulus);
         pre->method = method;
     }
 

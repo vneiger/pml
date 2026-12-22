@@ -472,6 +472,10 @@ PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG, slong, 0, WORD_MAX, PML_KNOB_MACHIN
          "division, m = 1: nmod_poly_divrem on each entry below this degree of B")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO, slong, 1, 1048576, PML_KNOB_MACHINE,
          "same, for quotients of length at most deg(B) / RATIO")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed divisor, m = 1: no precomputation below this quotient length")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_ENTRYWISE_LEN_FFT, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "same, for a single transform")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
          "fixed divisor: schoolbook if D sigma <= this")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
