@@ -2561,4 +2561,163 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
 # define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG 480
 #endif
 
+/* ------------------------------------------------------------------------ */
+/* Division with remainder (division.c)                                     */
+/* ------------------------------------------------------------------------ */
+
+/* The defaults below were measured on five machines (2026-12), except where
+ * said; make tune fits them (tune/tune-divrem.c). */
+
+/* The rows of A in the series solution, and the columns of B in the
+ * products of the remainder, are processed by groups of close lengths (the
+ * quotient length a[i] - min(rshift) + 1 of a row, the degree bound of a column
+ * of the remainder): sorted by increasing length, a group starting at length
+ * v0 receives the next lengths v such that v < 2 v0 or v < gmin, with gmin =
+ * NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS for the rows and
+ * NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS for the columns. So all the lengths
+ * below gmin are in the first group, and each other group has lengths in
+ * [v0, 2 v0). One series solution (resp. one product) is computed per group,
+ * at the largest length of the group.
+ *
+ * Grouping the rows pays when part of the rows of A have a short quotient,
+ * and grouping the columns when the column degrees of B are unbalanced. */
+#ifndef NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS
+# define NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS 32
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS
+# define NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS 8
+#endif
+
+typedef struct
+{
+    slong key;  /* length */
+    slong idx;  /* row or column index */
+}
+_divrem_key_struct;
+
+/* sorts v[0..n) by increasing key and splits it into groups as described
+ * above, with the minimal length gmin (one group if split is zero): group g
+ * is v[start[g]..start[g+1]), start has room for n + 1 entries; returns the
+ * number of groups */
+slong _nmod_poly_mat_divrem_groups(slong * start, _divrem_key_struct * v,
+                                   slong n, int split, slong gmin);
+
+/* Choice between the schoolbook and the series solution, for the shifts
+ * rshift = 0 (B column reduced, or the pivot columns of a Popov form): the
+ * schoolbook if D sigma <= T, where D = S / m is the average column degree of
+ * B, S being the sum of the column degrees of all its columns (including
+ * those outside the pivots, which are part of the products of the schoolbook;
+ * zero columns count 0), sigma the largest quotient length, and
+ * - T = NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES for moduli of at most 52 bits,
+ *   where the schoolbook wins up to larger D sigma, and
+ *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE above;
+ * - T = NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES for any modulus if a single
+ *   row of A has a nonzero quotient and m >=
+ *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM.
+ * The schoolbook costs about k m (m + S) sigma operations, k being the
+ * number of rows of A with a nonzero quotient: with unbalanced column degrees,
+ * max(cdeg(B)) overestimates it (with m = 16, k = 1, column degrees from 0 to
+ * 64 and sigma = 80, the schoolbook is 2.4 to 3.3 times faster than the series
+ * solution, while max(cdeg(B)) sigma = 5120). Computed as sigma <= m T / S,
+ * which is sigma <= T / D for balanced degrees.
+ *
+ * If only the quotient is wanted, the schoolbook if k D sigma <=
+ * NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES: the series solution then has no
+ * product to add for the remainder, while the schoolbook still updates it.
+ * Also, the basecase of nmod_poly_mat_solve_series is a similar schoolbook,
+ * restricted to the coefficients that matter for Q; the one here only avoids
+ * its setup (products of the coefficients of B by L^{-1}), whose cost is
+ * shared among the k rows. This default was measured on one machine (Intel
+ * Sapphire Rapids, 2026-12). */
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES 1024
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE 512
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES 4608
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM 16
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES 128
+#endif
+
+/* whether the division goes by the schoolbook, for m >= 1 rows in B, k rows
+ * of A with a nonzero quotient, S and sigma as above; quo is nonzero if only
+ * the quotient is wanted */
+static inline int
+_nmod_poly_mat_divrem_schoolbook_wanted(slong m, slong k, slong S, slong sigma,
+                                        ulong modulus, int quo)
+{
+    const slong T = quo ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES / FLINT_MAX(k, 1)
+                    : (k <= 1 && m >= NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM)
+                        ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES
+                    : (FLINT_BIT_COUNT(modulus) > 52)
+                        ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE
+                        : NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES;
+    return sigma <= m * T / FLINT_MAX(S, 1);
+}
+
+/* For m = 1 (B = [b]), nmod_poly_mat_divrem_right_column_reduced computes the
+ * quotient and remainder of each entry of A by b with nmod_poly_divrem when
+ * deg(b) < NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG or when the quotient is short,
+ * lq <= deg(b) / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO, with lq = max_i
+ * deg(A[i,0]) - deg(b) + 1 the largest quotient length; it uses the matrix
+ * code otherwise. */
+#ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG
+# define NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG 256
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO
+# define NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO 4
+#endif
+
+static inline int
+_nmod_poly_mat_divrem_entrywise_wanted(slong degb, slong lq)
+{
+    return degb < NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG
+           || lq <= degb / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO;
+}
+
+/* Fixed divisor (nmod_poly_mat_divrem_precomp_init): choice of the
+ * precomputation, for the bound sigma on the quotient length, the average
+ * column degree Da = S / m with S = sum(cdeg(B)), and D = max(cdeg(B)): the
+ * schoolbook if Da sigma <= NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES (Da
+ * rather than D, as for one division: the cost of the schoolbook follows S,
+ * and that of the series remainder, one product at D, does not); otherwise,
+ * nothing if m <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM, sigma <=
+ * NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN and D >=
+ * NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG (each division calls
+ * nmod_poly_mat_divrem_right_column_reduced); otherwise the series with stored
+ * transforms. make tune compares the times of one division, without that of
+ * the initialization. The default for the case without precomputation was
+ * measured on one machine only (there, with m = 4, sigma = 8 and deg(B) >=
+ * 256, the series was up to 1.5 times slower than no precomputation). */
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES 224
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM 4
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN 8
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG
+# define NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG 256
+#endif
+
+/* the method of _nmod_poly_mat_divrem_precomp_init for m >= 1: 0 for the
+ * series, 1 for none, 2 for the schoolbook */
+static inline int
+_nmod_poly_mat_divrem_precomp_choice(slong m, slong S, slong D, slong sigma)
+{
+    if (sigma <= m * NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES / FLINT_MAX(S, 1))
+        return 2;
+    return m <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM
+           && sigma <= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN
+           && D >= NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG;
+}
+
 #endif  /* NMOD_POLY_MAT_EXTRA_IMPL_H */

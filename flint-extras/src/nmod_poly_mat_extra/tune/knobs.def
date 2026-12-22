@@ -450,3 +450,32 @@ PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "same, and from this d")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "prec close to d, n >= m: truncated inverse and product from this d")
+
+/* division with remainder (impl.h, division.c); the thresholds on D sigma
+   are bounded so that m times them does not overflow */
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "division: schoolbook if D sigma <= this, p <= 52 bits")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, p > 52 bits")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, one row with a nonzero quotient and m >= ROW_DIM")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "smallest dimension for SCHOOLBOOK_ROW_THRES")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "division, quotient only: schoolbook if k D sigma <= this")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "division, m = 1: nmod_poly_divrem on each entry below this degree of B")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO, slong, 1, 1048576, PML_KNOB_MACHINE,
+         "same, for quotients of length at most deg(B) / RATIO")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_SCHOOLBOOK_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed divisor: schoolbook if D sigma <= this")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed divisor: no precomputation, largest dimension")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed divisor: no precomputation, largest quotient length")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_PRECOMP_NONE_DEG, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed divisor: no precomputation, smallest degree")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "division: quotient lengths below this in one group of rows")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "division: column degrees below this in one group of columns")
