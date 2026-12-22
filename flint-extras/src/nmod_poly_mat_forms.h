@@ -528,6 +528,34 @@ slong nmod_poly_mat_degree_det_bound(slong * assign,
                                      const slong * shift,
                                      orientation_t orient);
 
+/** Same as ::nmod_poly_mat_degree_det_bound, with the dual potentials of
+ * the assignment problem as additional outputs: if `rpot` (length `m`) and
+ * `cpot` (length `n`) are not `NULL` and there is an assignment avoiding
+ * zero entries, they receive integers such that the shifted degree of each
+ * nonzero entry `(i,j)` (as defined in ::nmod_poly_mat_degree_det_bound) is
+ * at most `rpot[i] + cpot[j]`, with equality on the returned assignment, and
+ * such that the sum of `rpot[i] + cpot[j]` over the pairs of the assignment
+ * is the returned bound; the potentials of the rows (if `m > n`) or of the
+ * columns (if `m < n`) which are not in the assignment are zero. In
+ * particular, for a square matrix, `sum(rpot) + sum(cpot)` is the bound.
+ * Otherwise they are not modified.
+ *
+ * Use (square case, `shift` `NULL`): `deg(pmat[i,j]) <= rpot[i] + cpot[j]`,
+ * and the matrix `L` of the coefficients of degree `rpot[i] + cpot[j]` of
+ * the entries is invertible if and only if `deg(det(pmat))` reaches the
+ * bound, which holds for generic coefficients; then `pmat` can be divided by
+ * with the shifts `rpot` and `cpot` (see
+ * ::nmod_poly_mat_divrem_right_shifts). Same condition on the integers as
+ * ::nmod_poly_mat_degree_det_bound; the potentials are at most `4 k B` in
+ * absolute value, where `B` bounds the absolute values of the shifted
+ * degrees (see the implementation). */
+slong _nmod_poly_mat_degree_det_bound_potentials(slong * rpot,
+                                                 slong * cpot,
+                                                 slong * assign,
+                                                 const nmod_poly_mat_t pmat,
+                                                 const slong * shift,
+                                                 orientation_t orient);
+
 /* Link with partial linearization (notes for future work)
  *
  * \todo to be checked, summarize by Claude Opus 5.5

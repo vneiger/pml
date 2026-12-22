@@ -25,7 +25,11 @@
  * _ASSIGN_INF marks a forbidden pair. Returns 0 if every assignment of all
  * workers uses a forbidden pair. Otherwise returns 1, sets total to the
  * maximum total weight, and if assign is not NULL, sets assign[a] to the job
- * of worker a in an optimal assignment.
+ * of worker a in an optimal assignment; if pw (resp. pj) is not NULL, it
+ * receives the dual potentials of the workers (resp. jobs), with signs such
+ * that w(a,b) <= pw[a] + pj[b] for all allowed pairs, with equality on the
+ * returned assignment, and pj[b] = 0 for the jobs not assigned (pw = -u and
+ * pj = -v below).
  *
  * Successive shortest augmenting paths with node potentials (Edmonds-Karp
  * 1972, Tomizawa 1971), on the costs c = -w: workers are inserted one at a
@@ -51,6 +55,7 @@
  * (8k) (which the documentation requires from the caller), there is no
  * overflow and all these quantities are smaller than _ASSIGN_INF. */
 static int _max_weight_assignment(slong * total, slong * assign,
+                                  slong * pw, slong * pj,
                                   const slong * w, slong k, slong N)
 {
     slong * u = flint_malloc(k * sizeof(slong));        /* worker potentials */
@@ -158,6 +163,14 @@ static int _max_weight_assignment(slong * total, slong * assign,
         if (assign)
             for (slong a = 0; a < k; a++)
                 assign[a] = job_of[a];
+        /* reduced costs -w(a,b) - u[a] - v[b] are nonnegative, and zero on
+         * matched pairs */
+        if (pw)
+            for (slong a = 0; a < k; a++)
+                pw[a] = -u[a];
+        if (pj)
+            for (slong b = 0; b < N; b++)
+                pj[b] = -v[b];
     }
 
     flint_free(fixed);
@@ -170,10 +183,12 @@ static int _max_weight_assignment(slong * total, slong * assign,
     return ok;
 }
 
-slong nmod_poly_mat_degree_det_bound(slong * assign,
-                                     const nmod_poly_mat_t pmat,
-                                     const slong * shift,
-                                     orientation_t orient)
+slong _nmod_poly_mat_degree_det_bound_potentials(slong * rpot,
+                                                 slong * cpot,
+                                                 slong * assign,
+                                                 const nmod_poly_mat_t pmat,
+                                                 const slong * shift,
+                                                 orientation_t orient)
 {
     const slong m = pmat->r;
     const slong n = pmat->c;
@@ -184,7 +199,14 @@ slong nmod_poly_mat_degree_det_bound(slong * assign,
     const slong slen = rowwise ? n : m;
 
     if (k == 0)
+    {
+        /* the empty assignment: zero potentials */
+        for (slong i = 0; rpot != NULL && i < m; i++)
+            rpot[i] = 0;
+        for (slong j = 0; cpot != NULL && j < n; j++)
+            cpot[j] = 0;
         return 0;
+    }
 
     /* min(shift), for the value returned when there is no assignment */
     slong min_shift = 0;
@@ -210,11 +232,19 @@ slong nmod_poly_mat_degree_det_bound(slong * assign,
         }
 
     slong res;
-    if (! _max_weight_assignment(&res, assign, w, k, N))
+    if (! _max_weight_assignment(&res, assign, tall ? cpot : rpot, tall ? rpot : cpot, w, k, N))
         res = k * min_shift - 1;  /* below the weight of any assignment */
 
     flint_free(w);
     return res;
+}
+
+slong nmod_poly_mat_degree_det_bound(slong * assign,
+                                     const nmod_poly_mat_t pmat,
+                                     const slong * shift,
+                                     orientation_t orient)
+{
+    return _nmod_poly_mat_degree_det_bound_potentials(NULL, NULL, assign, pmat, shift, orient);
 }
 
 #undef _ASSIGN_INF

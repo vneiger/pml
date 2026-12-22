@@ -16,6 +16,8 @@
 
 #include "t-add_shift_left.c"
 #include "t-det.c"
+#include "t-divrem.c"
+#include "t-divrem_precomp.c"
 #include "t-hermite_diagonal.c"
 #include "t-hermite_normal_form.c"
 #include "t-inv_series.c"
@@ -56,6 +58,7 @@
 #include "t-interpolant_basis.c"
 #include "t-reverse.c"
 #include "t-rand.c"
+#include "t-reduce.c"
 #include "t-row_basis.c"
 #include "t-row_basis_left_factor.c"
 #include "t-weak_popov_form.c"
@@ -70,6 +73,8 @@ test_struct tests[] =
 {
     TEST_FUNCTION(nmod_poly_mat_add_shift_left),
     TEST_FUNCTION(nmod_poly_mat_det),
+    TEST_FUNCTION(nmod_poly_mat_divrem),
+    TEST_FUNCTION(nmod_poly_mat_divrem_precomp),
     TEST_FUNCTION(nmod_poly_mat_hnf),
     TEST_FUNCTION(nmod_poly_mat_hnf_diagonal),
     TEST_FUNCTION(nmod_poly_mat_inv_series),
@@ -110,6 +115,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_interpolant_basis),
     TEST_FUNCTION(nmod_poly_mat_reverse),
     TEST_FUNCTION(nmod_poly_mat_rand),
+    TEST_FUNCTION(nmod_poly_mat_reduce),
     TEST_FUNCTION(nmod_poly_mat_row_basis),
     TEST_FUNCTION(nmod_poly_mat_row_basis_left_factor),
     TEST_FUNCTION(nmod_poly_mat_weak_popov_form),
