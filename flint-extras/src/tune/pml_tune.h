@@ -126,8 +126,8 @@ typedef struct
     const char * time;      /* "quick", "normal" or "long" */
     double budget;          /* seconds per timing, from time */
     int level;              /* 0, 1, 2 for quick, normal, long: grid sizes */
-    slong maxdim;           /* TUNE_MAXDIM: the largest dimension timed by the
-                               tuners of matrix products; 0: that of level */
+    double maxcall;         /* TUNE_MAXCALL: the longest call, in seconds, that
+                               the tuners of the product tables run */
     double mem;             /* TUNE_MEM, in bytes: no input whose operands and
                                result take more (the routines need several
                                times that) */
@@ -161,9 +161,11 @@ pml_tune_timing_struct;
  * at least 1000 clock ticks, sized from a second, warm call), at least 3
  * rounds and until `budget` seconds are spent. A call of at least
  * budget / 2 runs twice in all: its warm-up counts as a timing, then one
- * round. t[i] receives the minimum time per call and the page faults per
+ * round. A call of at least PML_TUNE_ONCE seconds runs once, and a second
+ * time only if another function is within 5% of the fastest and so is it. t[i] receives the minimum time per call and the page faults per
  * call (getrusage), which flag timings that depend on how the allocator
  * returns memory. */
+#define PML_TUNE_ONCE 2.0
 void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
                                const pml_tune_fn * fns, void * const * args,
                                double budget);
@@ -239,9 +241,9 @@ pml_tuner_struct;
  *     --time T         quick, normal or long (default: normal)
  *     --csv PATH       log every measurement there
  *     --only NAME      run only the tuners whose name contains NAME
- *     --maxdim N       the largest dimension timed by the tuners of matrix
- *                      products (default: 32, 64, 128 for quick, normal,
- *                      long)
+ *     --maxcall S      the longest call, in seconds, that the tuners of the
+ *                      product tables run (default: 0.05, 0.25, 20 for
+ *                      quick, normal, long)
  *     --mem GB         no input whose operands and result take more
  *                      (default: 2, or less so that it is at most an eighth
  *                      of the memory of the machine)

@@ -16,7 +16,7 @@
  * after the tables of tune-mul.c, since the slices end in the dispatchers
  * that these tables steer.
  *
- * 1. Random shapes are drawn (fixed seed, dimensions 4 to 128, lengths and
+ * 1. Random shapes are drawn (fixed seed, dimensions 4 to 512, lengths and
  *    windows log-uniform, long operand on either side, primes of 30, 50 and
  *    60 bits; as many as TUNE_TIME says), and each is timed without slices
  *    and with slices of the lengths the rules can choose, for the length
@@ -55,14 +55,16 @@
 static const char * const _ts_vars[TS_NVARS] = { "none", "a1", "a2", "b1", "b2" };
 
 #define TS_MAXKNOBS 64
-#define TS_MAXDIM 128
+#define TS_MAXDIM 512
+#define TS_MAXSHORT 128      /* of the length of the short operand */
 #define TS_NPRIMES 3
 
 /* shapes timed for each of products and middle products, shapes timed in the
-   check of step 3, and largest m k n (len1 + len2) of a shape, by level */
+   check of step 3, and largest cost of a shape, by level: m k n (len1 + len2)
+   plus 256 for each entry of the operands */
 static const slong _ts_nshapes[3] = { 300, 1000, 2500 };
 static const slong _ts_ncheck[3] = { 60, 200, 500 };
-static const double _ts_ops[3] = { 33554432.0, 134217728.0, 268435456.0 };
+static const double _ts_ops[3] = { 33554432.0, 67108864.0, 268435456.0 };
 
 /* how many standard deviations a change of a knob has to gain */
 #define TS_NSIGMAS 1.5
@@ -212,7 +214,7 @@ static void _ts_random_shape(_ts_shape_struct * S, int mid, flint_rand_t state,
         const slong k = _ts_rand_log(state, 4, TS_MAXDIM);
         const slong m = n_randint(state, 2) ? k : _ts_rand_log(state, 4, TS_MAXDIM);
         const slong n = n_randint(state, 4) ? _ts_rand_log(state, 1, k) : 1;
-        const slong lenshort = _ts_rand_log(state, 2, TS_MAXDIM);
+        const slong lenshort = _ts_rand_log(state, 2, TS_MAXSHORT);
         const slong w = _ts_rand_log(state, 1.5 * lenshort, 64 * lenshort);
         slong lenlong = w;
 
@@ -237,7 +239,8 @@ static void _ts_random_shape(_ts_shape_struct * S, int mid, flint_rand_t state,
         P->len1 = S->rows ? lenlong : lenshort;
         P->len2 = S->rows ? lenshort : lenlong;
     }
-    while ((double) P->d1 * P->d2 * P->d3 * (P->len1 + P->len2) > _ts_ops[opt->level]
+    while ((double) P->d1 * P->d2 * P->d3 * (P->len1 + P->len2)
+               + 256.0 * (P->d1 + P->d3) * P->d2 > _ts_ops[opt->level]
            || tune_opbytes(P) > opt->mem);
 
     _ts_variants(S);

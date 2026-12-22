@@ -483,6 +483,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     const char * only = NULL;
     const char * cpu = NULL;
     char sizes[128];
+    double maxcall;
     int dump_all = 0, list = 0, info = 0, ret;
     slong i;
 
@@ -490,7 +491,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     opt.time = "normal";
     opt.verbose = 0;
     opt.csv = NULL;
-    opt.maxdim = 0;
+    opt.maxcall = 0.0;      /* unset: from the level, below */
     /* the products take up to 6 times the memory of operands and result */
     opt.mem = 2.0 * 1024 * 1024 * 1024;
     if (pml_tune_memory() > 0)
@@ -510,14 +511,13 @@ int pml_tune_main(int argc, char ** argv, const char * module,
             only = argv[++i];
         else if (strcmp(argv[i], "--cpu") == 0 && i + 1 < argc)
             cpu = argv[++i];
-        else if (strcmp(argv[i], "--maxdim") == 0 && i + 1 < argc)
+        else if (strcmp(argv[i], "--maxcall") == 0 && i + 1 < argc)
         {
             char * end;
-            opt.maxdim = strtol(argv[++i], &end, 10);
-            if (*end != '\0' || opt.maxdim < 16)
+            opt.maxcall = strtod(argv[++i], &end);
+            if (*end != '\0' || !(opt.maxcall > 0.0))
             {
-                fprintf(stderr, "pml tune: bad largest dimension %s (an integer, "
-                                "at least 16)\n", argv[i]);
+                fprintf(stderr, "pml tune: bad longest call %s (in seconds)\n", argv[i]);
                 return 2;
             }
         }
@@ -543,7 +543,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         else
         {
             fprintf(stderr, "usage: %s [--output PATH] [--time quick|normal|long] "
-                            "[--csv PATH] [--only NAME] [--cpu SPEC] [--maxdim N] "
+                            "[--csv PATH] [--only NAME] [--cpu SPEC] [--maxcall S] "
                             "[--mem GB] [--dump-all] [--list] [--info] "
                             "[--check-stale PATH] [--verbose]\n", argv[0]);
             return 2;
@@ -559,18 +559,22 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         return 0;
     }
 
-    /* seconds per timing (each comparing a few variants) and grid size */
+    /* seconds per timing (each comparing a few variants), grid size, and
+       longest call for the tables of the products */
     if (strcmp(opt.time, "quick") == 0)
-        opt.budget = 0.02, opt.level = 0;
+        opt.budget = 0.02, opt.level = 0, maxcall = 0.05;
     else if (strcmp(opt.time, "normal") == 0)
-        opt.budget = 0.1, opt.level = 1;
+        opt.budget = 0.1, opt.level = 1, maxcall = 0.25;
     else if (strcmp(opt.time, "long") == 0)
-        opt.budget = 0.5, opt.level = 2;
+        opt.budget = 0.5, opt.level = 2, maxcall = 20.0;
     else
     {
         fprintf(stderr, "pml tune: unknown time %s (quick, normal or long)\n", opt.time);
         return 2;
     }
+
+    if (opt.maxcall <= 0.0)
+        opt.maxcall = maxcall;
 
     if (list)
     {
@@ -633,11 +637,8 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     pml_tune_report(stderr, module);
 
     /* for the record in params.h */
-    if (opt.maxdim > 0)
-        snprintf(sizes, sizeof(sizes), "%s, TUNE_MAXDIM=%ld, TUNE_MEM=%.3g", opt.time,
-                 (long) opt.maxdim, opt.mem / (1024.0 * 1024 * 1024));
-    else
-        snprintf(sizes, sizeof(sizes), "%s", opt.time);
+    snprintf(sizes, sizeof(sizes), "%s, TUNE_MAXCALL=%g, TUNE_MEM=%.3g", opt.time,
+             opt.maxcall, opt.mem / (1024.0 * 1024 * 1024));
 
     if (output != NULL)
         ret = pml_tune_write_params(module, output, sizes, dump_all);

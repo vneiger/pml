@@ -112,24 +112,29 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
     slong i, r, j;
     slong * batch;
     double * faults, * calls;
-    int * islong;
-    double start;
+    int * islong, * once;
+    double start, best = HUGE_VAL;
+    slong nclose = 0;
 
     batch = flint_malloc(k * sizeof(slong));
     faults = flint_malloc(k * sizeof(double));
     calls = flint_malloc(k * sizeof(double));
     islong = flint_malloc(k * sizeof(int));
+    once = flint_malloc(k * sizeof(int));
 
     /* warm-up: one call each. A call of at least half the budget is long:
        its first-call costs are small next to it, so the warm-up counts as
        its first timing, and one round follows, two calls in all. For the
        others, a second call, without the first-call
-       costs, gives the batch size */
+       costs, gives the batch size. Calls of PML_TUNE_ONCE seconds or more
+       have no round, see below */
     for (i = 0; i < k; i++)
     {
-        double w = pml_tune_wtime();
+        double f0 = _pml_tune_faults(), w = pml_tune_wtime();
         fns[i](args[i]);
         w = pml_tune_wtime() - w;
+        f0 = _pml_tune_faults() - f0;
+        once[i] = (w >= PML_TUNE_ONCE);
         islong[i] = (w >= budget / 2);
         t[i].time = islong[i] ? w : HUGE_VAL;
         t[i].reps = islong[i] ? 1 : 0;
@@ -147,8 +152,8 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
                 t[i].reps = 1;
             }
         }
-        faults[i] = 0.0;
-        calls[i] = 0.0;
+        faults[i] = once[i] ? f0 : 0.0;
+        calls[i] = once[i] ? 1.0 : 0.0;
     }
 
     /* rounds: each function in turn; a long one for one round, the others
@@ -162,7 +167,7 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
         {
             double f0, w;
 
-            if (islong[i] ? (r >= 1)
+            if (once[i] ? 1 : islong[i] ? (r >= 1)
                           : (r >= 3 && pml_tune_wtime() - start >= budget))
                 continue;
             active = 1;
@@ -182,6 +187,24 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
             break;
     }
 
+    /* very long calls ran once: those close to the fastest run again if there
+       are two such functions */
+    for (i = 0; i < k; i++)
+        best = FLINT_MIN(best, t[i].time);
+    for (i = 0; i < k; i++)
+        nclose += (t[i].time <= 1.05 * best);
+    for (i = 0; i < k && nclose >= 2; i++)
+        if (once[i] && t[i].time <= 1.05 * best)
+        {
+            double f0 = _pml_tune_faults(), w = pml_tune_wtime();
+            fns[i](args[i]);
+            w = pml_tune_wtime() - w;
+            faults[i] += _pml_tune_faults() - f0;
+            calls[i] += 1.0;
+            t[i].reps++;
+            if (w < t[i].time)
+                t[i].time = w;
+        }
     for (i = 0; i < k; i++)
         t[i].faults = faults[i] / calls[i];
 
@@ -189,6 +212,7 @@ void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
     flint_free(faults);
     flint_free(calls);
     flint_free(islong);
+    flint_free(once);
 }
 
 void pml_tune_time(pml_tune_timing_struct * t, pml_tune_fn fn, void * arg,

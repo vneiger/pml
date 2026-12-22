@@ -324,14 +324,15 @@ TUNE_MODS := $(filter $(patsubst $(ABS_SRC_DIR)/%/tune/main.c,%,$(wildcard $(ABS
 # TUNE_TIME: quick, normal or long; TUNE_ONLY: run only the tuners whose
 # name contains it (e.g. TUNE_ONLY=series); TUNE_CPU: run on that CPU (a
 # number on Linux, p or e on macOS; see make tune-info), unset by default;
-# TUNE_MAXDIM: the largest matrix dimension timed for the products (default:
-# 32, 64 or 128 for quick, normal or long); TUNE_MEM: in GB, the largest
-# operands and result (default: 2, or an eighth of the memory if smaller);
+# TUNE_MAXCALL: in seconds, the longest call timed for the tables of the
+# products (default: 0.05, 0.25 or 20 for quick, normal or long), hence how
+# large they get; TUNE_MEM: in GB, the largest operands and result (default:
+# 2, or an eighth of the memory if smaller);
 # TUNE_ROUNDS: of check-tune
 TUNE_TIME ?= normal
 TUNE_ONLY ?=
 TUNE_CPU ?=
-TUNE_MAXDIM ?=
+TUNE_MAXCALL ?=
 TUNE_MEM ?=
 TUNE_ROUNDS ?= 4
 
@@ -798,7 +799,7 @@ _tune_one: $(BUILD_DIR)/$(TUNE_MOD)/tune/main$(EXEEXT)
 	@$< --time $(TUNE_TIME) --output $(SRC_DIR)/$(TUNE_MOD)/tune/params.h \
 	    --csv $(BUILD_DIR)/$(TUNE_MOD)/tune/measurements.csv \
 	    $(if $(TUNE_ONLY),--only "$(TUNE_ONLY)") $(if $(TUNE_CPU),--cpu "$(TUNE_CPU)") \
-	    $(if $(TUNE_MAXDIM),--maxdim "$(TUNE_MAXDIM)") $(if $(TUNE_MEM),--mem "$(TUNE_MEM)")
+	    $(if $(TUNE_MAXCALL),--maxcall "$(TUNE_MAXCALL)") $(if $(TUNE_MEM),--mem "$(TUNE_MEM)")
 
 # make tune-info: the CPUs and their core types, for TUNE_CPU
 tune-info: $(BUILD_DIR)/$(lastword $(TUNE_MODS))/tune/main$(EXEEXT)

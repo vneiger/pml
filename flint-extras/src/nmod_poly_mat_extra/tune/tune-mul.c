@@ -22,13 +22,14 @@
  *    where they apply), over a grid of dimensions and lengths that
  *    TUNE_TIME widens; for mulmid the balanced middle products of the
  *    profile p-mulmid_tune (nlo = nhi / 2, len1 = nlo + 1, len2 = nhi).
- *    The lengths are at four positions per octave. TUNE_MAXDIM extends the
- *    grid to larger dimensions, and then to lengths up to 4095, with one
- *    length per octave there: these sizes decide MM_LONG_DIM, MM_LEN and the
- *    long Vandermonde tiers. A routine is not run at a point where the
- *    points already timed predict that it exceeds a cap, or, from a
- *    neighbouring point, that it is 6 times slower than another one (1.5
- *    times at the sizes that TUNE_MAXDIM adds); see _tm_predict, with
+ *    The lengths are at four positions per octave. Around
+ *    this grid, dimensions go up to 1024 and lengths up to 4095, with one
+ *    length per octave, as far as a call takes at most TUNE_MAXCALL seconds:
+ *    these sizes decide MM_LONG_DIM, MM_LEN and the long Vandermonde tiers.
+ *    A routine is not run at a point where the points already timed predict
+ *    that it exceeds this time, or, from a neighbouring point, that it is 6
+ *    times slower than another one (1.5 times at the larger sizes); see
+ *    _tm_predict, with
  *    tune_extrapolate of profile/tune_impl.h. The prediction stands for its
  *    time there, capped by the times measured at larger sizes once the grid
  *    is done.
@@ -337,51 +338,47 @@ static const slong _tm_check_xs[] = { 21, 29, 43, 59, 87, 119, 175, 239, 351, 47
 static const slong _tm_check_nxs[3] = { 10, 14, 16 };
 static const slong _tm_slopes[] = { 1, 2, 4, 8, 16, 32, 64, 128 };
 
-/* per call, the largest time of a routine actually run (step 1), by level */
-static const double _tm_cap[3] = { 0.05, 0.25, 1.5 };
-/* the same for the larger sizes of TUNE_MAXDIM, whatever the level: there,
-   what bounds the times is TUNE_MEM and TM_SLOWER_LARGE */
-#define TM_CAP_LARGE 30.0
-
-/* a routine is not run where it is predicted slower than another one by this
-   factor (from a neighbouring point): 6 in the grid of the level, 1.5 at the
-   larger sizes, where the predictions rest on more points and each call is
-   expensive; TM_SLOWER_LARGE_FAR is for a prediction from further away */
-#define TM_SLOWER 6.0
-#define TM_SLOWER_LARGE 1.5
-#define TM_SLOWER_LARGE_FAR 3.0
-
-/* The grid of a run: nd dimensions and nx abscissas. The first nd0
-   dimensions and nx0 abscissas are the grid of the level, with all its
-   points. Outside this part (TUNE_MAXDIM above the largest dimension of the
-   level), the grid has one abscissa per octave, at 1.5 times 2^k. */
+/* The grid of a run. The first nd0 dimensions and nx0 abscissas, by level,
+   are its dense part, with all the points. Around it, one abscissa per
+   octave, at 1.5 times 2^k (_tm_grid_octave). At these last points, in the
+   dense part as well, a routine may take up to opt->maxcall seconds per call
+   (TUNE_MAXCALL); at the other ones, up to _tm_cap. So each dimension is
+   timed up to the lengths that this time allows, within TUNE_MEM. */
+#define TM_NX ((slong) (sizeof(_tm_xs) / sizeof(_tm_xs[0])))
 typedef struct
 {
     slong nd, nx, nd0, nx0;
 }
 _tm_grid_struct;
 
+static const double _tm_cap[3] = { 0.05, 0.25, 1.5 };
+
+/* a routine is not run where it is predicted slower than another one by this
+   factor (from a neighbouring point): 6 in the dense part, 1.5 outside it
+   and for a call above _tm_cap, where the predictions rest on more points
+   and each call is expensive; TM_SLOWER_LARGE_FAR is for a prediction from
+   further away */
+#define TM_SLOWER 6.0
+#define TM_SLOWER_LARGE 1.5
+#define TM_SLOWER_LARGE_FAR 3.0
+
 static void _tm_grid_init(_tm_grid_struct * G, const pml_tune_options_struct * opt)
 {
     G->nd0 = _tm_ndims[opt->level];
     G->nx0 = _tm_nxs[opt->level];
-    G->nd = G->nd0;
-    G->nx = G->nx0;
-    if (opt->maxdim > 0)
-    {
-        for (G->nd = 0; G->nd < TM_NDIMS && _tm_dims[G->nd] <= opt->maxdim; )
-            G->nd++;
-        if (G->nd > G->nd0)
-            G->nx = _tm_nxs[2];
-        else
-            G->nd0 = G->nd;
-    }
+    G->nd = TM_NDIMS;
+    G->nx = TM_NX;
 }
 
-/* whether (i, j) is in the grid of the level */
+/* whether (i, j) is in the dense part */
 static int _tm_grid_small(const _tm_grid_struct * G, slong i, slong j)
 {
     return i < G->nd0 && j < G->nx0;
+}
+
+static int _tm_grid_octave(slong j)
+{
+    return j % 4 == 2;
 }
 
 static slong _tm_x(const _tm_table_struct * T, slong x)
@@ -553,7 +550,7 @@ static void _tm_time_point(const _tm_table_struct * T, const tune_point_struct *
 }
 
 /* the grid of one kind: pts has nd * nx entries; returns the number of
-   points kept (those of the expected kind and within the memory bound) */
+   points where something was timed */
 static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
                          _tm_point_struct * pts, const _tm_grid_struct * G,
                          const pml_tune_options_struct * opt)
@@ -566,7 +563,8 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
         {
             _tm_point_struct * pt = pts + i * nx + j;
             const int small = _tm_grid_small(G, i, j);
-            const double cap = small ? _tm_cap[opt->level] : TM_CAP_LARGE;
+            const double cap0 = FLINT_MIN(_tm_cap[opt->level], opt->maxcall);
+            const double cap = _tm_grid_octave(j) ? opt->maxcall : cap0;
             double lo[TM_NALGS], hi[TM_NALGS], near[TM_NALGS];
             unsigned which = 0;
 
@@ -579,7 +577,7 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
                 pt->pred[a] = 0;
             }
 
-            if ((!small && j % 4 != 2) || tune_opbytes(&pt->P) > opt->mem
+            if ((!small && !_tm_grid_octave(j)) || tune_opbytes(&pt->P) > opt->mem
                 || _pml_mul_modulus_kind(modn, T->single_prime(&pt->P, modn)) != kind)
             {
                 pt->dim = 0;    /* not used */
@@ -590,8 +588,20 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
             for (a = 0; a < TM_NALGS; a++)
             {
                 lo[a] = hi[a] = near[a] = -1.0;
-                if (T->routine(a, &pt->P, modn) != NULL)
-                    _tm_predict(pts, nx, i, j, a, lo + a, hi + a, near + a);
+                if (T->routine(a, &pt->P, modn) == NULL)
+                    continue;
+                _tm_predict(pts, nx, i, j, a, lo + a, hi + a, near + a);
+                /* too long at the next smaller dimension or length: too long
+                   here, whatever an extrapolation from further away says */
+                if (!small)
+                {
+                    if (i >= 1 && pts[(i - 1) * nx + j].dim != 0
+                        && pts[(i - 1) * nx + j].t[a] > opt->maxcall)
+                        lo[a] = FLINT_MAX(lo[a], pts[(i - 1) * nx + j].t[a]);
+                    if (j >= 4 && pts[i * nx + j - 4].dim != 0
+                        && pts[i * nx + j - 4].t[a] > opt->maxcall)
+                        lo[a] = FLINT_MAX(lo[a], pts[i * nx + j - 4].t[a]);
+                }
             }
             /* not run: predicted above the cap (even the smaller prediction,
                or the larger one far above it), or slower by a factor
@@ -602,17 +612,18 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
             {
                 double minhi = HUGE_VAL;
                 slong b;
-                int slower;
+                int slower, large;
 
                 if (lo[a] < 0.0)
                     continue;
                 for (b = 0; b < TM_NALGS; b++)
                     if (b != a && hi[b] > 0.0)
                         minhi = FLINT_MIN(minhi, hi[b]);
+                large = !small || lo[a] > cap0;
                 if (near[a] > 0.0)
-                    slower = near[a] > (small ? TM_SLOWER : TM_SLOWER_LARGE) * minhi;
+                    slower = near[a] > (large ? TM_SLOWER_LARGE : TM_SLOWER) * minhi;
                 else
-                    slower = !small && lo[a] > TM_SLOWER_LARGE_FAR * minhi;
+                    slower = large && lo[a] > TM_SLOWER_LARGE_FAR * minhi;
                 if (lo[a] > 0.0 && (lo[a] > cap || hi[a] > 20 * cap || slower))
                 {
                     pt->t[a] = lo[a];
@@ -623,7 +634,7 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
             }
 
             _tm_time_point(T, &pt->P, modn, which, pt->t, opt);
-            kept++;
+            kept += (which != 0);
         }
 
     _tm_cap_predictions(pts, nd, nx);
@@ -835,8 +846,8 @@ static int _tm_fit_multi(const _tm_table_struct * T, slong * row, const slong * 
 
 /* log(time with row new / time with row old), summed over the check points
    where the two choose different routines, whose number is returned in
-   *ndiff. The check points are within the sizes of the grid; at the larger
-   sizes of TUNE_MAXDIM they are one per octave, and only where the grid
+   *ndiff. The check points are within the sizes of the grid; outside its
+   dense part they are one per octave, and only where the grid
    timed both routines at the next larger dimension and abscissa, so that
    the time of a check point is bounded by theirs. */
 static double _tm_check(const _tm_table_struct * T, int kind, ulong modn,
@@ -849,7 +860,7 @@ static double _tm_check(const _tm_table_struct * T, int kind, ulong modn,
 
     *ndiff = 0;
     for (i = 0; i < TM_NCHECK_DIMS && _tm_check_dims[i] < _tm_dims[G->nd - 1]; i++)
-        for (j = 0; j < _tm_check_nxs[(G->nx > G->nx0) ? 2 : opt->level]; j++)
+        for (j = 0; j < _tm_check_nxs[2]; j++)
         {
             const int large = (_tm_check_dims[i] > _tm_dims[G->nd0 - 1]
                                || j >= _tm_check_nxs[opt->level]);
@@ -875,7 +886,7 @@ static double _tm_check(const _tm_table_struct * T, int kind, ulong modn,
             {
                 slong i1, j1;
                 for (i1 = 0; _tm_dims[i1] < pt.dim; i1++) ;
-                for (j1 = 0; _tm_x(T, _tm_xs[j1]) < pt.x || j1 % 4 != 2; j1++) ;
+                for (j1 = 0; _tm_x(T, _tm_xs[j1]) < pt.x || !_tm_grid_octave(j1); j1++) ;
                 if (pts[i1 * G->nx + j1].dim == 0
                     || !_TM_MEASURED(pts, G->nx, i1, j1, co)
                     || !_TM_MEASURED(pts, G->nx, i1, j1, cn))
@@ -922,9 +933,8 @@ static void _tm_tune_table(const _tm_table_struct * T,
     _tm_grid_init(G, opt);
     npts = G->nd * G->nx;
     pts = flint_malloc(npts * sizeof(_tm_point_struct));
-    if (opt->maxdim > 0)
-        fprintf(stderr, "  %s: dimensions up to %ld, operands and result up to %.3g GB\n",
-                T->name, (long) _tm_dims[G->nd - 1], opt->mem / (1024.0 * 1024 * 1024));
+    fprintf(stderr, "  %s: calls up to %g s, operands and result up to %.3g GB\n",
+            T->name, opt->maxcall, opt->mem / (1024.0 * 1024 * 1024));
 
     for (kind = 0; kind < TM_NKINDS; kind++)
     {
@@ -996,6 +1006,22 @@ static void _tm_tune_table(const _tm_table_struct * T,
                                 ? "dropped (no other point differs, gain below 1%)"
                                 : "dropped (gain below 0.5%)"));
         }
+
+        /* how far the large dimensions went */
+        fprintf(stderr, "    longest timed (dimension:length)");
+        for (c = 0; c < G->nd; c++)
+            if (_tm_dims[c] >= 64)
+            {
+                slong j = G->nx;
+                int a, timed = 0;
+                while (!timed && --j >= 0)
+                    for (a = 0; a < TM_NALGS; a++)
+                        timed |= _TM_MEASURED(pts, G->nx, c, j, a);
+                if (timed)
+                    fprintf(stderr, " %ld:%ld", (long) _tm_dims[c],
+                            (long) pts[c * G->nx + j].x);
+            }
+        fprintf(stderr, "\n");
 
         /* both rows in the CSV log, for an analysis across machines */
         if (opt->csv != NULL)
