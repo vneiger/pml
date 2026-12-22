@@ -218,6 +218,95 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
          "mulmid by coefficient matrices: largest length, large moduli")
 
+/* middle products with a short left operand (impl.h), tried after the
+   coefficient matrices above, and in part by kind of modulus as the table */
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_A, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, single transform, p <= 32 bits: coefficient matrices if len1 <= A + B / s")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_B, slong, 0, 1024, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_A; s is the smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_A, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, single transform, p > 32 bits: coefficient matrices if len1 <= A + B / s")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_B, slong, 0, 1024, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_A; s is the smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_A, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, p <= SMALL_BITS bits: coefficient matrices if len1 <= A + B / s")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_B, slong, 0, 1024, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_A; s is the smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_A, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, p <= 52 bits: coefficient matrices if len1 <= A + B / s")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_B, slong, 0, 1024, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_A; s is the smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_A, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, p > 52 bits: coefficient matrices if len1 <= A + B / s")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_B, slong, 0, 1024, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_A; s is the smallest dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, several transforms, p <= 52 bits: len1 <= LARGE_LEN1 from this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_LARGE_DIM: only up to this nhi")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "see SHORT_LEFT_LARGE_DIM")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid: FLINT's product up to this smallest dimension")
+
+/* middle products with one row or inner dimension 1 (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, single transform, p <= 32 bits: vandermonde1 up to this number of points")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, single transform, p > 32 bits: vandermonde1 up to this number of points")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p <= SMALL_BITS bits: vandermonde1 up to this number of points")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p <= 52 bits: vandermonde1 up to this number of points")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p > 52 bits: vandermonde1 up to this number of points")
+PML_KNOB(NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes: naive up to this short length, p <= SMALL_BITS bits")
+PML_KNOB(NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "same, larger p")
+PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "mulmid, one row: naive up to this short length, 2 or 4 times it for nlo = 0")
+PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, one row, single transform: sd_fft_direct from this short length if unbalanced")
+
+/* middle products by a fixed right operand (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand: transforms stored from this len1, twice it for p <= 32 bits")
+PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, one row, nlo = 0: no stored transforms below this len1")
+PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "see PRECOMP_ROW_LEN1: only from this len2 for k > 4")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed right operand, single transform, p <= 32 bits: FLINT's product if len1 min(k, n) <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed right operand, single transform, p > 32 bits: FLINT's product if len1 min(k, n) <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed right operand, p <= SMALL_BITS bits: FLINT's product if len1 min(k, n) <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed right operand, p <= 52 bits: FLINT's product if len1 min(k, n) <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "fixed right operand, p > 52 bits: FLINT's product if len1 min(k, n) <= this")
+
+/* A - Q B by wrapped products of length about N (impl.h), Q k x m, B m x n */
+PML_KNOB(NMOD_POLY_MAT_WRAP_MIN_N, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "wrapped products: smallest N")
+PML_KNOB(NMOD_POLY_MAT_WRAP_FIXED_RATIO, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "wrapped products, stored transforms of B: if RATIO m len(Q) >= N")
+PML_KNOB(NMOD_POLY_MAT_WRAP_ROW_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "wrapped products, one row: smallest len(Q)")
+PML_KNOB(NMOD_POLY_MAT_WRAP_SHORT_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "wrapped products, kinds 0, 2, 3: smallest len(Q)")
+PML_KNOB(NMOD_POLY_MAT_WRAP_SHORT_LEN_LARGE, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "wrapped products, kinds 1, 4: smallest len(Q), min(k, m) < 16")
+PML_KNOB(NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "same, min(k, m) >= 16")
+PML_KNOB(NMOD_POLY_MAT_WRAP_THIN_RATIO, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "wrapped products, thin shapes: if RATIO len(Q) >= N")
+PML_KNOB(NMOD_POLY_MAT_WRAP_THIN_RATIO_K3, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, kind 3 with the IFMA kernel, several rows")
+PML_KNOB(NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, one row")
+
 /* Krylov leaves and calls in approximant / interpolant bases (impl.h) */
 PML_KNOB(NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF, double, 0, 32, PML_KNOB_MACHINE,
          "Krylov leaf of pmbasis / pmintbasis, m >= 64: D^3 n <= (c m)^3")

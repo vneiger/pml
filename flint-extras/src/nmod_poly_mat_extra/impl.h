@@ -61,6 +61,15 @@
 #define PML_FAMILY_DEFAULT(ifma, aarch64, other) \
     (PML_FAMILY == 0 ? (ifma) : PML_FAMILY == 1 ? (aarch64) : (other))
 
+/* Storage of a table of knobs, PML_TUNE_STATIC const: static, except in the
+   tuning build, where the knobs are variables and the table is built at
+   each call. */
+#ifdef PML_TUNE_BUILD
+# define PML_TUNE_STATIC
+#else
+# define PML_TUNE_STATIC static
+#endif
+
 /* With several transforms, the moduli up to this size form a class of their
    own, for which nmod_mat_mul is fastest: up to 40 bits with the IFMA
    kernel, up to 32 bits otherwise (on the M4, a 40-bit prime is closer to a
@@ -70,6 +79,44 @@
 #else
 # define PML_NMOD_MAT_MUL_SMALL_BITS 32
 #endif
+
+/* The routines of the dispatcher of the middle products (mulmid.c): FLINT is
+   FLINT's product followed by a truncation; NAIVE the same with
+   nmod_poly_mat_multiply; COEFFS the products of coefficient matrices.
+   Without machine vectors, only NAIVE, COEFFS and GEOMETRIC are used; with
+   them, all but GEOMETRIC. The first five are those of the rule
+   _nmod_poly_mat_mulmid_choice (below). */
+enum
+{
+    _PML_MULMID_VANDERMONDE1,
+    _PML_MULMID_VANDERMONDE2,
+    _PML_MULMID_NAIVE,
+    _PML_MULMID_SD_FFT_MATMUL,
+    _PML_MULMID_SD_FFT_DIRECT,
+    _PML_MULMID_FLINT,
+    _PML_MULMID_COEFFS,
+    _PML_MULMID_GEOMETRIC
+};
+
+/* the routine chosen by _nmod_poly_mat_mulmid_dispatch for pmat1 of size m x k
+   and pmat2 of size k x n, with entries of lengths at most len1 and len2,
+   and the window [nlo, nhi), for len1, len2 >= 1 and nlo < nhi */
+int _nmod_poly_mat_mulmid_dispatch_choice(slong m, slong k, slong n,
+                                          slong len1, slong len2,
+                                          slong nlo, slong nhi, ulong modn);
+
+/* _nmod_poly_mat_mulmid_dispatch with the routine given (which must apply:
+   enough points modulo a prime for the evaluation-based ones) */
+void _nmod_poly_mat_mulmid_routine(nmod_poly_mat_t res,
+                                   const nmod_poly_mat_t pmat1, slong len1,
+                                   const nmod_poly_mat_t pmat2, slong len2,
+                                   slong nlo, slong nhi, int routine);
+
+/* the values of NMOD_POLY_MAT_MULMID_K<kind>_<col> for the kinds 0 to 4 */
+#define _PML_MULMID_BY_KIND(col)                                        \
+    { NMOD_POLY_MAT_MULMID_K0_##col, NMOD_POLY_MAT_MULMID_K1_##col,     \
+      NMOD_POLY_MAT_MULMID_K2_##col, NMOD_POLY_MAT_MULMID_K3_##col,     \
+      NMOD_POLY_MAT_MULMID_K4_##col }
 
 /* Middle products with a short left operand and few columns go to products
    of coefficient matrices (_nmod_poly_mat_mulmid_coeffs, mulmid.c), for
@@ -142,12 +189,68 @@ static inline slong _nmod_poly_mat_mulmid_precomp_row_len1(ulong modn, slong k, 
     return (k < 32) ? b : b / 2;
 }
 
+/* the automatic choice at initialization, for left operands of length len1
+ * and the k x n right operand of length len2 (both as reduced for the window
+ * [nlo, nhi)): whether transforms are stored; *row_len1 receives the bound
+ * above for one row */
+static inline int _nmod_poly_mat_mulmid_precomp_right_stored(slong * row_len1, ulong modn,
+                                                             slong k, slong len1, slong len2,
+                                                             slong nlo)
+{
+    *row_len1 = (nlo == 0) ? _nmod_poly_mat_mulmid_precomp_row_len1(modn, k, len2) : 0;
+    return len1 >= _nmod_poly_mat_mulmid_precomp_min_len1(modn);
+}
+
+/* the automatic choice at each product, when transforms are stored: whether
+ * nmod_poly_mat_mulmid is called for a left operand m x k of length len1 and
+ * the right operand k x n of length len2, because it is expected to be
+ * faster than the stored transforms (mulmid.c) */
+int _nmod_poly_mat_mulmid_precomp_right_plain(slong row_len1, slong m, slong k, slong n,
+                                              slong len1, slong len2, slong nlo, slong nhi,
+                                              ulong modn);
+
+/* Thin shapes of _nmod_poly_mat_mulmid_dispatch (mulmid.c, where the rule
+   is), i.e. pmat1 with one row or one column:
+   - NMOD_POLY_MAT_MULMID_K<kind>_THIN_NPTS: vandermonde1 up to this number
+     of points, for dimensions at least 6;
+   - NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN: the product followed by a truncation
+     when the shorter operand has at most this length, for p of at most
+     PML_NMOD_MAT_MUL_SMALL_BITS bits, _LARGE above;
+   - NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN: tested before the previous one, for
+     one row and a single transform: sd_fft_direct when the shorter operand
+     has at least this length and at most a quarter of that of the longer
+     one (WORD_MAX: never). */
+#ifndef NMOD_POLY_MAT_MULMID_K0_THIN_NPTS
+# define NMOD_POLY_MAT_MULMID_K0_THIN_NPTS 7
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_THIN_NPTS
+# define NMOD_POLY_MAT_MULMID_K1_THIN_NPTS PML_FAMILY_DEFAULT(7, 3, 3)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_THIN_NPTS
+# define NMOD_POLY_MAT_MULMID_K2_THIN_NPTS 7
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_THIN_NPTS
+# define NMOD_POLY_MAT_MULMID_K3_THIN_NPTS PML_FAMILY_DEFAULT(31, 3, 3)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_THIN_NPTS
+# define NMOD_POLY_MAT_MULMID_K4_THIN_NPTS PML_FAMILY_DEFAULT(7, 3, 3)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN 16
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE
+# define NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE PML_FAMILY_DEFAULT(8, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN
+# define NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN PML_FAMILY_DEFAULT(WORD_MAX, 16, 16)
+#endif
+
 /* Middle products of one row by a matrix (thin shapes of the dispatch of
-   _nmod_poly_mat_mulmid, mulmid.c), beyond the short operands of naive_len
-   there: the product followed by a truncation (_nmod_poly_mat_mulmid_naive,
-   which goes to FLINT's polynomial products for one row) rather than
-   sd_fft_direct, which transforms the k n entries of pmat2 for only n
-   outputs, when the shorter operand has length at most
+   _nmod_poly_mat_mulmid, mulmid.c), beyond the short operands of
+   THIN_NAIVE_LEN: the product followed by a truncation
+   (_nmod_poly_mat_mulmid_naive, which goes to FLINT's polynomial products
+   for one row) rather than sd_fft_direct, which transforms the k n entries
+   of pmat2 for only n outputs, when the shorter operand has length at most
    NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, or for a low window (nlo = 0) at most
    twice that, or four times that when the longer one is at least twice as
    long.
@@ -181,30 +284,43 @@ static inline int _nmod_poly_mat_mulmid_row_naive(slong len1, slong len2, slong 
    stored transforms are cheaper than the plain transformed products: b is
    halved.
    Measured on five machines (2026-12); to be retuned per machine. The
-   tables a and b (by kind 0 to 4) can be overridden by defining
-   NMOD_POLY_MAT_MULMID_SHORT_LEFT_A and NMOD_POLY_MAT_MULMID_SHORT_LEFT_B
-   as brace initializers. */
-#if PML_NMOD_MAT_MUL_IFMA
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3,  3,  8,  7,  3 }
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 16, 12, 32, 16 }
-#elif defined(__aarch64__)
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3, 3,  8,  8,  4 }
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 4, 12, 16, 12 }
-#else
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3, 3,  8,  8,  4 }
-# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 4, 12, 16, 12 }
+   knobs are a = NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_A and b =
+   NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_B. */
+#ifndef NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_A 3
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_A
-# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_A _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A
+#ifndef NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_A 3
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_B
-# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_B _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B
+#ifndef NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_A 8
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_A PML_FAMILY_DEFAULT(7, 8, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_A PML_FAMILY_DEFAULT(3, 4, 4)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_B 4
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_B PML_FAMILY_DEFAULT(16, 4, 4)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_B 12
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_B PML_FAMILY_DEFAULT(32, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_B PML_FAMILY_DEFAULT(16, 12, 12)
 #endif
 
 static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1, int stored)
 {
-    static const slong a[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_A;
-    static const slong b[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_B;
+    PML_TUNE_STATIC const slong a[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_A);
+    PML_TUNE_STATIC const slong b[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_B);
     return len1 * s <= a[kind] * s + (stored ? b[kind] / 2 : b[kind]);
 }
 
@@ -256,9 +372,9 @@ static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, sl
    and t grow.
    The rules by family were measured on five machines (2026-12), the bound
    on nhi and the bound c on one machine only (c extrapolated to the other
-   families); to be retuned per machine. The table c (by kind 0 to 4) can be
-   overridden by defining
-   NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED as a brace initializer.
+   families); to be retuned per machine. The bounds c are the knobs
+   NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_FLINT_STORED; the conditions on
+   s, len1 and nhi are not knobs.
    Never for s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM: from about
    there (INTERPOLATE_MIN_DIM = 60 in FLINT's nmod_poly_mat/mul.c),
    nmod_poly_mat_mul goes to nmod_poly_mat_mul_interpolate, whose cost is
@@ -266,14 +382,26 @@ static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, sl
 #ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM
 # define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM 60
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED { 32, 32, 128, 512, 128 }
+#ifndef NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED 32
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED 32
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED 128
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED 512
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED 128
 #endif
 
 static inline int _nmod_poly_mat_mulmid_short_left_flint(int kind, slong k, slong m, slong n,
                                                          slong len1, slong nhi, int stored)
 {
-    static const slong c[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED;
+    PML_TUNE_STATIC const slong c[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_FLINT_STORED);
     const slong s = FLINT_MIN(FLINT_MIN(k, m), n);
     if (len1 > 16 || nhi < 256 || s < 2
         || s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM)
@@ -1526,33 +1654,17 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
      NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW: the ratio r of the condition lq r
      >= N on thin shapes, for kind 3 with several rows or one row for the
      last two (without IFMA, kind 3 is treated as kind 4). */
-#if PML_NMOD_MAT_MUL_IFMA
-# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 2
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 1
-#elif defined(__aarch64__)
-# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 6
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 4
-#else
-# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 6
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 4
-# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 4
-#endif
 #ifndef NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG
-# define NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG _NMOD_POLY_MAT_WRAP_FAMILY_BIG
+# define NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG PML_FAMILY_DEFAULT(4, 6, 6)
 #endif
 #ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO
-# define NMOD_POLY_MAT_WRAP_THIN_RATIO _NMOD_POLY_MAT_WRAP_FAMILY_THIN
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO 4
 #endif
 #ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO_K3
-# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3 _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3 PML_FAMILY_DEFAULT(2, 4, 4)
 #endif
 #ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW
-# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW PML_FAMILY_DEFAULT(1, 4, 4)
 #endif
 
 static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
@@ -1820,11 +1932,6 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
     knobs are variables and the tables are built at each call
     (PML_TUNE_STATIC).
 */
-#ifdef PML_TUNE_BUILD
-# define PML_TUNE_STATIC
-#else
-# define PML_TUNE_STATIC static
-#endif
 
 /* nmod_poly_mat_multiply, for dimension dim > 4 and result length len (dim =
    cbrt(m k n) for m x k times k x n): vandermonde1 up to len = VDM1_LEN;
@@ -2216,16 +2323,6 @@ _pml_mulmid_thr_t;
     { _PML_MULMID_THR_ROW(0), _PML_MULMID_THR_ROW(1),                  \
       _PML_MULMID_THR_ROW(2), _PML_MULMID_THR_ROW(3),                  \
       _PML_MULMID_THR_ROW(4) }
-
-/* the routines of _nmod_poly_mat_mulmid */
-enum
-{
-    _PML_MULMID_VANDERMONDE1,
-    _PML_MULMID_VANDERMONDE2,
-    _PML_MULMID_NAIVE,
-    _PML_MULMID_SD_FFT_MATMUL,
-    _PML_MULMID_SD_FFT_DIRECT
-};
 
 /*
     The routine of _nmod_poly_mat_mulmid outside its thin shapes, for
