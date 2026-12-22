@@ -73,11 +73,14 @@ extern "C" {
  *  default order beyond;
  *  - for `prec` at most a few times `d` (e.g. the quotient of a division
  *  with remainder), the rule is adapted: a larger bound for the basecase with
- *  moduli above 52 bits, the divide and conquer for `m >= 32`, `d <= 8` and
- *  `n >= m/4` (also above 52 bits), and for `n >= m` and `prec <= 2 (d + 1)` the truncated inverse
- *  at order `prec` (::nmod_poly_mat_inv_series) followed by one product, when
- *  `n >= 4 m` and `m d` is a few hundreds or more, or `d` is a few hundreds
- *  or more (thresholds measured on one machine only, to be retuned).
+ *  moduli above 52 bits, and for `n <= m` with moduli of 33 to 52 bits when
+ *  FLINT multiplies matrices with AVX-512 IFMA; the divide and conquer for
+ *  `m >= 32`, `d <= 8` and `n >= m/4` (above 52 bits); and for `n >= m` and
+ *  `prec <= 2 (d + 1)` the truncated inverse at order `prec`
+ *  (::nmod_poly_mat_inv_series) followed by one product, when `n >= 4 m`,
+ *  `d >= 64` and `m d` is a few hundreds or more, or when `d` is a few
+ *  hundreds or more and `m <= 4` or the modulus is above 52 bits (thresholds
+ *  measured on one machine only, to be retuned).
  *
  * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
  * aliasing, return value, coefficients used).

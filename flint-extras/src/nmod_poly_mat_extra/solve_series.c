@@ -799,12 +799,18 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *   Dixon's lifting are reused more);
  * (c) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
  *   is faster than the basecase, whose d m^3 dominates (at 30 bits, the
- *   basecase stays faster there). */
+ *   basecase stays faster there);
+ * (d) with the IFMA kernels of nmod_mat_mul, moduli of 33 to 52 bits needing
+ *   several transforms, and n <= m: the basecase is the fastest up to d of
+ *   about 128 (no gain up to 32 bits, and a loss for a single transform). */
 #ifndef SOLVE_SERIES_NEAR
 # define SOLVE_SERIES_NEAR 8
 #endif
 #ifndef SOLVE_SERIES_NEAR_BIG_DB
 # define SOLVE_SERIES_NEAR_BIG_DB 32
+#endif
+#ifndef SOLVE_SERIES_NEAR_IFMA_DB
+# define SOLVE_SERIES_NEAR_IFMA_DB 128
 #endif
 #ifndef SOLVE_SERIES_TINY_M
 # define SOLVE_SERIES_TINY_M 32
@@ -886,8 +892,14 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
             else if (2 * d <= dBn && (n <= m || m * d <= 128) && 4.0 * sn >= md)
                 return 0;
         }
-        else if (d <= dB && sn * smd >= md)
-            return 0;
+        else
+        {
+            /* (d) larger bound for the basecase */
+            if (fast && !single && FLINT_BIT_COUNT(modn) > 32 && n <= m)
+                dB = FLINT_MAX(dB, SOLVE_SERIES_NEAR_IFMA_DB);
+            if (d <= dB && sn * smd >= md)
+                return 0;
+        }
         return (sn <= 3.0 * md) ? 1 : 2;
     }
 

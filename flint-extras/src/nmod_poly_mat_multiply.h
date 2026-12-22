@@ -304,9 +304,8 @@ void _nmod_poly_mat_mulmid_sd_fft_matmul(nmod_poly_mat_t res,
  * transforms of length `L` as in ::_nmod_poly_mat_mulmid_sd_fft_direct, with
  * the operands reduced modulo `x^L - 1` (entries of `pmat1`, `pmat2` of
  * length at most `len1`, `len2`, which may exceed `L`). Output may alias
- * input. Only with
- * PML_HAVE_MACHINE_VECTORS (without it, ::_nmod_poly_mat_sub_mul_wrap uses
- * the low product). */
+ * input. Only with PML_HAVE_MACHINE_VECTORS (without it,
+ * ::_nmod_poly_mat_sub_mul_wrap uses the low product). */
 #if PML_HAVE_MACHINE_VECTORS
 void _nmod_poly_mat_mul_wrap_sd_fft_direct(nmod_poly_mat_t res,
                                            const nmod_poly_mat_t pmat1, slong len1,

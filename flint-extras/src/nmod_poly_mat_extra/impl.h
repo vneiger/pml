@@ -81,8 +81,6 @@
      _nmod_poly_mat_mulmid_row_naive), provided k <= 4 or the right operand
      has length at least NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2 (for shorter
      ones and larger k, the stored transforms are faster).
-   The length thresholds are below the smallest lengths for which the divide
-   and conquer of nmod_poly_mat_solve_series asks for stored transforms.
    Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
    per machine. */
 #ifndef NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1
@@ -180,6 +178,34 @@ static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1
     static const slong a[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_A;
     static const slong b[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_B;
     return len1 * s <= a[kind] * s + (stored ? b[kind] / 2 : b[kind]);
+}
+
+/* Exception to the previous rule in _nmod_poly_mat_mulmid_dispatch, for
+   several transforms and p of at most 52 bits (kinds 2 and 3): when dim =
+   cbrt(k m n) is at least NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM and the
+   window ends at nhi <= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI, the
+   products of coefficient matrices are used only for len1 at most
+   NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1: beyond, the evaluation-based
+   routines are faster there, but not for longer windows. The rule for
+   stored transforms ignores this: nmod_poly_mat_mulmid stays faster than
+   them. Measured on one machine only (Sapphire Rapids, 2026-12); to be
+   retuned per machine. */
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM 40
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI 128
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1 4
+#endif
+
+static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, slong len1, slong nhi)
+{
+    return (kind == 2 || kind == 3)
+           && dim >= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM
+           && nhi <= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI
+           && len1 > NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1;
 }
 
 /* Beginning of the rule of _nmod_poly_mat_mulmid_dispatch, with machine
@@ -1420,16 +1446,18 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
       kind of the low product (_nmod_poly_mat_mulmid_kind): T = 6 (for s
       >= 16: 4 with IFMA, 6 otherwise, NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG) for
       a single transform above 32 bits (kind 1) and above 52 bits (kind 4),
-      T = max(NMOD_POLY_MAT_WRAP_SHORT_LEN, 2 s) up to
+      T = max(NMOD_POLY_MAT_WRAP_SHORT_LEN, 2 s) for a single transform up
+      to 32 bits (kind 0) and several ones up to
       PML_NMOD_MAT_MUL_SMALL_BITS bits (kind 2), T = max(2
       NMOD_POLY_MAT_WRAP_SHORT_LEN, 8 s) up to 52 bits (kind 3, with IFMA:
       there the low products by sd_fft_matmul or the Vandermonde routines,
       on nmod_mat_mul with IFMA, are faster than the wrapped product of
       sd_fft_direct up to Q about as long as N for s = 16..32);
       and for N < 32 only for moduli above 32 bits or m <= 4, and m >= 2.
-    First fitted on one machine (Sapphire Rapids, 2026-12), then the thin
-    shapes, direct primes and families on five machines (2026-12); to be
-    retuned per machine.
+    The thin shapes and the families were measured on five machines
+    (2026-12), the rest on one machine only (Sapphire Rapids, 2026-12),
+    including NMOD_POLY_MAT_WRAP_FIXED_RATIO and the moduli with a direct
+    (single-prime) transform; to be retuned per machine.
 */
 #ifndef NMOD_POLY_MAT_WRAP_MIN_N
 # define NMOD_POLY_MAT_WRAP_MIN_N 16

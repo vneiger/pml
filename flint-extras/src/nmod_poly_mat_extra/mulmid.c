@@ -630,8 +630,12 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
            transforms of length about nhi of operands with s rows or columns
            for the routines below, whose cost per useful product is the
            larger the smaller s is. FLINT's nmod_poly_mat_mul is tried
-           before (see the beginning of this function). */
-        if (_nmod_poly_mat_mulmid_short_left_branch(pmat1, len1, pmat2, len2, nhi, kind, 0))
+           before (see the beginning of this function). For larger
+           dimensions and short windows, the routines below are faster
+           unless len1 is very small (_nmod_poly_mat_mulmid_short_left_large
+           in impl.h). */
+        if (!_nmod_poly_mat_mulmid_short_left_large(kind, dim, len1, nhi)
+            && _nmod_poly_mat_mulmid_short_left_branch(pmat1, len1, pmat2, len2, nhi, kind, 0))
         {
             _nmod_poly_mat_mulmid_coeffs(res, pmat1, len1, pmat2, len2, nlo, nhi);
             return;
@@ -793,17 +797,19 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->pmat2 = pmat2;
     pre->len1 = len1;
     pre->nlo = nlo;
-    pre->nhi = FLINT_MIN(nhi, FLINT_MAX(len1 + len2 - 1, 0));
+    pre->nhi = nhi;
     pre->shift = 0;
     pre->row_len1 = 0;
     pre->automatic = (method < 0);
     pre->fft = NULL;
 
-    if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= pre->nhi
+    /* for the stored transforms only: a longer pmat1 calls
+     * nmod_poly_mat_mulmid, on the whole requested window */
+    nhi = FLINT_MIN(nhi, FLINT_MAX(len1 + len2 - 1, 0));
+
+    if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= nhi
         || pmat2->r == 0 || pmat2->c == 0)
         return;
-
-    nhi = pre->nhi;
 
     /* as in nmod_poly_mat_mulmid: pmat2 is truncated at nhi, and when the
      * entries of pmat1 are not longer than those of pmat2 nor than nlo, its
@@ -914,6 +920,9 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
 
     if (pmat1->r == 0 || pre->pmat2->c == 0)
         return;
+
+    /* the window of the stored plan */
+    nhi = FLINT_MIN(nhi, pre->len1 + nmod_poly_mat_max_length(pre->pmat2) - 1);
 
     if (res == pmat1)
     {
