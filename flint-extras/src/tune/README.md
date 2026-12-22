@@ -8,6 +8,7 @@ machines. `make tune` measures them on yours and writes them where the next
 make tune                     # every module that has tuners, bottom-up
 make tune MOD=nmod_poly_mat_extra TUNE_TIME=quick   # quick, normal or long
 make tune MOD=nmod_poly_mat_extra TUNE_ONLY=products # only the matching tuners
+make tune TUNE_ONLY=table TUNE_MAXDIM=256   # tables of the products, up to 256 x 256
 make && make check            # rebuild with the tuned values
 make tune-reset [MOD=...]     # back to the defaults
 make tune-check               # warn if a params.h was tuned on other lower values
@@ -17,12 +18,25 @@ make check-tune [MOD=...]     # tests with the knobs at extreme and random value
 
 `TUNE_TIME` sets the time given to each measurement: `quick`, `normal` (the
 default) or `long` (five times normal). With the tuners of this version, make
-tune takes a few minutes with `quick` and about 15 minutes with `normal`. 
+tune takes a few minutes with `quick` and about 20 minutes with `normal`.
 Each run also writes `build/<module>/tune/measurements.csv`, every
 timing it made, and ends with a report of the knobs it set (old and new
 values). The values of the previous `params.h` that no tuner of the run sets
 are kept, so a second run, or a run of one tuner with `TUNE_ONLY`, does not
 drop them.
+
+The tables of the matrix products come from square matrices of dimension up
+to 32, 64 or 128 (`quick`, `normal`, `long`). `TUNE_MAXDIM=N` changes this
+bound, up to 1024. It is needed for the thresholds that only larger products
+can decide (for large dimensions, for lengths of a few thousands, and for
+the Vandermonde routine at long lengths), which keep their defaults
+otherwise. Beyond the sizes of the level there is one length per octave, and
+a routine predicted 1.5 times slower than another one is not run.
+`TUNE_MEM=GB` bounds the size of the operands and the result (default: 2, or
+an eighth of the memory of the machine if that is less); the routines use 3
+to 6 times that. This takes time: `TUNE_MAXDIM=256` added 35 minutes on a
+2.3 GHz Xeon with 8 GB of memory. `TUNE_ONLY=table` runs these two tuners
+only.
 
 On a processor with several core types (P-cores and E-cores: Apple M
 series, Intel from Alder Lake on), two routines timed in turn may run on
@@ -81,7 +95,9 @@ Each module with tuners has a driver `src/<module>/tune/main.c`, which lists
 them in layer order and calls `pml_tune_main` (see `pml_tune.h`). A tuner
 times the competing variants with the knobs at chosen values, sets the knobs
 it fits with `pml_knob_set` (later tuners see these values), and leaves the
-others alone. Only the knobs set this way are written to `params.h`.
+others alone. Only the knobs set this way are written to `params.h`;
+`pml_knob_try` sets a knob for a trial, to run a routine or to evaluate a
+rule of the library with another value (see `tune-slices.c`).
 
 The measurement helpers are in `pml_tune.h` (`pml_tune_time.c`):
 

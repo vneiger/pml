@@ -83,6 +83,10 @@ double pml_knob_get(pml_knob_srcptr knob);
  * marks it as tuned (written to params.h by pml_tune_write_params). */
 void pml_knob_set(pml_knob_srcptr knob, double value);
 
+/* The same without marking it, to evaluate a rule or run a routine with
+ * another value; the tuner puts the former value back in the same way. */
+void pml_knob_try(pml_knob_srcptr knob, double value);
+
 /* The default of a knob for each family of machines (PML_FAMILY_DEFAULT
  * in the private headers: 0 IFMA, 1 aarch64, 2 other), and the family of
  * this build; a knob that does not depend on the family has the same
@@ -122,6 +126,11 @@ typedef struct
     const char * time;      /* "quick", "normal" or "long" */
     double budget;          /* seconds per timing, from time */
     int level;              /* 0, 1, 2 for quick, normal, long: grid sizes */
+    slong maxdim;           /* TUNE_MAXDIM: the largest dimension timed by the
+                               tuners of matrix products; 0: that of level */
+    double mem;             /* TUNE_MEM, in bytes: no input whose operands and
+                               result take more (the routines need several
+                               times that) */
     int verbose;
     FILE * csv;             /* every measurement, or NULL */
 }
@@ -184,6 +193,9 @@ void pml_tune_cpu_info(FILE * out);
 int pml_tune_cpu_select(const char * spec);
 const char * pml_tune_cpu_choice(void);
 
+/* The physical memory of the machine, in bytes, or 0 if unknown. */
+double pml_tune_memory(void);
+
 /* The load of other programs (pml_tune_cpu.c): pml_tune_load_start records
  * the busy time of the machine and the CPU time of this process;
  * pml_tune_load_others returns the number of CPUs that other programs kept
@@ -227,6 +239,12 @@ pml_tuner_struct;
  *     --time T         quick, normal or long (default: normal)
  *     --csv PATH       log every measurement there
  *     --only NAME      run only the tuners whose name contains NAME
+ *     --maxdim N       the largest dimension timed by the tuners of matrix
+ *                      products (default: 32, 64, 128 for quick, normal,
+ *                      long)
+ *     --mem GB         no input whose operands and result take more
+ *                      (default: 2, or less so that it is at most an eighth
+ *                      of the memory of the machine)
  *     --cpu SPEC       run on one CPU (TUNE_CPU): a number on Linux, p or
  *                      e on macOS; by default nothing is pinned
  *     --info           print the CPUs and their core types, and exit

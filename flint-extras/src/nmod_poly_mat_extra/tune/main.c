@@ -17,12 +17,14 @@
 #include "tune/pml_tune.h"
 
 #include "tune-mul.c"
+#include "tune-slices.c"
 #include "tune-solve_series.c"
 
 static const pml_tuner_struct tuners[] =
 {
     { "products: table of nmod_poly_mat_multiply", tune_mul },
     { "middle products: table of _nmod_poly_mat_mulmid", tune_mulmid },
+    { "products and middle products by slices of a long operand", tune_slices },
     { "series solving: leaf widths and divide and conquer / Dixon", tune_solve_series },
 };
 

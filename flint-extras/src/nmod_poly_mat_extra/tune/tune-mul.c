@@ -22,12 +22,16 @@
  *    where they apply), over a grid of dimensions and lengths that
  *    TUNE_TIME widens; for mulmid the balanced middle products of the
  *    profile p-mulmid_tune (nlo = nhi / 2, len1 = nlo + 1, len2 = nhi).
- *    The lengths are at four positions per octave. A routine is not run at
- *    a point where the points already timed predict that it exceeds a cap,
- *    or, from a neighbouring point, that it is 6 times slower than another
- *    one (_tm_predict, with tune_extrapolate of profile/tune_impl.h); the
- *    prediction stands for its time there, capped by the times measured at
- *    larger sizes once the grid is done.
+ *    The lengths are at four positions per octave. TUNE_MAXDIM extends the
+ *    grid to larger dimensions, and then to lengths up to 4095, with one
+ *    length per octave there: these sizes decide MM_LONG_DIM, MM_LEN and the
+ *    long Vandermonde tiers. A routine is not run at a point where the
+ *    points already timed predict that it exceeds a cap, or, from a
+ *    neighbouring point, that it is 6 times slower than another one (1.5
+ *    times at the sizes that TUNE_MAXDIM adds); see _tm_predict, with
+ *    tune_extrapolate of profile/tune_impl.h. The prediction stands for its
+ *    time there, capped by the times measured at larger sizes once the grid
+ *    is done.
  * 2. The row of each kind is fitted by coordinate descent from the values
  *    the library was built with: one column at a time, the candidate values
  *    (those of the grid, the next one beyond it, "never", and the build
@@ -39,9 +43,9 @@
  *    impl.h), and the best of the results is kept.
  * 3. The new row is kept if it is at least 0.5% faster on the grid
  *    (geometric mean), and not slower on points outside the grid (other
- *    dimensions and lengths), timed wherever the two rows choose different
- *    routines; if they choose the same routines at all these points, it is
- *    kept only if at least 1% faster on the grid.
+ *    dimensions and lengths, within its sizes), timed wherever the two rows
+ *    choose different routines; if they choose the same routines at all these
+ *    points, it is kept only if at least 1% faster on the grid.
  *
  * The rules are the ones of the library (_nmod_poly_mat_mul_choice and
  * _nmod_poly_mat_mulmid_choice in impl.h). Only with
@@ -68,6 +72,15 @@
 #if defined(__GNUC__)
 # pragma GCC diagnostic pop
 #endif
+
+/* the distance between two values of a threshold, WORD_MAX standing for
+   "never" (also used by tune-slices.c) */
+static double _tm_logdist(slong a, slong b)
+{
+    double la = (a >= WORD_MAX) ? 64.0 : log2((double) a + 1.0);
+    double lb = (b >= WORD_MAX) ? 64.0 : log2((double) b + 1.0);
+    return fabs(la - lb);
+}
 
 #if PML_HAVE_MACHINE_VECTORS
 
@@ -306,8 +319,10 @@ static const _tm_table_struct _tm_mulmid_table = {
    length, so that a crossover depends on where the length falls between
    two powers of two, and the grid samples that as lengths in actual use
    would. */
-static const slong _tm_dims[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96, 128 };
+static const slong _tm_dims[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96, 128,
+                                  192, 256, 384, 512, 768, 1024 };
 static const slong _tm_ndims[3] = { 6, 8, 10 };
+#define TM_NDIMS ((slong) (sizeof(_tm_dims) / sizeof(_tm_dims[0])))
 static const slong _tm_xs[] = {
     7, 9, 11, 13, 15, 19, 23, 27, 31, 39, 47, 55, 63, 79, 95, 111, 127,
     159, 191, 223, 255, 319, 383, 447, 511, 639, 767, 895, 1023,
@@ -315,8 +330,8 @@ static const slong _tm_xs[] = {
 static const slong _tm_nxs[3] = { 25, 33, 37 };
 /* outside the grid: points for the check of step 3, at 1.375 and 1.875
    times 2^k, minus one, and dimensions between those of the grid */
-static const slong _tm_check_dims[] = { 10, 20, 40, 80 };
-static const slong _tm_check_ndims[3] = { 2, 3, 4 };
+static const slong _tm_check_dims[] = { 10, 20, 40, 80, 160, 320, 640 };
+#define TM_NCHECK_DIMS ((slong) (sizeof(_tm_check_dims) / sizeof(_tm_check_dims[0])))
 static const slong _tm_check_xs[] = { 21, 29, 43, 59, 87, 119, 175, 239, 351, 479,
                                       703, 959, 1407, 1919, 2815, 3839 };
 static const slong _tm_check_nxs[3] = { 10, 14, 16 };
@@ -324,8 +339,50 @@ static const slong _tm_slopes[] = { 1, 2, 4, 8, 16, 32, 64, 128 };
 
 /* per call, the largest time of a routine actually run (step 1), by level */
 static const double _tm_cap[3] = { 0.05, 0.25, 1.5 };
-/* the largest memory of a point, in bytes */
-#define TM_MEMBYTES (2.0 * 1024 * 1024 * 1024)
+/* the same for the larger sizes of TUNE_MAXDIM, whatever the level: there,
+   what bounds the times is TUNE_MEM and TM_SLOWER_LARGE */
+#define TM_CAP_LARGE 30.0
+
+/* a routine is not run where it is predicted slower than another one by this
+   factor (from a neighbouring point): 6 in the grid of the level, 1.5 at the
+   larger sizes, where the predictions rest on more points and each call is
+   expensive; TM_SLOWER_LARGE_FAR is for a prediction from further away */
+#define TM_SLOWER 6.0
+#define TM_SLOWER_LARGE 1.5
+#define TM_SLOWER_LARGE_FAR 3.0
+
+/* The grid of a run: nd dimensions and nx abscissas. The first nd0
+   dimensions and nx0 abscissas are the grid of the level, with all its
+   points. Outside this part (TUNE_MAXDIM above the largest dimension of the
+   level), the grid has one abscissa per octave, at 1.5 times 2^k. */
+typedef struct
+{
+    slong nd, nx, nd0, nx0;
+}
+_tm_grid_struct;
+
+static void _tm_grid_init(_tm_grid_struct * G, const pml_tune_options_struct * opt)
+{
+    G->nd0 = _tm_ndims[opt->level];
+    G->nx0 = _tm_nxs[opt->level];
+    G->nd = G->nd0;
+    G->nx = G->nx0;
+    if (opt->maxdim > 0)
+    {
+        for (G->nd = 0; G->nd < TM_NDIMS && _tm_dims[G->nd] <= opt->maxdim; )
+            G->nd++;
+        if (G->nd > G->nd0)
+            G->nx = _tm_nxs[2];
+        else
+            G->nd0 = G->nd;
+    }
+}
+
+/* whether (i, j) is in the grid of the level */
+static int _tm_grid_small(const _tm_grid_struct * G, slong i, slong j)
+{
+    return i < G->nd0 && j < G->nx0;
+}
 
 static slong _tm_x(const _tm_table_struct * T, slong x)
 {
@@ -498,16 +555,18 @@ static void _tm_time_point(const _tm_table_struct * T, const tune_point_struct *
 /* the grid of one kind: pts has nd * nx entries; returns the number of
    points kept (those of the expected kind and within the memory bound) */
 static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
-                         _tm_point_struct * pts, slong nd, slong nx,
+                         _tm_point_struct * pts, const _tm_grid_struct * G,
                          const pml_tune_options_struct * opt)
 {
-    const double cap = _tm_cap[opt->level];
+    const slong nd = G->nd, nx = G->nx;
     slong i, j, a, kept = 0;
 
     for (i = 0; i < nd; i++)
         for (j = 0; j < nx; j++)
         {
             _tm_point_struct * pt = pts + i * nx + j;
+            const int small = _tm_grid_small(G, i, j);
+            const double cap = small ? _tm_cap[opt->level] : TM_CAP_LARGE;
             double lo[TM_NALGS], hi[TM_NALGS], near[TM_NALGS];
             unsigned which = 0;
 
@@ -520,7 +579,7 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
                 pt->pred[a] = 0;
             }
 
-            if (tune_opbytes(&pt->P) > TM_MEMBYTES
+            if ((!small && j % 4 != 2) || tune_opbytes(&pt->P) > opt->mem
                 || _pml_mul_modulus_kind(modn, T->single_prime(&pt->P, modn)) != kind)
             {
                 pt->dim = 0;    /* not used */
@@ -535,22 +594,26 @@ static slong _tm_measure(const _tm_table_struct * T, int kind, ulong modn,
                     _tm_predict(pts, nx, i, j, a, lo + a, hi + a, near + a);
             }
             /* not run: predicted above the cap (even the smaller prediction,
-               or the larger one far above it), or slower by a factor 6
-               than another routine, its prediction from a neighbouring
-               point against the larger prediction of the other; then the
-               smaller prediction stands for its time */
+               or the larger one far above it), or slower by a factor
+               TM_SLOWER than another routine, its prediction from a
+               neighbouring point against the larger prediction of the
+               other; then the smaller prediction stands for its time */
             for (a = 0; a < TM_NALGS; a++)
             {
                 double minhi = HUGE_VAL;
                 slong b;
+                int slower;
 
                 if (lo[a] < 0.0)
                     continue;
                 for (b = 0; b < TM_NALGS; b++)
                     if (b != a && hi[b] > 0.0)
                         minhi = FLINT_MIN(minhi, hi[b]);
-                if (lo[a] > 0.0 && (lo[a] > cap || hi[a] > 20 * cap
-                                    || (near[a] > 0.0 && near[a] > 6.0 * minhi)))
+                if (near[a] > 0.0)
+                    slower = near[a] > (small ? TM_SLOWER : TM_SLOWER_LARGE) * minhi;
+                else
+                    slower = !small && lo[a] > TM_SLOWER_LARGE_FAR * minhi;
+                if (lo[a] > 0.0 && (lo[a] > cap || hi[a] > 20 * cap || slower))
                 {
                     pt->t[a] = lo[a];
                     pt->pred[a] = 1;
@@ -615,13 +678,6 @@ static double _tm_loss(const _tm_table_struct * T, const slong * row, ulong modn
     return loss;
 }
 
-static double _tm_logdist(slong a, slong b)
-{
-    double la = (a >= WORD_MAX) ? 64.0 : log2((double) a + 1.0);
-    double lb = (b >= WORD_MAX) ? 64.0 : log2((double) b + 1.0);
-    return fabs(la - lb);
-}
-
 /* the candidates of column c: returns their number. Each value g of the
    grid comes with g - 1 and g + 1, so that a threshold that has to move past
    a point of the grid moves just past it, and the choice between two points
@@ -636,7 +692,7 @@ static double _tm_logdist(slong a, slong b)
         cand[n++] = (g) + 1;            \
     } while (0)
 static slong _tm_candidates(slong * cand, const _tm_table_struct * T, slong c,
-                            slong build, slong start, const pml_tune_options_struct * opt)
+                            slong build, slong start, const _tm_grid_struct * G)
 {
     const int kind = T->colkind[c];
     slong n = 0, i;
@@ -644,18 +700,18 @@ static slong _tm_candidates(slong * cand, const _tm_table_struct * T, slong c,
     switch (kind & 3)
     {
         case TM_DIMS:
-            for (i = 0; i < _tm_ndims[opt->level]; i++)
+            for (i = 0; i < G->nd; i++)
                 _TM_ADD3(_tm_dims[i]);
-            cand[n++] = (opt->level < 2) ? _tm_dims[i] : 2 * _tm_dims[i - 1];
+            cand[n++] = (i < TM_NDIMS) ? _tm_dims[i] : 2 * _tm_dims[i - 1];
             break;
         case TM_XS:
-            for (i = 0; i < _tm_nxs[opt->level]; i++)
+            for (i = 0; i < G->nx; i++)
                 _TM_ADD3(_tm_x(T, _tm_xs[i]));
-            cand[n++] = _tm_x(T, (opt->level < 2) ? _tm_xs[i] : 2 * _tm_xs[i - 1] + 1);
+            cand[n++] = _tm_x(T, (i < _tm_nxs[2]) ? _tm_xs[i] : 2 * _tm_xs[i - 1] + 1);
             break;
         case TM_XS_SHORT:
             /* the Vandermonde routine is timed up to 64 only */
-            for (i = 0; i < _tm_nxs[opt->level]; i++)
+            for (i = 0; i < G->nx; i++)
                 if (_tm_x(T, _tm_xs[i]) <= 64)
                     _TM_ADD3(_tm_x(T, _tm_xs[i]));
             break;
@@ -677,9 +733,10 @@ static slong _tm_candidates(slong * cand, const _tm_table_struct * T, slong c,
 
 /* coordinate descent from row, in place; returns the loss of the result */
 static double _tm_fit(const _tm_table_struct * T, slong * row, const slong * build,
-                      ulong modn, const _tm_point_struct * pts, slong n,
-                      const pml_tune_options_struct * opt)
+                      ulong modn, const _tm_point_struct * pts,
+                      const _tm_grid_struct * G)
 {
+    const slong n = G->nd * G->nx;
     slong sweep, c, i, start[TM_MAXCOLS];
     double cur = _tm_loss(T, row, modn, pts, n, NULL);
 
@@ -696,7 +753,7 @@ static double _tm_fit(const _tm_table_struct * T, slong * row, const slong * bui
             double loss[TM_MAXCAND], best = HUGE_VAL;
             slong choice = row[c];
 
-            ncand = _tm_candidates(cand, T, c, build[c], start[c], opt);
+            ncand = _tm_candidates(cand, T, c, build[c], start[c], G);
             for (i = 0; i < ncand; i++)
             {
                 row[c] = cand[i];
@@ -735,11 +792,10 @@ static double _tm_fit(const _tm_table_struct * T, slong * row, const slong * bui
    default row the result comes from, or -1 for the build row. */
 static int _tm_fit_multi(const _tm_table_struct * T, slong * row, const slong * build,
                           pml_knob_srcptr * knob, ulong modn,
-                          const _tm_point_struct * pts, slong n,
-                          const pml_tune_options_struct * opt)
+                          const _tm_point_struct * pts, const _tm_grid_struct * G)
 {
     slong c, f, g, other[TM_MAXCOLS], starts[PML_NUM_FAMILIES][TM_MAXCOLS];
-    double best = _tm_fit(T, row, build, modn, pts, n, opt), loss;
+    double best = _tm_fit(T, row, build, modn, pts, G), loss;
     int from = -1;
 
     for (f = 0; f < PML_NUM_FAMILIES; f++)
@@ -761,7 +817,7 @@ static int _tm_fit_multi(const _tm_table_struct * T, slong * row, const slong * 
             continue;
         for (c = 0; c < T->ncols; c++)
             other[c] = starts[f][c];
-        loss = _tm_fit(T, other, build, modn, pts, n, opt);
+        loss = _tm_fit(T, other, build, modn, pts, G);
         if (loss < best - 1e-9)
         {
             best = loss;
@@ -779,26 +835,35 @@ static int _tm_fit_multi(const _tm_table_struct * T, slong * row, const slong * 
 
 /* log(time with row new / time with row old), summed over the check points
    where the two choose different routines, whose number is returned in
-   *ndiff */
+   *ndiff. The check points are within the sizes of the grid; at the larger
+   sizes of TUNE_MAXDIM they are one per octave, and only where the grid
+   timed both routines at the next larger dimension and abscissa, so that
+   the time of a check point is bounded by theirs. */
 static double _tm_check(const _tm_table_struct * T, int kind, ulong modn,
                         const slong * old, const slong * new, slong * ndiff,
+                        const _tm_point_struct * pts, const _tm_grid_struct * G,
                         const pml_tune_options_struct * opt)
 {
     double sum = 0.0;
     slong i, j;
 
     *ndiff = 0;
-    for (i = 0; i < _tm_check_ndims[opt->level]; i++)
-        for (j = 0; j < _tm_check_nxs[opt->level]; j++)
+    for (i = 0; i < TM_NCHECK_DIMS && _tm_check_dims[i] < _tm_dims[G->nd - 1]; i++)
+        for (j = 0; j < _tm_check_nxs[(G->nx > G->nx0) ? 2 : opt->level]; j++)
         {
+            const int large = (_tm_check_dims[i] > _tm_dims[G->nd0 - 1]
+                               || j >= _tm_check_nxs[opt->level]);
             _tm_point_struct pt;
             double t[TM_NALGS];
             int co, cn, a;
 
+            if (large && j % 2 != 0)
+                continue;
+
             pt.dim = _tm_check_dims[i];
             pt.x = _tm_x(T, _tm_check_xs[j]);
             T->point(&pt.P, pt.dim, pt.x);
-            if (tune_opbytes(&pt.P) > TM_MEMBYTES
+            if (tune_opbytes(&pt.P) > opt->mem
                 || _pml_mul_modulus_kind(modn, T->single_prime(&pt.P, modn)) != kind)
                 continue;
             co = T->choice(old, &pt, modn);
@@ -806,8 +871,17 @@ static double _tm_check(const _tm_table_struct * T, int kind, ulong modn,
             if (co == cn || T->routine(co, &pt.P, modn) == NULL
                 || T->routine(cn, &pt.P, modn) == NULL)
                 continue;
+            if (large)
+            {
+                slong i1, j1;
+                for (i1 = 0; _tm_dims[i1] < pt.dim; i1++) ;
+                for (j1 = 0; _tm_x(T, _tm_xs[j1]) < pt.x || j1 % 4 != 2; j1++) ;
+                if (pts[i1 * G->nx + j1].dim == 0
+                    || !_TM_MEASURED(pts, G->nx, i1, j1, co)
+                    || !_TM_MEASURED(pts, G->nx, i1, j1, cn))
+                    continue;
+            }
 
-            /* the check points of a level are within the sizes of its grid */
             for (a = 0; a < TM_NALGS; a++)
                 t[a] = -1.0;
             _tm_time_point(T, &pt.P, modn, (1u << co) | (1u << cn), t, opt);
@@ -840,9 +914,17 @@ static void _tm_tune_table(const _tm_table_struct * T,
                                       pml_tune_prime(60) };
     const char * const plabel[TM_NKINDS] = { "21-bit fft", "50-bit fft", "30-bit",
                                              "50-bit", "60-bit" };
-    const slong nd = _tm_ndims[opt->level], nx = _tm_nxs[opt->level];
-    _tm_point_struct * pts = flint_malloc(nd * nx * sizeof(_tm_point_struct));
+    _tm_grid_struct G[1];
+    _tm_point_struct * pts;
+    slong npts;
     int kind;
+
+    _tm_grid_init(G, opt);
+    npts = G->nd * G->nx;
+    pts = flint_malloc(npts * sizeof(_tm_point_struct));
+    if (opt->maxdim > 0)
+        fprintf(stderr, "  %s: dimensions up to %ld, operands and result up to %.3g GB\n",
+                T->name, (long) _tm_dims[G->nd - 1], opt->mem / (1024.0 * 1024 * 1024));
 
     for (kind = 0; kind < TM_NKINDS; kind++)
     {
@@ -868,10 +950,10 @@ static void _tm_tune_table(const _tm_table_struct * T,
             row[c] = build[c];
         }
 
-        kept = _tm_measure(T, kind, modn, pts, nd, nx, opt);
-        from = _tm_fit_multi(T, row, build, knob, modn, pts, nd * nx, opt);
-        lb = _tm_loss(T, build, modn, pts, nd * nx, &nb);
-        ln = _tm_loss(T, row, modn, pts, nd * nx, &nn);
+        kept = _tm_measure(T, kind, modn, pts, G, opt);
+        from = _tm_fit_multi(T, row, build, knob, modn, pts, G);
+        lb = _tm_loss(T, build, modn, pts, npts, &nb);
+        ln = _tm_loss(T, row, modn, pts, npts, &nn);
 
         /* kept: at least 0.5% faster on the grid and not slower outside it;
            when no point outside the grid tells the two rows apart, at least
@@ -881,7 +963,7 @@ static void _tm_tune_table(const _tm_table_struct * T,
         if (memcmp(row, build, T->ncols * sizeof(slong)) != 0 && nb > 0
             && exp((lb - ln) / nb) >= 1.005)
         {
-            chk = _tm_check(T, kind, modn, build, row, &ndiff, opt);
+            chk = _tm_check(T, kind, modn, build, row, &ndiff, pts, G, opt);
             keep = (ndiff > 0) ? (chk <= 0.0) : (exp((lb - ln) / nb) >= 1.01);
         }
 

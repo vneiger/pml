@@ -30,7 +30,7 @@
  * the CPUs (/proc/stat on Linux, host_statistics on macOS) minus the CPU
  * time of this process: make tune warns when other programs kept a CPU or
  * more busy, since they share caches, memory bandwidth and the clock budget
- * with the tuner. */
+ * with the tuner. And the memory of the machine. */
 
 #if defined(__linux__)
 # define _GNU_SOURCE        /* sched_setaffinity, sched_getcpu, CPU_SET */
@@ -64,6 +64,16 @@ static char _pml_tune_cpu_desc[192] = "not chosen (TUNE_CPU unset)";
 const char * pml_tune_cpu_choice(void)
 {
     return _pml_tune_cpu_desc;
+}
+
+double pml_tune_memory(void)
+{
+#if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && size > 0)
+        return (double) pages * (double) size;
+#endif
+    return 0.0;
 }
 
 #if defined(__linux__)

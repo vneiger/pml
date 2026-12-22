@@ -109,6 +109,11 @@ void pml_knob_set(pml_knob_srcptr knob, double value)
     _pml_knob_tuned[knob - pml_knobs] = 1;
 }
 
+void pml_knob_try(pml_knob_srcptr knob, double value)
+{
+    _pml_knob_store(knob, value);
+}
+
 void pml_knob_reset(pml_knob_srcptr knob)
 {
     _pml_knob_store(knob, knob->build_value);
@@ -477,6 +482,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     const char * stale = NULL;
     const char * only = NULL;
     const char * cpu = NULL;
+    char sizes[128];
     int dump_all = 0, list = 0, info = 0, ret;
     slong i;
 
@@ -484,6 +490,11 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     opt.time = "normal";
     opt.verbose = 0;
     opt.csv = NULL;
+    opt.maxdim = 0;
+    /* the products take up to 6 times the memory of operands and result */
+    opt.mem = 2.0 * 1024 * 1024 * 1024;
+    if (pml_tune_memory() > 0)
+        opt.mem = FLINT_MIN(opt.mem, pml_tune_memory() / 8);
 
     for (i = 1; i < argc; i++)
     {
@@ -499,6 +510,28 @@ int pml_tune_main(int argc, char ** argv, const char * module,
             only = argv[++i];
         else if (strcmp(argv[i], "--cpu") == 0 && i + 1 < argc)
             cpu = argv[++i];
+        else if (strcmp(argv[i], "--maxdim") == 0 && i + 1 < argc)
+        {
+            char * end;
+            opt.maxdim = strtol(argv[++i], &end, 10);
+            if (*end != '\0' || opt.maxdim < 16)
+            {
+                fprintf(stderr, "pml tune: bad largest dimension %s (an integer, "
+                                "at least 16)\n", argv[i]);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--mem") == 0 && i + 1 < argc)
+        {
+            char * end;
+            const double gb = strtod(argv[++i], &end);
+            if (*end != '\0' || !(gb > 0.0))
+            {
+                fprintf(stderr, "pml tune: bad memory bound %s (in GB)\n", argv[i]);
+                return 2;
+            }
+            opt.mem = gb * 1024 * 1024 * 1024;
+        }
         else if (strcmp(argv[i], "--info") == 0)
             info = 1;
         else if (strcmp(argv[i], "--dump-all") == 0)
@@ -510,8 +543,9 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         else
         {
             fprintf(stderr, "usage: %s [--output PATH] [--time quick|normal|long] "
-                            "[--csv PATH] [--only NAME] [--cpu SPEC] [--dump-all] "
-                            "[--list] [--info] [--check-stale PATH] [--verbose]\n", argv[0]);
+                            "[--csv PATH] [--only NAME] [--cpu SPEC] [--maxdim N] "
+                            "[--mem GB] [--dump-all] [--list] [--info] "
+                            "[--check-stale PATH] [--verbose]\n", argv[0]);
             return 2;
         }
     }
@@ -598,8 +632,15 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     fprintf(stderr, "pml tune: %s, knobs set:\n", module);
     pml_tune_report(stderr, module);
 
+    /* for the record in params.h */
+    if (opt.maxdim > 0)
+        snprintf(sizes, sizeof(sizes), "%s, TUNE_MAXDIM=%ld, TUNE_MEM=%.3g", opt.time,
+                 (long) opt.maxdim, opt.mem / (1024.0 * 1024 * 1024));
+    else
+        snprintf(sizes, sizeof(sizes), "%s", opt.time);
+
     if (output != NULL)
-        ret = pml_tune_write_params(module, output, opt.time, dump_all);
+        ret = pml_tune_write_params(module, output, sizes, dump_all);
     else
     {
         pml_tune_print_knobs(stdout, module);
