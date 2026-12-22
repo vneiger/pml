@@ -2586,7 +2586,11 @@ slong _nmod_poly_mat_divrem_groups(slong * start, _divrem_key_struct * v,
  * zero columns count 0), sigma the largest quotient length, and
  * - T = NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES for moduli of at most 52 bits,
  *   where the schoolbook wins up to larger D sigma, and
- *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE above;
+ *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE above, or
+ *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE_ROWS for more than 8 rows with
+ *   a nonzero quotient: for such moduli, FLINT's nmod_mat_mul is vectorized up
+ *   to 8 rows with IFMA (NMOD_MAT_MUL_ROWS_MAX in its nmod_mat/impl.h), and
+ *   with more rows it is the classical product, about twice slower;
  * - T = NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES for any modulus if a single
  *   row of A has a nonzero quotient and m >=
  *   NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM.
@@ -2603,13 +2607,16 @@ slong _nmod_poly_mat_divrem_groups(slong * start, _divrem_key_struct * v,
  * Also, the basecase of nmod_poly_mat_solve_series is a similar schoolbook,
  * restricted to the coefficients that matter for Q; the one here only avoids
  * its setup (products of the coefficients of B by L^{-1}), whose cost is
- * shared among the k rows. This default was measured on one machine (Intel
- * Sapphire Rapids, 2026-12). */
+ * shared among the k rows. This default, and that of THRES_LARGE_ROWS with
+ * IFMA, were measured on one machine (Intel Sapphire Rapids, 2026-12). */
 #ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES
 # define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES 1024
 #endif
 #ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE
 # define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE 512
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE_ROWS
+# define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE_ROWS PML_FAMILY_DEFAULT(64, 512, 512)
 #endif
 #ifndef NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES
 # define NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES 4608
@@ -2631,9 +2638,11 @@ _nmod_poly_mat_divrem_schoolbook_wanted(slong m, slong k, slong S, slong sigma,
     const slong T = quo ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES / FLINT_MAX(k, 1)
                     : (k <= 1 && m >= NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM)
                         ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES
-                    : (FLINT_BIT_COUNT(modulus) > 52)
+                    : (FLINT_BIT_COUNT(modulus) <= 52)
+                        ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES
+                    : (k <= 8)
                         ? NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE
-                        : NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES;
+                        : NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE_ROWS;
     return sigma <= m * T / FLINT_MAX(S, 1);
 }
 

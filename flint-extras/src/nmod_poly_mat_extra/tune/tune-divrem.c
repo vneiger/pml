@@ -87,11 +87,15 @@ _td_arg_struct;
 /* inputs                                                     */
 /*------------------------------------------------------------*/
 
+static void _td_set_prime(_td_item_struct * S, int i)
+{
+    S->prime = i;
+    S->modn = (i == 2) ? pml_tune_fft_prime() : pml_tune_prime(atoi(_td_primes[i]));
+}
+
 static void _td_rand_prime(_td_item_struct * S, flint_rand_t state)
 {
-    S->prime = n_randint(state, TD_NPRIMES);
-    S->modn = (S->prime == 2) ? pml_tune_fft_prime()
-                              : pml_tune_prime(atoi(_td_primes[S->prime]));
+    _td_set_prime(S, n_randint(state, TD_NPRIMES));
 }
 
 /* v[0], ..., v[n-1] with v[0] = max: all equal; or max for about half of
@@ -226,11 +230,20 @@ static void _td_time_args(double * t, _td_arg_struct * arg, slong nvars, unsigne
 
 static const char * const _td_sb_vars[2] = { "series", "schoolbook" };
 
-/* D sigma log-uniform up to maxDs, for D the average column degree of B */
+/* D sigma log-uniform up to maxDs, for D the average column degree of B, or up
+   to what the cost allows. The dimensions are kept for a few draws of the
+   degrees, so that the large ones are not only seen with the smallest
+   degrees. With the remainder, half of the inputs have a 60-bit prime: two of
+   the thresholds are for more than 52 bits */
 static void _td_sb_random(_td_item_struct * S, int quo, double maxDs, flint_rand_t state,
                           const pml_tune_options_struct * opt)
 {
-    _td_rand_prime(S, state);
+    slong tries = 0;
+
+    if (!quo && n_randint(state, 3) == 0)
+        _td_set_prime(S, 3);
+    else
+        _td_rand_prime(S, state);
     S->quo = quo;
     do
     {
@@ -239,8 +252,11 @@ static void _td_sb_random(_td_item_struct * S, int quo, double maxDs, flint_rand
         const slong shape = n_randint(state, 8);
         slong j;
 
-        S->m = pml_tune_rand_log(state, 2, TD_MAXDIM);
-        S->k = _td_rand_rows(S->m, state);
+        if (tries++ % 8 == 0)
+        {
+            S->m = pml_tune_rand_log(state, 2, TD_MAXDIM);
+            S->k = _td_rand_rows(S->m, state);
+        }
         /* column degrees D, or from 0 to 2 D, or half 0 and half 2 D */
         for (j = 0; j < S->m; j++)
             S->cdeg[j] = (shape == 0) ? 2 * D * j / (S->m - 1)

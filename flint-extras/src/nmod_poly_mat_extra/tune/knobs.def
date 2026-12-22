@@ -454,8 +454,10 @@ PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES, slong, 0, 1048576, PML_KNOB_MACH
          "division: schoolbook if D sigma <= this, p <= 52 bits")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE, slong, 0, 1048576, PML_KNOB_MACHINE,
          "same, p > 52 bits")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_THRES_LARGE_ROWS, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, more than 8 rows")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
-         "same, one row with a nonzero quotient and m >= ROW_DIM")
+         "same, any p, one row with a nonzero quotient and m >= ROW_DIM")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
          "smallest dimension for SCHOOLBOOK_ROW_THRES")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,

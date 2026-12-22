@@ -118,10 +118,10 @@ extern "C" {
  * `D sigma <= T`, `D = sum(cdeg(B)) / m` being the average column degree of
  * `B` (all its columns) and `sigma` the largest quotient length, by default
  * with `T = 4608` if one row of `A` has a nonzero quotient and `m >= 16`,
- * otherwise `T = 512` for a modulus of more than 52 bits and `T = 1024` for
- * smaller moduli. If only `Q` is wanted, it is used when `D sigma <= T / k`,
- * by default with `T = 128`, with `k` the number of rows of `A` with a nonzero
- * quotient.
+ * otherwise `T = 512` for a modulus of more than 52 bits (with IFMA, `T = 64`
+ * for more than 8 such rows) and `T = 1024` for smaller moduli. If only `Q` is
+ * wanted, it is used when `D sigma <= T / k`, by default with `T = 128`, with
+ * `k` the number of rows of `A` with a nonzero quotient.
  *
  * <b>Thresholds.</b> Those of this file depend on the machine: their
  * defaults and the rules are in `nmod_poly_mat_extra/impl.h`
