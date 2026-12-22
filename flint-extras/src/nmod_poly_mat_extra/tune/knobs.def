@@ -460,6 +460,14 @@ PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_ROW_DIM, slong, 1, WORD_MAX, PML_KNOB_M
          "smallest dimension for SCHOOLBOOK_ROW_THRES")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_SCHOOLBOOK_QUO_THRES, slong, 0, 1048576, PML_KNOB_MACHINE,
          "division, quotient only: schoolbook if k D sigma <= this")
+/* the knobs of a rule are fitted in the order of this file: these three come
+   first, otherwise the next two would be fitted to make up for them */
+PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "division, m = 1, one row or a single transform: matrix code from this quotient length")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "same, several rows and several transforms")
+PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MAX, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
+         "same, for these two knobs: up to this quotient length")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "division, m = 1: nmod_poly_divrem on each entry below this degree of B")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO, slong, 1, 1048576, PML_KNOB_MACHINE,

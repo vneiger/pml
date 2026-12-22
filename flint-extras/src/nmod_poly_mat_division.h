@@ -186,11 +186,13 @@ int _nmod_poly_mat_divrem_right_shifts(nmod_poly_mat_t Q,
  * is ::nmod_poly_mat_divrem_right_shifts with `rshift = 0` and `cshift =
  * cdeg(B)` (schoolbook for small degrees, see @ref Division).
  *
- * For `m = 1`, the entries of `A` are divided by `nmod_poly_divrem` if
- * `deg(B) < 256` or if the quotient is short, `lq <= deg(B) / 4` with `lq =
- * deg(A) - deg(B) + 1` (`deg(A)` the largest degree of an entry of `A`), and
- * the matrix code is used otherwise (default thresholds). Size of the
- * integers: as in
+ * For `m = 1`, with `lq = deg(A) - deg(B) + 1` (`deg(A)` the largest degree of
+ * an entry of `A`), the entries of `A` are divided by `nmod_poly_divrem` if
+ * `deg(B) < 256` or `lq <= deg(B) / 4`, and the matrix code is used otherwise
+ * (default thresholds). With IFMA, the matrix code is also used when
+ * `deg(B) >= 256`, `lq <= 80`, and `lq >= 4` (`lq >= 64` if `A` has several rows
+ * and the products take several transforms), unless `nmod_poly_divrem`
+ * accumulates in one word. Size of the integers: as in
  * ::nmod_poly_mat_divrem_right_shifts. */
 int nmod_poly_mat_divrem_right_column_reduced(nmod_poly_mat_t Q,
                                               nmod_poly_mat_t R,

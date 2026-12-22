@@ -801,7 +801,7 @@ int _nmod_poly_mat_divrem_right_column_reduced(nmod_poly_mat_t Q,
             return 0;
         const slong db = nmod_poly_degree(b);
         const slong lq = nmod_poly_mat_max_length(A) - db;  /* largest quotient length */
-        if (_nmod_poly_mat_divrem_entrywise_wanted(db, lq))
+        if (_nmod_poly_mat_divrem_entrywise_wanted(k, db, lq, B->modulus))
         {
             nmod_poly_t q, r;
             nmod_poly_init_mod(q, b->mod);

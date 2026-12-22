@@ -336,10 +336,12 @@ static void _td_entry_random(void * item, slong i, flint_rand_t state,
     S->m = 1;
     do
     {
-        S->k = pml_tune_rand_log(state, 1, TD_MAXDIM);
-        S->cdeg[0] = pml_tune_rand_log(state, 8, 4 * TD_MAXLEN);
-        _td_rand_lengths(S->qlen, S->k, pml_tune_rand_log(state, 1, 4 * TD_MAXLEN),
-                         TD_EQUAL, state);
+        /* half of the quotients around the lengths where nmod_poly_divrem is
+           a schoolbook division; one row for a third of the inputs */
+        const slong maxlq = n_randint(state, 2) ? 128 : 4 * TD_MAXLEN;
+        S->k = (n_randint(state, 3) == 0) ? 1 : pml_tune_rand_log(state, 1, TD_MAXDIM);
+        S->cdeg[0] = pml_tune_rand_log(state, 32, 4 * TD_MAXLEN);
+        _td_rand_lengths(S->qlen, S->k, pml_tune_rand_log(state, 1, maxlq), TD_EQUAL, state);
         _td_set_sums(S);
     }
     while (S->sigma > 8 * S->deg || _td_too_long(S, 0, opt));
@@ -366,7 +368,7 @@ static void _td_entry_time(double * t, const void * item, unsigned which,
 static int _td_entry_choice(const void * item)
 {
     const _td_item_struct * S = item;
-    return !_nmod_poly_mat_divrem_entrywise_wanted(S->deg, S->sigma);
+    return !_nmod_poly_mat_divrem_entrywise_wanted(S->k, S->deg, S->sigma, S->modn);
 }
 
 static int _td_entry_knob(double * hi, pml_knob_srcptr knob)

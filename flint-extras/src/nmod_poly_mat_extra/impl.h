@@ -2637,24 +2637,84 @@ _nmod_poly_mat_divrem_schoolbook_wanted(slong m, slong k, slong S, slong sigma,
     return sigma <= m * T / FLINT_MAX(S, 1);
 }
 
-/* For m = 1 (B = [b]), nmod_poly_mat_divrem_right_column_reduced computes the
- * quotient and remainder of each entry of A by b with nmod_poly_divrem when
- * deg(b) < NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG or when the quotient is short,
- * lq <= deg(b) / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO, with lq = max_i
- * deg(A[i,0]) - deg(b) + 1 the largest quotient length; it uses the matrix
- * code otherwise. */
+/* For m = 1 (B = [b], d = deg(b)), nmod_poly_mat_divrem_right_column_reduced
+ * calls nmod_poly_divrem on each entry of A, or uses the matrix code: for each
+ * row, the quotient by nmod_poly_div_series, then one product for the
+ * remainder. With lq = max_i deg(A[i,0]) - d + 1 the largest quotient length,
+ * the matrix code is used if d >= NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG and either
+ * - the quotient is long, lq > d / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO; or
+ * - LEN <= lq <= NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MAX, except when the
+ *   schoolbook division of nmod_poly_divrem accumulates in one word (see
+ *   _nmod_poly_mat_divrem_one_word), which makes it several times faster.
+ * The second case is where nmod_poly_divrem is a schoolbook division, in lq d
+ * operations: up to lq = 80 (_gr_nmod_poly_divrem in FLINT's gr/nmod.c; if this
+ * bound changes, so should QUO_MAX). For longer quotients it also computes a
+ * series quotient and a low product, and the matrix code only gains the
+ * transforms of b shared by the rows. The cost of the matrix code depends
+ * little on lq when its product goes by fft_small transforms, hence two values
+ * of LEN:
+ * - NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN for one row (its product goes to
+ *   FLINT's products by a short operand) or if a single transform is enough;
+ * - NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS for several rows and several
+ *   transforms.
+ * These two were measured on one machine only (Intel Sapphire Rapids, 2026-12);
+ * without IFMA they are WORD_MAX, which disables the second case. */
 #ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG
 # define NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG 256
 #endif
 #ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO
 # define NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO 4
 #endif
+#ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN
+# define NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN PML_FAMILY_DEFAULT(4, WORD_MAX, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS
+# define NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS PML_FAMILY_DEFAULT(64, WORD_MAX, WORD_MAX)
+#endif
+#ifndef NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MAX
+# define NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MAX 80
+#endif
 
+/* whether FLINT's schoolbook division accumulates in one word, for a quotient
+ * of length lq >= 1 (_nmod_poly_divrem_basecase_preinv1 in FLINT's
+ * nmod_poly/divrem_basecase.c) */
 static inline int
-_nmod_poly_mat_divrem_entrywise_wanted(slong degb, slong lq)
+_nmod_poly_mat_divrem_one_word(ulong modulus, slong lq)
 {
-    return degb < NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG
-           || lq <= degb / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO;
+    return 2 * FLINT_BIT_COUNT(modulus) + FLINT_BIT_COUNT(lq) <= FLINT_BITS;
+}
+
+/* whether the products of the matrix code for m = 1 use a single fft_small
+ * transform, for quotients of length lq >= 1 and b of degree degb */
+static inline int
+_nmod_poly_mat_divrem_single_transform(ulong modulus, slong degb, slong lq)
+{
+#if PML_HAVE_MACHINE_VECTORS
+    return _nmod_poly_mat_mulmid_kind(modulus, 1, lq, degb + 1) <= 1;
+#else
+    (void) modulus;
+    (void) degb;
+    (void) lq;
+    return 0;
+#endif
+}
+
+/* whether nmod_poly_divrem is called on each entry, for A with k rows */
+static inline int
+_nmod_poly_mat_divrem_entrywise_wanted(slong k, slong degb, slong lq, ulong modulus)
+{
+    if (degb < NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG)
+        return 1;
+    if (lq > degb / NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_RATIO)
+        return 0;
+    if (lq < FLINT_MIN(NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN,
+                       NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS)
+        || lq > NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MAX
+        || _nmod_poly_mat_divrem_one_word(modulus, lq))
+        return 1;
+    return lq < ((k <= 1 || _nmod_poly_mat_divrem_single_transform(modulus, degb, lq))
+                     ? NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN
+                     : NMOD_POLY_MAT_DIVREM_ENTRYWISE_QUO_MIN_ROWS);
 }
 
 /* Fixed divisor (nmod_poly_mat_divrem_precomp_init): choice of the
