@@ -556,6 +556,9 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
              m >= 16); for unbalanced operands (e.g. lengths 4 and 32 or 64,
              as in the low product of Dixon's lifting), naive was 2-4x faster
              than all the others on a Xeon with IFMA;
+           - for inner dimension 1 and a direct transform, p above 32 bits
+             (kind 1), naive is 1.1-10x faster than sd_fft_direct when the
+             shorter operand has length 9 to 16 (Sapphire Rapids, 2026-12);
            - gains against the rule for square shapes: up to 5-20x for
              m <= 4, typically 1.5-2.7x elsewhere.
            An exception for IFMA and the 50-bit prime (kind 3), which kept
@@ -576,9 +579,7 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
             const slong npts = FLINT_MIN(len1, len2)
                                + FLINT_MIN(nhi, len1 + len2 - 1) - nlo - 1;
             PML_TUNE_STATIC const slong vdm_npts[5] = _PML_MULMID_BY_KIND(THIN_NPTS);
-            const slong naive_len = (FLINT_BIT_COUNT(modn) <= PML_NMOD_MAT_MUL_SMALL_BITS)
-                                    ? NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN
-                                    : NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE;
+            PML_TUNE_STATIC const slong naive_len[5] = _PML_MULMID_BY_KIND(THIN_NAIVE_LEN);
 
             if (dim >= 6 && npts <= vdm_npts[kind] && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, npts)
                 && n_is_prime(modn))
@@ -591,7 +592,7 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
                 && FLINT_MIN(len1, len2) >= NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN
                 && 4 * FLINT_MIN(len1, len2) <= FLINT_MAX(len1, len2))
                 return _PML_MULMID_SD_FFT_DIRECT;
-            if (FLINT_MIN(len1, len2) <= naive_len
+            if (FLINT_MIN(len1, len2) <= naive_len[kind]
                 || (m == 1 && _nmod_poly_mat_mulmid_row_naive(len1, len2, nlo)))
                 return _PML_MULMID_NAIVE;
             return _PML_MULMID_SD_FFT_DIRECT;

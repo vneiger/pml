@@ -206,9 +206,8 @@ static inline int _nmod_poly_mat_mulmid_precomp_right_stored(int kind, slong m, 
    is), i.e. pmat1 with one row or one column:
    - NMOD_POLY_MAT_MULMID_K<kind>_THIN_NPTS: vandermonde1 up to this number
      of points, for dimensions at least 6;
-   - NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN: the product followed by a truncation
-     when the shorter operand has at most this length, for p of at most
-     PML_NMOD_MAT_MUL_SMALL_BITS bits, _LARGE above;
+   - NMOD_POLY_MAT_MULMID_K<kind>_THIN_NAIVE_LEN: the product followed by a
+     truncation when the shorter operand has at most this length;
    - NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN: tested before the previous one, for
      one row and a single transform: sd_fft_direct when the shorter operand
      has at least this length and at most a quarter of that of the longer
@@ -228,11 +227,20 @@ static inline int _nmod_poly_mat_mulmid_precomp_right_stored(int kind, slong m, 
 #ifndef NMOD_POLY_MAT_MULMID_K4_THIN_NPTS
 # define NMOD_POLY_MAT_MULMID_K4_THIN_NPTS PML_FAMILY_DEFAULT(7, 3, 3)
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN
-# define NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN 16
+#ifndef NMOD_POLY_MAT_MULMID_K0_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_K0_THIN_NAIVE_LEN 16
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE
-# define NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE PML_FAMILY_DEFAULT(8, 16, 16)
+#ifndef NMOD_POLY_MAT_MULMID_K1_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_K1_THIN_NAIVE_LEN 16
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_K2_THIN_NAIVE_LEN 16
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_K3_THIN_NAIVE_LEN PML_FAMILY_DEFAULT(8, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_THIN_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_K4_THIN_NAIVE_LEN PML_FAMILY_DEFAULT(8, 16, 16)
 #endif
 #ifndef NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN
 # define NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN PML_FAMILY_DEFAULT(WORD_MAX, 16, 16)

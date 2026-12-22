@@ -14,9 +14,9 @@
  * and of A - Q B by wrapped products (impl.h, mulmid.c):
  *
  * 1. thin shapes of _nmod_poly_mat_mulmid_dispatch, pmat1 with one row or
- *    one column (NMOD_POLY_MAT_MULMID_K<kind>_THIN_NPTS, _THIN_NAIVE_LEN,
- *    _THIN_NAIVE_LEN_LARGE, _ROW_NAIVE_LEN, _ROW_DIRECT_LEN): vandermonde1,
- *    naive and sd_fft_direct;
+ *    one column (NMOD_POLY_MAT_MULMID_K<kind>_THIN_NPTS and _THIN_NAIVE_LEN,
+ *    _ROW_NAIVE_LEN, _ROW_DIRECT_LEN): vandermonde1, naive and
+ *    sd_fft_direct;
  * 2. short left operands, other shapes (NMOD_POLY_MAT_MULMID_COEFFS_K,
  *    _COEFFS_K_LARGE, _COEFFS_MAX_LARGE, _K<kind>_SHORT_LEFT_A and _B,
  *    _SHORT_LEFT_LARGE_DIM, _NHI, _LEN1, _SHORT_LEFT_FLINT_MAX_DIM): FLINT's
@@ -312,8 +312,11 @@ static const _tms_knob_struct _tms_thin_knobs[] = {
     { "NMOD_POLY_MAT_MULMID_K2_THIN_NPTS", TMS_THIN_MAXNPTS },
     { "NMOD_POLY_MAT_MULMID_K3_THIN_NPTS", TMS_THIN_MAXNPTS },
     { "NMOD_POLY_MAT_MULMID_K4_THIN_NPTS", TMS_THIN_MAXNPTS },
-    { "NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN", 1024 },
-    { "NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE", 1024 },
+    { "NMOD_POLY_MAT_MULMID_K0_THIN_NAIVE_LEN", 1024 },
+    { "NMOD_POLY_MAT_MULMID_K1_THIN_NAIVE_LEN", 1024 },
+    { "NMOD_POLY_MAT_MULMID_K2_THIN_NAIVE_LEN", 1024 },
+    { "NMOD_POLY_MAT_MULMID_K3_THIN_NAIVE_LEN", 1024 },
+    { "NMOD_POLY_MAT_MULMID_K4_THIN_NAIVE_LEN", 1024 },
     { "NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN", 1024 },
     { "NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN", 1024 } };
 

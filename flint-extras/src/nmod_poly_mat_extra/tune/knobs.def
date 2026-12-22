@@ -260,10 +260,16 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_K3_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
          "mulmid, thin shapes, p <= 52 bits: vandermonde1 up to this number of points")
 PML_KNOB(NMOD_POLY_MAT_MULMID_K4_THIN_NPTS, slong, 0, 1024, PML_KNOB_MACHINE,
          "mulmid, thin shapes, p > 52 bits: vandermonde1 up to this number of points")
-PML_KNOB(NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "mulmid, thin shapes: naive up to this short length, p <= SMALL_BITS bits")
-PML_KNOB(NMOD_POLY_MAT_MULMID_THIN_NAIVE_LEN_LARGE, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "same, larger p")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, single transform, p <= 32 bits: naive up to this short length")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, single transform, p > 32 bits: naive up to this short length")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p <= SMALL_BITS bits: naive up to this short length")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p <= 52 bits: naive up to this short length")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_THIN_NAIVE_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "mulmid, thin shapes, p > 52 bits: naive up to this short length")
 PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
          "mulmid, one row: naive up to this short length, 2 or 4 times it for nlo = 0")
 PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
