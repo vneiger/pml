@@ -15,11 +15,12 @@
  * Dixon's lifting, or the truncated inverse followed by one product.
  *
  * It fits the knobs NMOD_POLY_MAT_SOLVE_SERIES_* that this choice reads,
- * except the factor between the divide and conquer and Dixon for large
- * precisions: tune-solve_series.c fits it with the leaf widths of the divide
- * and conquer, on a grid of inputs where these two methods compete. It runs
- * before this tuner, since the time of the divide and conquer depends on the
- * leaf widths, and the bound NEAR on prec / (d + 1) on this factor.
+ * except the two factors between the divide and conquer and Dixon for large
+ * precisions (DIXON_FACTOR and DIXON_FACTOR_FFT): tune-solve_series.c fits
+ * them with the leaf widths of the divide and conquer, on a grid of inputs
+ * where these two methods compete. It runs before this tuner, since the time
+ * of the divide and conquer depends on the leaf widths, and the bound NEAR on
+ * prec / (d + 1) on these factors.
  *
  * The knobs are fitted by pml_tune_rule (pml_tune.h) on random inputs: A of
  * dimension m = 2 to 128 and degree d = 1 to 1024, B with n = 1 to 8 m rows,

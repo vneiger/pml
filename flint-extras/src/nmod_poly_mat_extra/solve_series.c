@@ -872,7 +872,8 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
 
     if (d <= dB && sn * smd >= md)
         return 0;
-    return (sn <= NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR * md) ? 1 : 2;
+    return (sn <= (single ? NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT
+                          : NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR) * md) ? 1 : 2;
 }
 
 int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,

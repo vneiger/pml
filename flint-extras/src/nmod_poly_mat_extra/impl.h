@@ -2292,9 +2292,13 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
    prec > NEAR (d + 1), see NMOD_POLY_MAT_SOLVE_SERIES_NEAR below. The make
    tune runs of Dec 2026 chose c = 3 on every run with IFMA and c = 2.5 on
    every other run (Apple M4, Meteor Lake, Cascade Lake; eight runs each), 1
-   to 1.5 percent better than 3 there. */
+   to 1.5 percent better than 3 there. DIXON_FACTOR_FFT is the factor for
+   moduli with a single fft_small transform. */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR
 # define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR PML_FAMILY_DEFAULT(3.0, 2.5, 2.5)
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT
+# define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT PML_FAMILY_DEFAULT(3.0, 2.5, 2.5)
 #endif
 
 /* The other thresholds of the choice of the method (see
@@ -2332,7 +2336,7 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
 
 /* For prec <= NEAR (d + 1), with the cases (a) to (d) of the comment of
    _nmod_poly_mat_solve_series_choice:
-   - NEAR_DIXON_FACTOR replaces DIXON_FACTOR;
+   - NEAR_DIXON_FACTOR replaces DIXON_FACTOR and DIXON_FACTOR_FFT;
    - NEAR_BIG_DB is the bound on d for the basecase in (b), for 8 < m <= 32
      (up to 8 times that for smaller m, half of it for larger m), and
      NEAR_IFMA_DB the one in (d);

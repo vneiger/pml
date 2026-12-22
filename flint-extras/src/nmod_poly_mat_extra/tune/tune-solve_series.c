@@ -18,20 +18,24 @@
  *    width with the smallest geometric mean of time / best over the inputs
  *    it applies to;
  * 2. the factor c of the rule "divide and conquer if prec n <= c m d, else
- *    Dixon" (NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR), with the leaf widths
- *    of step 1: both methods timed at prec n / (m d) = 0.75 to 4, and c set
- *    to the candidate with the smallest geometric mean of time / best;
+ *    Dixon", with the leaf widths of step 1: both methods timed at
+ *    prec n / (m d) = 0.75 to 4, and c set to the candidate with the
+ *    smallest geometric mean of time / best, or to the build value if it is
+ *    within 0.5% of it. There are two factors, each fitted on its own moduli:
+ *    NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT on the FFT prime (a single
+ *    transform), NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR on the others;
  * 3. a check on other degrees, at the precisions m d + 1 and 2 m d + 1 of
- *    nmod_poly_mat_linsolve_via_series: the new factor is kept only if it
+ *    nmod_poly_mat_linsolve_via_series: a new factor is kept only if it
  *    is not slower there than the build value.
  *
  * The inputs are past the default bounds of the basecase in
  * _nmod_poly_mat_solve_series_choice (at most 96, for m <= 8 with IFMA, when
- * prec is large next to d): d >= 128 for m <= 8, d >= 64 above. Moduli: 30
- * and 60 bits, and with TUNE_TIME=normal or long 50 bits and the
- * fft_small-sized prime c 2^k + 1 below 2^50. Included by main.c. */
+ * prec is large next to d): d >= 128 for m <= 8, d >= 64 above. Moduli:
+ * 30 and 60 bits, the fft_small-sized prime c 2^k + 1 below 2^50, and with
+ * TUNE_TIME=normal or long 50 bits. Included by main.c. */
 
 #include <math.h>
+#include <string.h>
 #include <flint/flint.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly_mat.h>
@@ -103,17 +107,15 @@ static pml_knob_srcptr _ss_leaf_knob(slong * twice, slong m, slong d, ulong p)
     return pml_knob_find(name);
 }
 
-/* the moduli of the grid */
-static slong _ss_primes(ulong * p, const char ** label, int level)
+/* the moduli of the grid; fft: whether it is the FFT prime */
+static slong _ss_primes(ulong * p, const char ** label, int * fft, int level)
 {
     slong np = 0;
-    p[np] = pml_tune_prime(30), label[np++] = "30";
+    p[np] = pml_tune_prime(30), fft[np] = 0, label[np++] = "30";
     if (level >= 1)
-    {
-        p[np] = pml_tune_prime(50), label[np++] = "50";
-        p[np] = pml_tune_fft_prime(), label[np++] = "fft50";
-    }
-    p[np] = pml_tune_prime(60), label[np++] = "60";
+        p[np] = pml_tune_prime(50), fft[np] = 0, label[np++] = "50";
+    p[np] = pml_tune_fft_prime(), fft[np] = 1, label[np++] = "fft50";
+    p[np] = pml_tune_prime(60), fft[np] = 0, label[np++] = "60";
     return np;
 }
 
@@ -153,15 +155,19 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
     const double cap = 40 * opt->budget;   /* skip timings expected above */
     ulong primes[4];
     const char * plabel[4];
+    int fft[4];
     slong dims[8];
-    const slong np = _ss_primes(primes, plabel, level);
+    const slong np = _ss_primes(primes, plabel, fft, level);
     const slong nm = _ss_dims(dims, level);
     const slong nd = (level == 0) ? 1 : 2;
     const slong nn = (level == 0) ? 1 : 3;
     const slong rows[3] = { 1, 2, 4 };
-    pml_knob_srcptr kfac = pml_knob_find("NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR");
+    /* the two factors, indexed by fft[ip] */
+    const pml_knob_srcptr kfac[2] = {
+        pml_knob_find("NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR"),
+        pml_knob_find("NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT") };
     flint_rand_t state;
-    slong ip, im, id, in, ir, i, j;
+    slong ip, im, id, in, ir, i, j, f;
 
     /* leaf-width knobs: log(time / best) summed per knob and candidate
        width 2^(j+1), and the number of inputs */
@@ -169,14 +175,15 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
     double leaf_loss[8][SS_NBASES];
     slong leaf_count[8], nleaf = 0;
 
-    /* factor: log(time / best) of each candidate, and the number of points,
-       in all and per modulus */
-    double fac_loss[SS_NCAND], fac_loss_p[4][SS_NCAND];
-    slong fac_count = 0, fac_count_p[4] = { 0, 0, 0, 0 };
+    /* factors: log(time / best) of each candidate, and the number of points,
+       for each factor and per modulus; the index of the candidate chosen */
+    double fac_loss[2][SS_NCAND], fac_loss_p[4][SS_NCAND];
+    slong fac_count[2] = { 0, 0 }, fac_count_p[4] = { 0, 0, 0, 0 };
+    slong fac_best[2] = { 0, 0 };
 
     /* check: build value against the new one */
-    double chk_old = 0.0, chk_new = 0.0;
-    slong chk_count = 0;
+    double chk_old[2] = { 0.0, 0.0 }, chk_new[2] = { 0.0, 0.0 };
+    slong chk_count[2] = { 0, 0 };
 
     flint_rand_init(state);
     memset(fac_loss, 0, sizeof(fac_loss));
@@ -281,7 +288,7 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
                 exp(leaf_loss[i][jbest] / leaf_count[i]), (long) leaf_count[i]);
     }
 
-    /* 2. factor: both methods at prec n / (m d) = ratios[ir] */
+    /* 2. factors: both methods at prec n / (m d) = ratios[ir] */
     for (ip = 0; ip < np; ip++)
     for (im = 0; im < nm; im++)
     for (id = 0; id < nd; id++)
@@ -332,99 +339,121 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
             for (j = 0; j < SS_NCAND; j++)
             {
                 const double l = log(((ratios[ir] <= cand[j]) ? t[0].time : t[1].time) / best);
-                fac_loss[j] += l;
+                fac_loss[fft[ip]][j] += l;
                 fac_loss_p[ip][j] += l;
             }
-            fac_count++;
+            fac_count[fft[ip]]++;
             fac_count_p[ip]++;
         }
 
         nmod_poly_mat_clear(A); nmod_poly_mat_clear(B); nmod_poly_mat_clear(X);
     }
 
-    if (fac_count > 0)
+    for (f = 0; f < 2; f++)
     {
-        const double bv = kfac->build_value;
+        const char * name = kfac[f]->name + strlen("NMOD_POLY_MAT_SOLVE_SERIES_");
+        const double bv = kfac[f]->build_value;
         slong jbest = 0;
+
+        if (fac_count[f] == 0)
+            continue;
         for (j = 1; j < SS_NCAND; j++)
-            if (fac_loss[j] < fac_loss[jbest])
+            if (fac_loss[f][j] < fac_loss[f][jbest])
                 jbest = j;
-        fprintf(stderr, "  factor: best candidate %g (geometric mean %.3f of the best, "
-                        "%ld points)\n", cand[jbest], exp(fac_loss[jbest] / fac_count),
-                (long) fac_count);
+        fprintf(stderr, "  %s: best candidate %g (geometric mean %.3f of the best, "
+                        "%ld points)\n", name, cand[jbest],
+                exp(fac_loss[f][jbest] / fac_count[f]), (long) fac_count[f]);
         for (j = 0; j < SS_NCAND; j++)
             if (cand[j] == bv)
-                fprintf(stderr, "  factor: build value %g (geometric mean %.3f)\n",
-                        bv, exp(fac_loss[j] / fac_count));
-        /* diagnostic: the best factor for each modulus alone,
-           which says whether one factor fits all moduli */
-        for (ip = 0; ip < np; ip++)
-        {
-            slong jp = 0;
-            if (fac_count_p[ip] == 0)
-                continue;
-            for (j = 1; j < SS_NCAND; j++)
-                if (fac_loss_p[ip][j] < fac_loss_p[ip][jp])
-                    jp = j;
-            fprintf(stderr, "  factor at %s bits alone: %g (%.3f of the best; the overall "
-                            "choice %.3f, %ld points)\n", plabel[ip], cand[jp],
-                    exp(fac_loss_p[ip][jp] / fac_count_p[ip]),
-                    exp(fac_loss_p[ip][jbest] / fac_count_p[ip]), (long) fac_count_p[ip]);
-        }
-
-        /* 3. check on other degrees at the precisions of linsolve_via_series,
-           build value against the candidate */
-        for (ip = 0; ip < np; ip++)
-        for (im = 0; im < nm; im++)
-        {
-            const slong m = dims[im], n = 1;
-            const slong d = 3 * _ss_degree(m, level, 0) / 2;   /* not in the grid */
-            const slong precs[2] = { m * d + 1, 2 * m * d + 1 };
-            nmod_poly_mat_t A, B, X;
-
-            nmod_poly_mat_init(A, m, m, primes[ip]);
-            nmod_poly_mat_init(B, n, m, primes[ip]);
-            nmod_poly_mat_init(X, n, m, primes[ip]);
-            _ss_inputs(A, B, d, state);
-            for (ir = 0; ir < 2; ir++)
             {
-                const slong prec = precs[ir];
-                const double r = (double) prec * n / ((double) m * d);
-                _ss_arg_struct a = { X, A, B, prec, 0 };
-                pml_tune_fn fn[2] = { _ss_run_divconquer, _ss_run_dixon };
-                void * args[2] = { &a, &a };
-                pml_tune_timing_struct t[2];
-                double w = pml_tune_wtime(), best;
-
-                _ss_run_divconquer(&a);
-                w = pml_tune_wtime() - w;
-                if (w * 2 * 4 > cap)
-                    break;
-                pml_tune_time_interleaved(t, 2, fn, args, opt->budget);
-                best = FLINT_MIN(t[0].time, t[1].time);
-                pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,divconquer,%.6g,%.3g", plabel[ip],
-                             (long) m, (long) d, (long) n, (long) prec, t[0].time, t[0].faults);
-                pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,dixon,%.6g,%.3g", plabel[ip],
-                             (long) m, (long) d, (long) n, (long) prec, t[1].time, t[1].faults);
-                chk_old += log(((r <= bv) ? t[0].time : t[1].time) / best);
-                chk_new += log(((r <= cand[jbest]) ? t[0].time : t[1].time) / best);
-                chk_count++;
+                fprintf(stderr, "  %s: build value %g (geometric mean %.3f)\n", name,
+                        bv, exp(fac_loss[f][j] / fac_count[f]));
+                if (fac_loss[f][j] <= fac_loss[f][jbest] + fac_count[f] * log(1.005))
+                    jbest = j;
             }
-            nmod_poly_mat_clear(A); nmod_poly_mat_clear(B); nmod_poly_mat_clear(X);
-        }
+        fac_best[f] = jbest;
+    }
 
-        if (chk_count == 0 || chk_new <= chk_old + 1e-12)
+    /* diagnostic: the best factor for each modulus alone, which says whether
+       one factor fits all the moduli it is used for */
+    for (ip = 0; ip < np; ip++)
+    {
+        slong jp = 0;
+        if (fac_count_p[ip] == 0)
+            continue;
+        for (j = 1; j < SS_NCAND; j++)
+            if (fac_loss_p[ip][j] < fac_loss_p[ip][jp])
+                jp = j;
+        fprintf(stderr, "  factor at %s bits alone: %g (%.3f of the best; with %g: "
+                        "%.3f, %ld points)\n", plabel[ip], cand[jp],
+                exp(fac_loss_p[ip][jp] / fac_count_p[ip]), cand[fac_best[fft[ip]]],
+                exp(fac_loss_p[ip][fac_best[fft[ip]]] / fac_count_p[ip]),
+                (long) fac_count_p[ip]);
+    }
+
+    /* 3. check on other degrees at the precisions of linsolve_via_series,
+       build value against the candidate */
+    for (ip = 0; ip < np; ip++)
+    for (im = 0; im < nm; im++)
+    {
+        const slong m = dims[im], n = 1;
+        const slong d = 3 * _ss_degree(m, level, 0) / 2;   /* not in the grid */
+        const slong precs[2] = { m * d + 1, 2 * m * d + 1 };
+        nmod_poly_mat_t A, B, X;
+
+        f = fft[ip];
+        if (fac_count[f] == 0)
+            continue;
+        nmod_poly_mat_init(A, m, m, primes[ip]);
+        nmod_poly_mat_init(B, n, m, primes[ip]);
+        nmod_poly_mat_init(X, n, m, primes[ip]);
+        _ss_inputs(A, B, d, state);
+        for (ir = 0; ir < 2; ir++)
         {
-            pml_knob_set(kfac, cand[jbest]);
-            fprintf(stderr, "  factor: %g (check on %ld other inputs: %.3f of the best, "
-                            "build value %.3f)\n", cand[jbest], (long) chk_count,
-                    chk_count ? exp(chk_new / chk_count) : 1.0,
-                    chk_count ? exp(chk_old / chk_count) : 1.0);
+            const slong prec = precs[ir];
+            const double r = (double) prec * n / ((double) m * d);
+            _ss_arg_struct a = { X, A, B, prec, 0 };
+            pml_tune_fn fn[2] = { _ss_run_divconquer, _ss_run_dixon };
+            void * args[2] = { &a, &a };
+            pml_tune_timing_struct t[2];
+            double w = pml_tune_wtime(), best;
+
+            _ss_run_divconquer(&a);
+            w = pml_tune_wtime() - w;
+            if (w * 2 * 4 > cap)
+                break;
+            pml_tune_time_interleaved(t, 2, fn, args, opt->budget);
+            best = FLINT_MIN(t[0].time, t[1].time);
+            pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,divconquer,%.6g,%.3g", plabel[ip],
+                         (long) m, (long) d, (long) n, (long) prec, t[0].time, t[0].faults);
+            pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,dixon,%.6g,%.3g", plabel[ip],
+                         (long) m, (long) d, (long) n, (long) prec, t[1].time, t[1].faults);
+            chk_old[f] += log(((r <= kfac[f]->build_value) ? t[0].time : t[1].time) / best);
+            chk_new[f] += log(((r <= cand[fac_best[f]]) ? t[0].time : t[1].time) / best);
+            chk_count[f]++;
+        }
+        nmod_poly_mat_clear(A); nmod_poly_mat_clear(B); nmod_poly_mat_clear(X);
+    }
+
+    for (f = 0; f < 2; f++)
+    {
+        const char * name = kfac[f]->name + strlen("NMOD_POLY_MAT_SOLVE_SERIES_");
+        const double c = cand[fac_best[f]];
+
+        if (fac_count[f] == 0)
+            continue;
+        if (chk_count[f] == 0 || chk_new[f] <= chk_old[f] + 1e-12)
+        {
+            pml_knob_set(kfac[f], c);
+            fprintf(stderr, "  %s: %g (check on %ld other inputs: %.3f of the best, "
+                            "build value %.3f)\n", name, c, (long) chk_count[f],
+                    chk_count[f] ? exp(chk_new[f] / chk_count[f]) : 1.0,
+                    chk_count[f] ? exp(chk_old[f] / chk_count[f]) : 1.0);
         }
         else
-            fprintf(stderr, "  factor: build value kept (check on %ld other inputs: "
-                            "%.3f against %.3f for %g)\n", (long) chk_count,
-                    exp(chk_old / chk_count), exp(chk_new / chk_count), cand[jbest]);
+            fprintf(stderr, "  %s: build value kept (check on %ld other inputs: "
+                            "%.3f against %.3f for %g)\n", name, (long) chk_count[f],
+                    exp(chk_old[f] / chk_count[f]), exp(chk_new[f] / chk_count[f]), c);
     }
 
     flint_rand_clear(state);

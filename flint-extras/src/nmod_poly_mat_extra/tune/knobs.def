@@ -317,6 +317,8 @@ PML_KNOB(NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG, slong, 0, 100000, PML_KNOB_MACHIN
 /* series solving (impl.h, solve_series.c) */
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR, double, 0.125, 64, PML_KNOB_MACHINE,
          "series solving: divide and conquer if prec n <= c m d, else Dixon")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT, double, 0.125, 64, PML_KNOB_MACHINE,
+         "same, for a modulus with a single transform")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL, slong, 1, 512, PML_KNOB_MACHINE,
          "divide-and-conquer leaf width, one transform or large modulus, m <= 16")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM, slong, 1, 512, PML_KNOB_MACHINE,
