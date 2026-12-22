@@ -21,6 +21,7 @@
 #include "tune-mulmid_short.c"
 #include "tune-solve_series.c"
 #include "tune-solve_series_choice.c"
+#include "tune-divrem.c"
 
 static const pml_tuner_struct tuners[] =
 {
@@ -34,6 +35,10 @@ static const pml_tuner_struct tuners[] =
     { "A - Q B with a fixed B: wrapped or low products", tune_wrap_fixed },
     { "series solving: leaf widths and divide and conquer / Dixon", tune_solve_series },
     { "series solving: choice of the method", tune_solve_series_choice },
+    { "division: schoolbook or series", tune_divrem_schoolbook },
+    { "division: entrywise or not for m = 1", tune_divrem_entrywise },
+    { "division: precomputation for a fixed divisor", tune_divrem_precomp },
+    { "division: groups of rows and of columns", tune_divrem_groups },
 };
 
 int main(int argc, char ** argv)
