@@ -364,29 +364,26 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
 #if PML_HAVE_MACHINE_VECTORS
 /* whether the rule of _nmod_poly_mat_mulmid_dispatch takes its short-operand
    branch (products of coefficient matrices), for pmat1 m x k and pmat2
-   k x n and shapes that are not thin (m, k >= 2); stored = 1: against
-   stored transforms (see _nmod_poly_mat_mulmid_short_left) */
+   k x n and shapes that are not thin (m, k >= 2) */
 static int _nmod_poly_mat_mulmid_short_left_branch(slong m, slong k, slong n,
                                                    slong len1, slong len2, slong nhi,
-                                                   int kind, int stored)
+                                                   int kind)
 {
     return len1 <= len2 && 4 * len1 <= FLINT_MIN(nhi, len1 + len2 - 1)
-        && _nmod_poly_mat_mulmid_short_left(kind, FLINT_MIN(FLINT_MIN(m, k), n), len1, stored);
+        && _nmod_poly_mat_mulmid_short_left(kind, FLINT_MIN(FLINT_MIN(m, k), n), len1);
 }
 
 /* whether the rule of _nmod_poly_mat_mulmid_dispatch takes its branch of
-   FLINT's product for a very short left operand (shapes that are not thin);
-   stored = 1: moreover faster than stored transforms of pmat2 (see
-   _nmod_poly_mat_mulmid_short_left_flint) */
+   FLINT's product for a very short left operand (shapes that are not thin) */
 static int _nmod_poly_mat_mulmid_short_left_flint_branch(slong m, slong k, slong n,
                                                          slong len1, slong len2, slong nhi,
-                                                         ulong modn, int stored)
+                                                         ulong modn)
 {
     nhi = FLINT_MIN(nhi, len1 + len2 - 1);
     return m >= 2 && k >= 2 && len1 <= len2 && 4 * len1 <= nhi
         && _nmod_poly_mat_mulmid_short_left_flint(
                 _nmod_poly_mat_mulmid_kind(modn, k, len1, len2),
-                m, k, n, len1, nhi, stored);
+                m, k, n, len1, nhi);
 }
 #endif
 
@@ -405,7 +402,7 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
        by a rule per family of machines (_nmod_poly_mat_mulmid_short_left_flint
        in impl.h); before the products of coefficient matrices below, which
        it beats on some machines even for a constant left operand. */
-    if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn, 0))
+    if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn))
         return _PML_MULMID_FLINT;
 #endif
 
@@ -615,7 +612,7 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
            unless len1 is very small (_nmod_poly_mat_mulmid_short_left_large
            in impl.h). */
         if (!_nmod_poly_mat_mulmid_short_left_large(kind, dim, len1, nhi)
-            && _nmod_poly_mat_mulmid_short_left_branch(m, k, n, len1, len2, nhi, kind, 0))
+            && _nmod_poly_mat_mulmid_short_left_branch(m, k, n, len1, len2, nhi, kind))
             return _PML_MULMID_COEFFS;
 
         /* the table, one row per kind of modulus, and the rule: see impl.h */
@@ -793,7 +790,8 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->nlo = nlo;
     pre->nhi = nhi;
     pre->shift = 0;
-    pre->row_len1 = 0;
+    pre->len2 = len2;
+    pre->kind = 0;
     pre->automatic = (method < 0);
     pre->fft = NULL;
 
@@ -813,15 +811,17 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     slong k1, h1, k2, h2;
     _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
 
-    /* automatic choice: stored transforms when the left operands are not
-     * short (len1 at least NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1, impl.h;
-     * below, the plain middle products use other routines than the
-     * transforms, or products of short polynomials, and are faster), within
-     * a memory bound of the larger of 1 GiB and 16 times the coefficients of
-     * pmat2 (method 1: no bound and no length condition); for nlo = 0, the
-     * products of one short row call nmod_poly_mat_mulmid (row_len1) */
-    if (method < 0 && !_nmod_poly_mat_mulmid_precomp_right_stored(&pre->row_len1, pmat2->modulus,
-                                                                  pmat2->r, h1, h2 - k2, nlo))
+    /* automatic choice: stored transforms when a product of one row would use
+     * them (_nmod_poly_mat_mulmid_precomp_right_stored, impl.h; the rows of
+     * pmat1 are not known here), within a memory bound of the larger of 1 GiB
+     * and 16 times the coefficients of pmat2 (method 1: no bound and no
+     * condition) */
+    pre->len2 = h2 - k2;
+#if PML_HAVE_MACHINE_VECTORS
+    pre->kind = _nmod_poly_mat_mulmid_kind(pmat2->modulus, pmat2->r, h1, h2 - k2);
+#endif
+    if (method < 0 && !_nmod_poly_mat_mulmid_precomp_right_stored(pre->kind, 1, pmat2->r, pmat2->c,
+                                                                  h1, h2 - k2))
         return;
     const ulong maxbytes = (method == 1) ? 0
         : FLINT_MAX(UWORD(1) << 30, 16 * (ulong) pmat2->r * pmat2->c * (h2 - k2) * sizeof(ulong));
@@ -849,53 +849,6 @@ void nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_
     _nmod_poly_mat_mulmid_precomp_right_init(pre, pmat2, len1, nlo, nhi, -1);
 }
 
-/* One row: when shorter than row_len1. Otherwise, whether nmod_poly_mat_mulmid
- * takes one of the short-operand branches of the dispatch, after the same
- * reductions of the operands, and is then expected to be faster than the
- * stored transforms: FLINT's product, or else the products of coefficient
- * matrices, each with its bound for stored transforms (static, so that
- * nmod_poly_mat_mulmid_precomp_right inlines it) */
-static inline int _mulmid_precomp_right_plain(slong row_len1, slong m, slong k, slong n,
-                                              slong len1, slong len2, slong nlo, slong nhi,
-                                              ulong modn)
-{
-#if PML_HAVE_MACHINE_VECTORS
-    slong k1, h1, k2, h2;
-    int rows;
-
-    if (m == 1)
-        return len1 < row_len1;
-    if (m == 0 || k <= 1 || len1 <= 0 || len2 <= 0)
-        return 0;
-    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
-    if (nlo >= nhi)
-        return 0;
-    _nmod_poly_mat_mulmid_reduce_operands(&k1, &h1, &k2, &h2, len1, len2, nlo, nhi, 0);
-    nlo -= k1 + k2;
-    nhi -= k1 + k2;
-    len1 = h1 - k1;
-    len2 = h2 - k2;
-    if (_nmod_poly_mat_mulmid_slices_wanted(&rows, m, k, n, len1, len2, nlo, nhi, modn) > 0)
-        return 0;
-    /* FLINT's product: not always faster than the stored transforms */
-    if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn, 0))
-        return _nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn, 1);
-    return _nmod_poly_mat_mulmid_short_left_branch(m, k, n, len1, len2, nhi,
-                    _nmod_poly_mat_mulmid_kind(modn, k, len1, len2), 1);
-#else
-    (void) row_len1; (void) m; (void) k; (void) n;
-    (void) len1; (void) len2; (void) nlo; (void) nhi; (void) modn;
-    return 0;
-#endif
-}
-
-int _nmod_poly_mat_mulmid_precomp_right_plain(slong row_len1, slong m, slong k, slong n,
-                                              slong len1, slong len2, slong nlo, slong nhi,
-                                              ulong modn)
-{
-    return _mulmid_precomp_right_plain(row_len1, m, k, n, len1, len2, nlo, nhi, modn);
-}
-
 void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
                                         const nmod_poly_mat_t pmat1,
                                         const nmod_poly_mat_mulmid_precomp_right_t pre,
@@ -904,17 +857,13 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
     nhi = FLINT_MIN(nhi, pre->nhi);
 
     /* without stored transforms, or with the automatic choice, when the
-     * plain middle product is expected to be faster: one short row (see
-     * _nmod_poly_mat_mulmid_precomp_right_init), or a short operand for
-     * which the dispatch takes FLINT's product or the products of
-     * coefficient matrices (the rows of pmat1 are not known at
-     * initialization: the transforms are stored all the same) */
+     * plain middle product is expected to be faster for the rows of pmat1
+     * and its length (see _nmod_poly_mat_mulmid_precomp_right_stored) */
     const slong len1 = nmod_poly_mat_max_length(pmat1);
     if (pre->fft == NULL || nhi <= pre->nlo || len1 > pre->len1
         || (pre->automatic
-            && _mulmid_precomp_right_plain(pre->row_len1, pmat1->r, pmat1->c, pre->pmat2->c,
-                                           len1, nmod_poly_mat_max_length(pre->pmat2),
-                                           pre->nlo, nhi, pmat1->modulus)))
+            && !_nmod_poly_mat_mulmid_precomp_right_stored(pre->kind, pmat1->r, pmat1->c,
+                                                           pre->pmat2->c, len1, pre->len2)))
     {
         nmod_poly_mat_mulmid(res, pmat1, pre->pmat2, pre->nlo, nhi);
         return;

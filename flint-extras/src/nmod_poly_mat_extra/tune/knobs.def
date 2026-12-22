@@ -270,22 +270,16 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHI
          "mulmid, one row, single transform: sd_fft_direct from this short length if unbalanced")
 
 /* middle products by a fixed right operand (impl.h) */
-PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1, slong, 0, 1048576, PML_KNOB_MACHINE,
-         "fixed right operand: transforms stored from this len1, twice it for p <= 32 bits")
-PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1, slong, 0, 1048576, PML_KNOB_MACHINE,
-         "fixed right operand, one row, nlo = 0: no stored transforms below this len1")
-PML_KNOB(NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "see PRECOMP_ROW_LEN1: only from this len2 for k > 4")
-PML_KNOB(NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "fixed right operand, single transform, p <= 32 bits: FLINT's product if len1 min(k, n) <= this")
-PML_KNOB(NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "fixed right operand, single transform, p > 32 bits: FLINT's product if len1 min(k, n) <= this")
-PML_KNOB(NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "fixed right operand, p <= SMALL_BITS bits: FLINT's product if len1 min(k, n) <= this")
-PML_KNOB(NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "fixed right operand, p <= 52 bits: FLINT's product if len1 min(k, n) <= this")
-PML_KNOB(NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "fixed right operand, p > 52 bits: FLINT's product if len1 min(k, n) <= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, single transform, p <= 32 bits: stored transforms if (len - 1) min(k, n) >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, single transform, p > 32 bits: stored transforms if (len - 1) min(k, n) >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, p <= SMALL_BITS bits: stored transforms if (len - 1) min(k, n) >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, p <= 52 bits: stored transforms if (len - 1) min(k, n) >= this")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "fixed right operand, p > 52 bits: stored transforms if (len - 1) min(k, n) >= this")
 
 /* A - Q B by wrapped products of length about N (impl.h), Q k x m, B m x n */
 PML_KNOB(NMOD_POLY_MAT_WRAP_MIN_N, slong, 0, WORD_MAX, PML_KNOB_MACHINE,

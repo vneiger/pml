@@ -143,71 +143,62 @@ void _nmod_poly_mat_mulmid_routine(nmod_poly_mat_t res,
 # define NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE 32
 #endif
 
-/* Automatic choice of nmod_poly_mat_mulmid_precomp_right_init (mulmid.c):
-   - the transforms of the right operand are stored only for left operands of
-     length len1 at least NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 for moduli
-     above 32 bits, twice that up to 32 bits (otherwise each product calls
-     nmod_poly_mat_mulmid, whose routines for short operands are faster);
-   - for nlo = 0, a product of one row of length below
-     NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1 (twice that up to 32 bits), times
-     4 for an inner dimension k <= 2, 2 for k <= 4, 1/2 for k >= 32, calls
-     nmod_poly_mat_mulmid even if transforms are stored (the plain products
-     of one row use products of polynomials up to longer operands, see
-     _nmod_poly_mat_mulmid_row_naive), provided k <= 4 or the right operand
-     has length at least NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2 (for shorter
-     ones and larger k, the stored transforms are faster).
-   Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
-   per machine. */
-#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1
-# define NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 4
+/* Automatic choice of nmod_poly_mat_mulmid_precomp_right_init and
+   nmod_poly_mat_mulmid_precomp_right (mulmid.c), for a left operand m x k of
+   length len1 and the fixed right operand k x n of length len2: whether to
+   use the stored transforms of the right operand, rather than
+   nmod_poly_mat_mulmid. With
+
+       size = (min(len1, len2) - 1) min(k, n),
+
+   and c = NMOD_POLY_MAT_MULMID_K<kind>_PRECOMP_SIZE for the kind of modulus of
+   the dispatch (_nmod_poly_mat_mulmid_kind):
+   - for one row, when size >= c. The stored transforms cost k + n transforms,
+     nmod_poly_mat_mulmid k n products of polynomials, whose cost grows with
+     the shorter length s: about s k n / (k + n) for each transform, that is
+     s min(k, n) up to a factor 2. A bound on this product covers both a small
+     right operand, for which s has to be large, and a large one, for which s
+     = 2 or 3 is enough; s - 1 because for s = 1 there is no product of
+     polynomials;
+   - for m rows, when moreover 2 size >= c min(m, min(k, n)):
+     nmod_poly_mat_mulmid transforms or evaluates the right operand once for
+     the m rows, so that the stored transforms save less when m grows, and
+     little from m = min(k, n) on.
+   The number of rows is not known at initialization: transforms are stored
+   when a product of one row would use them. This costs about as much as one
+   product of one row, typically recovered in two such products.
+   With IFMA, the values were fitted on one machine only (Sapphire Rapids,
+   2026-12). For the other families they are not fitted: the choices are close
+   to those made before (len1 at least 8 up to 32 bits, 4 above). */
+#ifndef NMOD_POLY_MAT_MULMID_K0_PRECOMP_SIZE
+# define NMOD_POLY_MAT_MULMID_K0_PRECOMP_SIZE PML_FAMILY_DEFAULT(32, 16, 16)
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1
-# define NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1 16
+#ifndef NMOD_POLY_MAT_MULMID_K1_PRECOMP_SIZE
+# define NMOD_POLY_MAT_MULMID_K1_PRECOMP_SIZE PML_FAMILY_DEFAULT(24, 8, 8)
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2
-# define NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2 128
+#ifndef NMOD_POLY_MAT_MULMID_K2_PRECOMP_SIZE
+# define NMOD_POLY_MAT_MULMID_K2_PRECOMP_SIZE PML_FAMILY_DEFAULT(96, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_PRECOMP_SIZE
+# define NMOD_POLY_MAT_MULMID_K3_PRECOMP_SIZE PML_FAMILY_DEFAULT(128, 8, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_PRECOMP_SIZE
+# define NMOD_POLY_MAT_MULMID_K4_PRECOMP_SIZE PML_FAMILY_DEFAULT(64, 8, 8)
 #endif
 
-static inline slong _nmod_poly_mat_mulmid_precomp_min_len1(ulong modn)
+static inline slong _nmod_poly_mat_mulmid_precomp_size(int kind)
 {
-    return (FLINT_BIT_COUNT(modn) <= 32) ? 2 * NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1
-                                         : NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1;
+    PML_TUNE_STATIC const slong c[5] = _PML_MULMID_BY_KIND(PRECOMP_SIZE);
+    return c[kind];
 }
 
-/* length below which a product of one row by the k x n right operand of
- * length len2 calls nmod_poly_mat_mulmid (0: never) */
-static inline slong _nmod_poly_mat_mulmid_precomp_row_len1(ulong modn, slong k, slong len2)
+static inline int _nmod_poly_mat_mulmid_precomp_right_stored(int kind, slong m, slong k, slong n,
+                                                             slong len1, slong len2)
 {
-    const slong b = (FLINT_BIT_COUNT(modn) <= 32) ? 2 * NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1
-                                                  : NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1;
-    if (k <= 2)
-        return 4 * b;
-    if (k <= 4)
-        return 2 * b;
-    if (len2 < NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2)
-        return 0;
-    return (k < 32) ? b : b / 2;
+    const slong t = FLINT_MIN(k, n);
+    return 2 * (FLINT_MIN(len1, len2) - 1) * t
+           >= FLINT_MAX(2, FLINT_MIN(m, t)) * _nmod_poly_mat_mulmid_precomp_size(kind);
 }
-
-/* the automatic choice at initialization, for left operands of length len1
- * and the k x n right operand of length len2 (both as reduced for the window
- * [nlo, nhi)): whether transforms are stored; *row_len1 receives the bound
- * above for one row */
-static inline int _nmod_poly_mat_mulmid_precomp_right_stored(slong * row_len1, ulong modn,
-                                                             slong k, slong len1, slong len2,
-                                                             slong nlo)
-{
-    *row_len1 = (nlo == 0) ? _nmod_poly_mat_mulmid_precomp_row_len1(modn, k, len2) : 0;
-    return len1 >= _nmod_poly_mat_mulmid_precomp_min_len1(modn);
-}
-
-/* the automatic choice at each product, when transforms are stored: whether
- * nmod_poly_mat_mulmid is called for a left operand m x k of length len1 and
- * the right operand k x n of length len2, because it is expected to be
- * faster than the stored transforms (mulmid.c) */
-int _nmod_poly_mat_mulmid_precomp_right_plain(slong row_len1, slong m, slong k, slong n,
-                                              slong len1, slong len2, slong nlo, slong nhi,
-                                              ulong modn);
 
 /* Thin shapes of _nmod_poly_mat_mulmid_dispatch (mulmid.c, where the rule
    is), i.e. pmat1 with one row or one column:
@@ -280,9 +271,6 @@ static inline int _nmod_poly_mat_mulmid_row_naive(slong len1, slong len2, slong 
    aarch64, other) and the kind of the dispatch (0, 1: a single transform,
    p of at most 32 bits or more; several transforms and 2: p of at most
    PML_NMOD_MAT_MUL_SMALL_BITS bits, 3: at most 52 bits, 4: more).
-   With stored = 1, the bound for nmod_poly_mat_mulmid_precomp_right, whose
-   stored transforms are cheaper than the plain transformed products: b is
-   halved.
    Measured on five machines (2026-12); to be retuned per machine. The
    knobs are a = NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_A and b =
    NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_B. */
@@ -317,11 +305,11 @@ static inline int _nmod_poly_mat_mulmid_row_naive(slong len1, slong len2, slong 
 # define NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_B PML_FAMILY_DEFAULT(16, 12, 12)
 #endif
 
-static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1, int stored)
+static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1)
 {
     PML_TUNE_STATIC const slong a[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_A);
     PML_TUNE_STATIC const slong b[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_B);
-    return len1 * s <= a[kind] * s + (stored ? b[kind] / 2 : b[kind]);
+    return len1 * s <= a[kind] * s + b[kind];
 }
 
 /* Exception to the previous rule in _nmod_poly_mat_mulmid_dispatch, for
@@ -330,10 +318,8 @@ static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1
    window ends at nhi <= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI, the
    products of coefficient matrices are used only for len1 at most
    NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1: beyond, the evaluation-based
-   routines are faster there, but not for longer windows. The rule for
-   stored transforms ignores this: nmod_poly_mat_mulmid stays faster than
-   them. Measured on one machine only (Sapphire Rapids, 2026-12); to be
-   retuned per machine. */
+   routines are faster there, but not for longer windows. Measured on one
+   machine only (Sapphire Rapids, 2026-12); to be retuned per machine. */
 #ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM
 # define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM 40
 #endif
@@ -363,17 +349,8 @@ static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, sl
    128 in solve_series), with conditions
    on s, len1 and nhi by family and kind (see the code), including len1 = 1
    with IFMA above 52 bits.
-   With stored = 1, for nmod_poly_mat_mulmid_precomp_right (stored
-   transforms of pmat2, of size m x n): only when moreover len1 t <= c[kind],
-   with t = min(m, n): FLINT's product costs about k m n products of a
-   polynomial of length len1 by one of length nhi, the stored transforms the
-   transforms of the k m entries of pmat1 and of the k n entries of the
-   result plus k m n pointwise products, so FLINT's product loses as len1
-   and t grow.
    The rules by family were measured on five machines (2026-12), the bound
-   on nhi and the bound c on one machine only (c extrapolated to the other
-   families); to be retuned per machine. The bounds c are the knobs
-   NMOD_POLY_MAT_MULMID_K<kind>_SHORT_LEFT_FLINT_STORED; the conditions on
+   on nhi on one machine only; to be retuned per machine. The conditions on
    s, len1 and nhi are not knobs.
    Never for s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM: from about
    there (INTERPOLATE_MIN_DIM = 60 in FLINT's nmod_poly_mat/mul.c),
@@ -382,31 +359,13 @@ static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, sl
 #ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM
 # define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM 60
 #endif
-#ifndef NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED 32
-#endif
-#ifndef NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED 32
-#endif
-#ifndef NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED 128
-#endif
-#ifndef NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED 512
-#endif
-#ifndef NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED
-# define NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED 128
-#endif
 
 static inline int _nmod_poly_mat_mulmid_short_left_flint(int kind, slong k, slong m, slong n,
-                                                         slong len1, slong nhi, int stored)
+                                                         slong len1, slong nhi)
 {
-    PML_TUNE_STATIC const slong c[5] = _PML_MULMID_BY_KIND(SHORT_LEFT_FLINT_STORED);
     const slong s = FLINT_MIN(FLINT_MIN(k, m), n);
     if (len1 > 16 || nhi < 256 || s < 2
         || s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM)
-        return 0;
-    if (stored && len1 * FLINT_MIN(m, n) > c[kind])
         return 0;
 #if PML_NMOD_MAT_MUL_IFMA
     (void) k; (void) m;
@@ -1685,7 +1644,7 @@ static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
     const slong s = FLINT_MIN(k, m);
     int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
     if (k >= 2 && m >= 2 && 4 * lq <= N
-        && _nmod_poly_mat_mulmid_short_left_flint(kind, k, m, n, lq, N, 0))
+        && _nmod_poly_mat_mulmid_short_left_flint(kind, k, m, n, lq, N))
         return 0;
 #if !PML_NMOD_MAT_MUL_IFMA
     if (kind == 3)

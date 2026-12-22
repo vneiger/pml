@@ -26,8 +26,7 @@
  * 3. A - Q B by a wrapped or a low product (NMOD_POLY_MAT_WRAP_*, except
  *    FIXED_RATIO);
  * 4. middle products by a fixed right operand, with or without its stored
- *    transforms (NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1, _ROW_LEN1,
- *    _ROW_LEN2, _K<kind>_SHORT_LEFT_FLINT_STORED);
+ *    transforms (NMOD_POLY_MAT_MULMID_K<kind>_PRECOMP_SIZE);
  * 5. A - Q B with B fixed, stored transforms of the wrapped product or of
  *    the low one (NMOD_POLY_MAT_WRAP_FIXED_RATIO).
  *
@@ -39,13 +38,13 @@
  * direct transform, the largest primes below 2^30, 2^50 and 2^60), and one
  * input in eight from shapes where the defaults were seen to be weak. The choices are made
  * by the functions of the library: _nmod_poly_mat_mulmid_dispatch_choice,
- * _nmod_poly_mat_wrap_wanted, _nmod_poly_mat_mulmid_precomp_right_stored
- * and _nmod_poly_mat_mulmid_precomp_right_plain. Rules 1 and 2 are timed at
- * the level of the dispatcher (_nmod_poly_mat_mulmid_routine), on inputs
- * that nmod_poly_mat_mulmid leaves unreduced and that do not go by slices;
- * the routine of the table is the choice of the dispatcher with the
- * branches of rule 2 turned off by their knobs. Rules 4 and 5 time one
- * product, the transforms being stored beforehand.
+ * _nmod_poly_mat_wrap_wanted, _nmod_poly_mat_mulmid_precomp_right_stored.
+ * Rules 1 and 2 are timed at the level of the dispatcher
+ * (_nmod_poly_mat_mulmid_routine), on inputs that nmod_poly_mat_mulmid
+ * leaves unreduced and that do not go by slices; the routine of the table is
+ * the choice of the dispatcher with the branches of rule 2 turned off by
+ * their knobs. Rules 4 and 5 time one product, the transforms being stored
+ * beforehand.
  *
  * Not fitted: NMOD_POLY_MAT_MULMID_COEFFS_BITS, which other rules read.
  * Only with PML_HAVE_MACHINE_VECTORS. Included by main.c, after
@@ -732,14 +731,11 @@ static void tune_wrap(const pml_tune_options_struct * opt)
 static const char * const _tms_fixed_vars[TMS_FIXED_NVARS] = { "plain", "stored" };
 
 static const _tms_knob_struct _tms_fixed_knobs[] = {
-    { "NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1", 256 },
-    { "NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1", 1024 },
-    { "NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2", 16384 },
-    { "NMOD_POLY_MAT_MULMID_K0_SHORT_LEFT_FLINT_STORED", 16384 },
-    { "NMOD_POLY_MAT_MULMID_K1_SHORT_LEFT_FLINT_STORED", 16384 },
-    { "NMOD_POLY_MAT_MULMID_K2_SHORT_LEFT_FLINT_STORED", 16384 },
-    { "NMOD_POLY_MAT_MULMID_K3_SHORT_LEFT_FLINT_STORED", 16384 },
-    { "NMOD_POLY_MAT_MULMID_K4_SHORT_LEFT_FLINT_STORED", 16384 } };
+    { "NMOD_POLY_MAT_MULMID_K0_PRECOMP_SIZE", 4096 },
+    { "NMOD_POLY_MAT_MULMID_K1_PRECOMP_SIZE", 4096 },
+    { "NMOD_POLY_MAT_MULMID_K2_PRECOMP_SIZE", 4096 },
+    { "NMOD_POLY_MAT_MULMID_K3_PRECOMP_SIZE", 4096 },
+    { "NMOD_POLY_MAT_MULMID_K4_PRECOMP_SIZE", 4096 } };
 
 static int _tms_fixed_knob(double * hi, pml_knob_srcptr knob)
 {
@@ -795,15 +791,12 @@ static void _tms_fixed_random(void * item, slong i, flint_rand_t state,
 static int _tms_fixed_choice(const void * item)
 {
     const _tms_item_struct * I = item;
-    const ulong modn = _tms_prime(I->p);
-    slong row_len1;
     /* the lengths are those that the initialization compares (see
-       _tms_unreduced) */
-    if (!_nmod_poly_mat_mulmid_precomp_right_stored(&row_len1, modn, I->k, I->len1, I->len2,
-                                                    I->nlo))
-        return 0;
-    return !_nmod_poly_mat_mulmid_precomp_right_plain(row_len1, I->m, I->k, I->n, I->len1,
-                                                      I->len2, I->nlo, I->nhi, modn);
+       _tms_unreduced); transforms stored, then used for m rows */
+    const int kind = _nmod_poly_mat_mulmid_kind(_tms_prime(I->p), I->k, I->len1, I->len2);
+    return _nmod_poly_mat_mulmid_precomp_right_stored(kind, 1, I->k, I->n, I->len1, I->len2)
+           && _nmod_poly_mat_mulmid_precomp_right_stored(kind, I->m, I->k, I->n, I->len1,
+                                                         I->len2);
 }
 
 typedef struct
