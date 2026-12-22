@@ -96,6 +96,227 @@
 # define NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE 32
 #endif
 
+/* Automatic choice of nmod_poly_mat_mulmid_precomp_right_init (mulmid.c):
+   - the transforms of the right operand are stored only for left operands of
+     length len1 at least NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 for moduli
+     above 32 bits, twice that up to 32 bits (otherwise each product calls
+     nmod_poly_mat_mulmid, whose routines for short operands are faster);
+   - for nlo = 0, a product of one row of length below
+     NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1 (twice that up to 32 bits), times
+     4 for an inner dimension k <= 2, 2 for k <= 4, 1/2 for k >= 32, calls
+     nmod_poly_mat_mulmid even if transforms are stored (the plain products
+     of one row use products of polynomials up to longer operands, see
+     _nmod_poly_mat_mulmid_row_naive), provided k <= 4 or the right operand
+     has length at least NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2 (for shorter
+     ones and larger k, the stored transforms are faster).
+   Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
+   per machine. */
+#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1
+# define NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 4
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1
+# define NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1 16
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2
+# define NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2 128
+#endif
+
+static inline slong _nmod_poly_mat_mulmid_precomp_min_len1(ulong modn)
+{
+    return (FLINT_BIT_COUNT(modn) <= 32) ? 2 * NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1
+                                         : NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1;
+}
+
+/* length below which a product of one row by the k x n right operand of
+ * length len2 calls nmod_poly_mat_mulmid (0: never) */
+static inline slong _nmod_poly_mat_mulmid_precomp_row_len1(ulong modn, slong k, slong len2)
+{
+    const slong b = (FLINT_BIT_COUNT(modn) <= 32) ? 2 * NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1
+                                                  : NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1;
+    if (k <= 2)
+        return 4 * b;
+    if (k <= 4)
+        return 2 * b;
+    if (len2 < NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN2)
+        return 0;
+    return (k < 32) ? b : b / 2;
+}
+
+/* Middle products of one row by a matrix (thin shapes of the dispatch of
+   _nmod_poly_mat_mulmid, mulmid.c), beyond the short operands of naive_len
+   there: the product followed by a truncation (_nmod_poly_mat_mulmid_naive,
+   which goes to FLINT's polynomial products for one row) rather than
+   sd_fft_direct, which transforms the k n entries of pmat2 for only n
+   outputs, when the shorter operand has length at most
+   NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, or for a low window (nlo = 0) at most
+   twice that, or four times that when the longer one is at least twice as
+   long.
+   Measured on one machine only (Sapphire Rapids, 2026-12); to be retuned
+   per machine. */
+#ifndef NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN
+# define NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN 32
+#endif
+
+static inline int _nmod_poly_mat_mulmid_row_naive(slong len1, slong len2, slong nlo)
+{
+    const slong s = FLINT_MIN(len1, len2);
+    const slong l = FLINT_MAX(len1, len2);
+    if (s <= NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN)
+        return 1;
+    if (nlo != 0)
+        return 0;
+    return (s <= 2 * NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN)
+           || (s <= 4 * NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN && 2 * s <= l);
+}
+
+/* Short-operand branch of the rule of _nmod_poly_mat_mulmid_dispatch
+   (mulmid.c), with machine vectors: a left operand of length len1, at most
+   a quarter of the window, goes to _nmod_poly_mat_mulmid_coeffs when
+   len1 <= a + b / s, with s >= 1 the smallest of the three dimensions and
+   (a, b) given by the family of machines (IFMA kernel of nmod_mat_mul,
+   aarch64, other) and the kind of the dispatch (0, 1: a single transform,
+   p of at most 32 bits or more; several transforms and 2: p of at most
+   PML_NMOD_MAT_MUL_SMALL_BITS bits, 3: at most 52 bits, 4: more).
+   With stored = 1, the bound for nmod_poly_mat_mulmid_precomp_right, whose
+   stored transforms are cheaper than the plain transformed products: b is
+   halved.
+   Measured on five machines (2026-12); to be retuned per machine. The
+   tables a and b (by kind 0 to 4) can be overridden by defining
+   NMOD_POLY_MAT_MULMID_SHORT_LEFT_A and NMOD_POLY_MAT_MULMID_SHORT_LEFT_B
+   as brace initializers. */
+#if PML_NMOD_MAT_MUL_IFMA
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3,  3,  8,  7,  3 }
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 16, 12, 32, 16 }
+#elif defined(__aarch64__)
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3, 3,  8,  8,  4 }
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 4, 12, 16, 12 }
+#else
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A { 3, 3,  8,  8,  4 }
+# define _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B { 4, 4, 12, 16, 12 }
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_A
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_A _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_A
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_B
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_B _NMOD_POLY_MAT_MULMID_SHORT_LEFT_FAMILY_B
+#endif
+
+static inline int _nmod_poly_mat_mulmid_short_left(int kind, slong s, slong len1, int stored)
+{
+    static const slong a[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_A;
+    static const slong b[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_B;
+    return len1 * s <= a[kind] * s + (stored ? b[kind] / 2 : b[kind]);
+}
+
+/* Exception to the previous rule in _nmod_poly_mat_mulmid_dispatch, for
+   several transforms and p of at most 52 bits (kinds 2 and 3): when dim =
+   cbrt(k m n) is at least NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM and the
+   window ends at nhi <= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI, the
+   products of coefficient matrices are used only for len1 at most
+   NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1: beyond, the evaluation-based
+   routines are faster there, but not for longer windows. The rule for
+   stored transforms ignores this: nmod_poly_mat_mulmid stays faster than
+   them. Measured on one machine only (Sapphire Rapids, 2026-12); to be
+   retuned per machine. */
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM 40
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI 128
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1 4
+#endif
+
+static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, slong len1, slong nhi)
+{
+    return (kind == 2 || kind == 3)
+           && dim >= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_DIM
+           && nhi <= NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_NHI
+           && len1 > NMOD_POLY_MAT_MULMID_SHORT_LEFT_LARGE_LEN1;
+}
+
+/* Beginning of the rule of _nmod_poly_mat_mulmid_dispatch, with machine
+   vectors: pmat1 of size k x m with k, m >= 2 and entries of length len1,
+   at most a quarter of the window, times pmat2 with n columns, goes to
+   FLINT's nmod_poly_mat_mul followed by a truncation (not PML's
+   nmod_poly_mat_multiply, slower for these shapes) when this returns 1,
+   with s = min(k, m, n), nhi the end of the window (after its reduction
+   to len1 + len2 - 1) and the kind as above. Only for len1 <= 16 and nhi
+   >= 256 (FLINT's product was 1.6 to 3.7x slower for windows of 64 and
+   128 in solve_series), with conditions
+   on s, len1 and nhi by family and kind (see the code), including len1 = 1
+   with IFMA above 52 bits.
+   With stored = 1, for nmod_poly_mat_mulmid_precomp_right (stored
+   transforms of pmat2, of size m x n): only when moreover len1 t <= c[kind],
+   with t = min(m, n): FLINT's product costs about k m n products of a
+   polynomial of length len1 by one of length nhi, the stored transforms the
+   transforms of the k m entries of pmat1 and of the k n entries of the
+   result plus k m n pointwise products, so FLINT's product loses as len1
+   and t grow.
+   The rules by family were measured on five machines (2026-12), the bound
+   on nhi and the bound c on one machine only (c extrapolated to the other
+   families); to be retuned per machine. The table c (by kind 0 to 4) can be
+   overridden by defining
+   NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED as a brace initializer.
+   Never for s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM: from about
+   there (INTERPOLATE_MIN_DIM = 60 in FLINT's nmod_poly_mat/mul.c),
+   nmod_poly_mat_mul goes to nmod_poly_mat_mul_interpolate, whose cost is
+   about nhi products of matrices whatever len1. */
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM 60
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED
+# define NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED { 32, 32, 128, 512, 128 }
+#endif
+
+static inline int _nmod_poly_mat_mulmid_short_left_flint(int kind, slong k, slong m, slong n,
+                                                         slong len1, slong nhi, int stored)
+{
+    static const slong c[5] = NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_STORED;
+    const slong s = FLINT_MIN(FLINT_MIN(k, m), n);
+    if (len1 > 16 || nhi < 256 || s < 2
+        || s > NMOD_POLY_MAT_MULMID_SHORT_LEFT_FLINT_MAX_DIM)
+        return 0;
+    if (stored && len1 * FLINT_MIN(m, n) > c[kind])
+        return 0;
+#if PML_NMOD_MAT_MUL_IFMA
+    (void) k; (void) m;
+    switch (kind)
+    {
+        case 4:
+            return len1 <= ((s >= 32) ? 6 : ((s >= 16) ? 8 : 16));
+        case 3:
+            if (s <= 4)
+                return len1 >= 2 || nhi >= 512;
+            if (s <= 8)
+                return len1 >= 8 || (nhi >= 512 && len1 >= 4);
+            return nhi >= 512 && len1 >= 8;
+        case 2:
+            return s <= 8 && (len1 >= 8 || (s <= 4 && (len1 >= 3 || nhi >= 512)));
+        default:
+            return s <= 4 && len1 <= 8 && (len1 >= 2 || nhi >= 512);
+    }
+#elif defined(__aarch64__)
+    switch (kind)
+    {
+        case 4:
+            if (m <= 8 && k >= 2 * m && len1 <= 4)
+                return 0;
+            return (s <= 8) ? (len1 <= 8) : (s <= 16 && len1 <= 4);
+        case 3:
+            return k >= 2 * m && s <= 8 && len1 <= 8;
+        case 2:
+            return len1 >= 8 && (s <= 8 || (len1 >= 16 && s <= 16));
+        default:
+            return k >= 2 * m && s <= 8 && len1 <= 2;
+    }
+#else
+    (void) k; (void) m;
+    return kind == 2 && s <= 8 && (len1 >= 8 || (s <= 4 && len1 >= 4));
+#endif
+}
+
 /* Hermite form helpers */
 void _atomic_solve_pivot_collision_uechelon_rowwise(nmod_poly_mat_t mat, nmod_poly_mat_t other,
                                                     slong pi1, slong pi2, slong j);
@@ -219,40 +440,24 @@ int _nmod_mat_det_solve_lu(ulong * c, nmod_mat_t X, nmod_mat_t A, const nmod_mat
  *   ceil(D / number of points) for interpolants), which is n for one order
  *   and is smaller than the number of columns when few columns have the
  *   largest orders.
- * 2026-11 Values measured with p-approximant_basis (modes leaf, ileaf, orders,
- * interp) on Zen 4, Ice Lake, Cascade Lake and Apple M4, at 30, 50 and 60 bits
- * (m = 16 to 256, n = 1 to m/2, D = m/4 to 32m), with the previous mbasis and
- * mintbasis and the base case at order 32 (see the note below for the current
- * values).
- * Inside pmbasis and pmintbasis, c = 6 was the best of 4, 6, 8, 12, 16 on
- * all twelve machine and modulus pairs (1.02 to 1.04 of the best value on
- * average, 1.04 to 1.09 for 8). For the direct calls, c = 8 is the best of
- * 4, 8, 16 or within 0.03 of it; c = 4 would be better for m = 256 (about
- * 1.2x at D = 4m) and worse for m = 16.
+ * Measured on four machines (2026-11, 30 to 60 bits, m = 16 to 256, with
+ * the previous mbasis and mintbasis): inside pmbasis and pmintbasis, c = 6
+ * was the best value; for the direct calls, c = 8 (c = 4 would be better for
+ * m = 256 and worse for m = 16).
  * TODO a cutoff depending on m for the direct calls; at the smallest orders
- * with n = m/4 to m/2 the leaf can lose (PR table, 2026-11, the four machines,
- * 30 to 60 bits: pmintbasis 64 x 16 at d = 8 down to 0.56x, 32 x 16 at d = 4
- * down to 0.61x, pmbasis 64 x 16 at d = 8 down to 0.72x, all below 2 ms),
- * but n < m/4 would lose more than it saves (at n = m/4 the leaf is 1.07 to
- * 1.52 times faster on average over all orders). */
-/* FIXME NOTE With the rewritten mbasis and mintbasis (2026-11, tune, m = 2 to 64,
- * 31 and 60 bits; Zen 4, Comet Lake, Apple M4, Emerald Rapids VM), the leaf
- * of pmbasis and pmintbasis loses for small m: no leaf for m <= 4, c = 3 for
- * 4 < m < 64 and c = 6 from m = 64 on (the value above, measured up to
- * m = 256) are within 1.5% to 2.6% of the better choice on average on each
- * machine and for pmbasis, pmintbasis, pmintbasis_geometric, against 5% to
- * 13% for c = 6 everywhere.
+ * with n = m/4 to m/2 the leaf can lose, but n < m/4 would lose more than it
+ * saves. */
+/* FIXME NOTE With the rewritten mbasis and mintbasis (2026-11), the leaf of
+ * pmbasis and pmintbasis loses for small m: no leaf for m <= 4, c = 3 for
+ * 4 < m < 64 and c = 6 from m = 64 on.
  * The same cutoff is used when the shift-Popov form is requested
  * (nmod_poly_mat_approximant_basis and nmod_poly_mat_interpolant_basis with
  * POPOV): a Krylov leaf at the top gives it directly, but the Popov step
  * after a first basis is now cheap for most inputs (one constant
- * transformation). Against the cutoff 6 for all m formerly used with POPOV
- * (2026-12, p-approximant_basis leaf with the Popov form, 31 bits, Zen 4,
- * Ice Lake, Cascade Lake, Meteor Lake, Apple M4), the cutoff by m ties with
- * the zero shift and with shifts that leave the pivot degrees balanced, wins
- * at m = 4 (0.97 times the time), and loses with spread shifts (1.08 times
- * on average, up to 25x at m = 16 to 32 with Hermite-like shifts), where a
- * larger cutoff is wanted for both forms: 1.02 times on average.
+ * transformation). The cutoff by m ties with a cutoff 6 for all m with the
+ * zero shift and with shifts that leave the pivot degrees balanced, and
+ * loses with spread shifts (up to 25x at m = 16 to 32 with Hermite-like
+ * shifts), where a larger cutoff is wanted for both forms.
  * TODO a cutoff depending on the shift, for both forms. */
 #ifndef NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF
 # define NMOD_POLY_MAT_PMBASIS_KRYLOV_CUTOFF 6.0
@@ -340,12 +545,8 @@ void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
  * per point: n^2 <= m and 16 n <= m for a modulus of at most
  * NMOD_POLY_MAT_MULMID_COEFFS_BITS bits (see interpolant_basis.c); above,
  * where nmod_mat_mul has no SIMD kernel in FLINT, n = 1 with m >= 32, or
- * n^2 <= m and 64 n <= m. Comes from measurements on 2026-11-16 on 4
- * Intel / AMD / Apple machines. On the residual step alone (2026-11-17, Ice
- * Lake, Cascade Lake, Apple M4; 30, 50, 60 bits; m = 16 to 256, n up to m/8,
- * deg(P1) = n d2 / m and 4 times smaller or larger), this rule takes 1.05 to
- * 1.16 times the time of the better of the two on average (at worst 2.4 to
- * 6.9): the better choice also depends on deg(P1), as in the rule below.
+ * n^2 <= m and 64 n <= m. Measured on four machines (2026-11); the better
+ * choice also depends on deg(P1), as in the rule below.
  * TODO a rule depending on deg(P1) */
 static inline int
 _nmod_poly_mat_evaluate_mul_columns_wanted(slong m, slong n, ulong modulus)
@@ -361,20 +562,11 @@ _nmod_poly_mat_evaluate_mul_columns_wanted(slong m, slong n, ulong modulus)
  * degree deg: the coefficients when n^(3/2) (deg + 1) <= 2 m for a modulus of
  * at most NMOD_POLY_MAT_MULMID_COEFFS_BITS bits, and <= m above.
  *
- * Measured 2026-11, the residual step alone (Ice Lake, Cascade Lake, Apple
- * M4; 30, 50, 60 bits; m = 16 to 256, n up to m/8, d2 = 16 to 8192, deg = n d2 / m
- * and 4 times smaller or larger): this rule takes 1.00 to 1.06 times the time
- * of the better of the two on average (at worst 2.7); the ratio geometric /
- * coefficients fits m^(0.4 to 0.8) / (n^0.95 (deg + 1)^0.65) up to a constant.
- *
- * On the whole of pmintbasis_geometric (PR table, 2026-11-17, same machines,
- * m = 16 to 512), this takes 0.65 to 1.05 times the time of pmintbasis at
- * 30 and 50 bits (median over the orders of each m x n). At 50 bits on x86,
- * where the geometric evaluation takes twice its 30-bit time and the
- * products of coefficients the same, the geometric version is up to 1.8
- * times slower than pmintbasis at the largest orders with few columns (32 x 1
- * at d = 4096), and the constant 3 would be better there (residual step: 1.01
- * instead of 1.03 to 1.06 on average).
+ * Measured on three machines (2026-11). At 50 bits on x86, where the
+ * geometric evaluation takes twice its 30-bit time and the products of
+ * coefficients the same, the geometric version is up to 1.8 times slower
+ * than pmintbasis at the largest orders with few columns, and the constant 3
+ * would be better there.
  * TODO a constant depending on the modulus size and the architecture
  **/
 static inline int
@@ -402,12 +594,8 @@ _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(slong m, slong n,
  *   NMOD_POLY_MAT_MULMID_COEFFS_BITS bits).
  * Returns s, or 0 if a condition fails.
  *
- * Fitted 2026-12-11 on Zen 4, Ice Lake, Cascade Lake and Apple M4 Max, on
- * 1164 shapes of the residual step (30-, 50- and 60-bit primes, block factors
- * 1, 2 and 4): the rule takes 1.10 times the time of the fastest of the three
- * methods on average up to 52 bits and 1.09 above, against 1.51 and 1.64 for
- * the choice between coefficients and evaluations alone. Details in the
- * commit messages that introduced and fitted this rule. */
+ * Fitted on four machines (2026-12); details in the commit messages that
+ * introduced and fitted this rule. */
 #ifndef NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR
 # define NMOD_POLY_MAT_PMINTBASIS_GEOMETRIC_BLOCKS_FACTOR 2
 #endif
@@ -474,21 +662,11 @@ _nmod_poly_mat_krylov_max_order(slong m, slong n, double cutoff)
  * pmintbasis_geometric at oK, the largest order of a Krylov leaf with the
  * default cutoff _nmod_poly_mat_pmbasis_krylov_cutoff(m). A node of order
  * between oK and the threshold otherwise runs the base case on its whole
- * order, whereas splitting it gives Krylov leaves. When the cap applies:
- *   1: with AVX-512 (F and DQ, as FLINT's kernels): 32 n <= m, m >= 64 and
- *      modulus < 2^52;
- *   2: on aarch64: 16 n <= m and m >= 64, or n = 1 and m >= 32;
- *   3: otherwise (x86 without AVX-512, other targets): 16 n <= m, m >= 64;
- *   0: never.
- * Measured (Dec 2026) on Zen 4 and Ice Lake (AVX-512 with IFMA), Cascade
- * Lake (AVX-512 without IFMA), Meteor Lake (AVX2 only) and Apple M4, at the
- * orders where the threshold decides, moduli of 30, 50 and 60 bits (51 to
- * 53 bits for the bound 2^52), as the time over the best of T, T/2, T/4 and
- * min(T, oK); uncapped -> capped, n >= 2: 1.040-1.054 -> 1.008-1.018 on the
- * AVX-512 machines, 1.128 -> 1.014 on Meteor Lake, 1.246 -> 1.023 on the
- * M4. With AVX-512 the uncapped threshold is the best from 2^52 on, which
- * the other two do not show. With n = 1, the cap loses for m < 64 with
- * AVX-512 (1.05 to 1.48 per m) and wins on the M4 (1.35 to 1.69 at 30 bits).
+ * order, whereas splitting it gives Krylov leaves. The cap applies for few
+ * columns and large m, with conditions by target (see the code): with
+ * AVX-512, only below 2^52 (above, the uncapped threshold is the best) and
+ * from m = 64 even for n = 1 (the cap loses for smaller m there). Measured on
+ * five machines (2026-12).
  * Callers with another Krylov cutoff pass their threshold explicitly. */
 #ifndef NMOD_POLY_MAT_PMBASIS_THRESHOLD_CAP
 # if defined(__AVX512F__) && defined(__AVX512DQ__)
@@ -532,12 +710,8 @@ _nmod_poly_mat_pmbasis_threshold_cap(slong thres, slong m, slong n, ulong modulu
  * the threshold is 512/n, at least 32 (it was 32), except 192 for n = 2 (and
  * 512 for n = 0); then capped by _nmod_poly_mat_pmbasis_threshold_cap.
  *
- * TODO provisional, to be re-tuned more thoroughly
- * Some notes: Measured on a Xeon (Emerald Rapids) VM, with the Krylov
- * leaf off, m = 2 to 64, n = 1 to 3m/4, orders 128 to 2500, moduli of 31
- * and 60 bits: 1.04 times the time with the best threshold among 16 to 512
- * on average, at most 1.45 (32: 1.58 on average, at most 3.7). Provisional,
- * to be measured on other machines; the best value also grows with the
+ * Measured on one machine only (Emerald Rapids VM), with the Krylov leaf
+ * off; to be retuned per machine: the best value also grows with the
  * modulus (384/n at 31 bits, 768/n at 60 bits). */
 static inline slong
 _nmod_poly_mat_pmbasis_threshold(slong m, slong n, ulong modulus)
@@ -553,10 +727,8 @@ _nmod_poly_mat_pmbasis_threshold(slong m, slong n, ulong modulus)
 
 /* The number of points up to which pmintbasis calls mintbasis directly, for
  * m x n matrices E_k modulo `modulus`: 1024/n, at least 32 and at most 512,
- * except 128 for m <= 2 and 256 for m = 3 (same measurements as above: 1.04
- * times the best threshold on average, at most 1.6; 32: 1.59 on average, at
- * most 4.0); then capped by _nmod_poly_mat_pmbasis_threshold_cap.
- * Provisional. */
+ * except 128 for m <= 2 and 256 for m = 3; then capped by
+ * _nmod_poly_mat_pmbasis_threshold_cap. Same measurements as above. */
 static inline slong
 _nmod_poly_mat_pmintbasis_threshold(slong m, slong n, ulong modulus)
 {
@@ -571,9 +743,8 @@ _nmod_poly_mat_pmintbasis_threshold(slong m, slong n, ulong modulus)
 
 /* The same for pmintbasis_geometric, whose recursion costs less (the
  * residual by evaluation at geometric points): the threshold of pmbasis
- * (capped as above), and at most 128 for m <= 4 (same measurements: 1.04
- * times the best threshold on average, at most 1.35; 32: 1.46 on average, at
- * most 3.8). Provisional. */
+ * (capped as above), and at most 128 for m <= 4. Same measurements as
+ * above. */
 static inline slong
 _nmod_poly_mat_pmintbasis_geometric_threshold(slong m, slong n, ulong modulus)
 {
@@ -616,11 +787,9 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas, slong * shift,
 
 /* close orders: pmbasis on the input raised to the largest order when
  * n dmax <= (1 + eps) D, eps = NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK
- * (never if eps is negative). 2026-11 measurements (Zen 4, Ice Lake, Cascade
- * Lake, Apple M4; 30, 50, 60 bits): 0.25 is the best of -1, 0.25, 0.5, 1 on
- * average; with two distinct orders (d, d, d/2, d/2: n dmax = 1.33 D), the
- * split gives two pmbasis calls and eps must be at most 0.25, while many
- * distinct orders (m/2 columns in [d/4, d]: 1.6 D) prefer eps = 1.
+ * (never if eps is negative). Measured on four machines (2026-11): with two
+ * distinct orders, the split gives two pmbasis calls and eps must be at most
+ * 0.25, while many distinct orders prefer eps = 1.
  * TODO a slack depending on the number of distinct orders */
 #ifndef NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK
 # define NMOD_POLY_MAT_APPROXIMANT_BASIS_ORDER_SLACK 0.25
@@ -695,11 +864,7 @@ void _nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * shift,
 #endif
 /* the spread value is for the moduli where nmod_mat_mul has its fast
  * kernel: up to 52 bits with the IFMA kernel (FLINT's nmod_mat_mul_u52),
- * up to 32 bits otherwise. Above, the spread value made the (0, 1, ...,
- * m-1) shift 1.02 to 1.10 of the best variant in geometric mean instead of
- * 1.01 to 1.04 (timings of Dec 2026: six machines at 60 bits, two without
- * IFMA at 40 and 50 bits); below, CUTOFF made it 1.08 to 1.15 instead of
- * 1.02 to 1.04 */
+ * up to 32 bits otherwise (measured on six machines, 2026-12) */
 #ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS
 # if PML_NMOD_MAT_MUL_IFMA
 #  define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS 52
@@ -753,9 +918,8 @@ void _nmod_poly_mat_relation_basis_popov(nmod_poly_mat_t P,
 
 /* Bound on the simple transformations of ::_nmod_poly_mat_relation_basis_popov
  * for m x m bases with D conditions: c m^2 D log2(D/m + 2), against a second
- * basis. Provisional (Sapphire Rapids VM, 31 bits, rank-deficient approximant
- * inputs, m = 3 to 32, D = 128 to 16384: with c = 4, the whole call is within
- * 1.7% of the better choice on average, worst 1.41x). */
+ * basis. Measured on one machine only (Sapphire Rapids VM, 31 bits); to be
+ * retuned per machine. */
 #ifndef NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF
 # define NMOD_POLY_MAT_RELATION_BASIS_POPOV_SIMPLE_CUTOFF 4.0
 #endif
@@ -786,7 +950,7 @@ _nmod_poly_mat_relation_basis_popov_max_ops(slong m, slong D)
  * The routines below are correct for any operands, but efficient only with
  * the long operand on their side. For a long vector, they use several times
  * the memory of FLINT's nmod_poly_mat_mul, which the dispatcher calls
- * otherwise (3 to 7 times on the few shapes measured, 2026-12). */
+ * otherwise. */
 
 /* res = pmat1 * pmat2 by slices of length d >= 1 of the columns of pmat2,
  * whose entries have length at most len2: one product of pmat1 by the
@@ -935,17 +1099,9 @@ _nmod_poly_mat_mulmid_reduce_operands(slong * k1, slong * h1, slong * k2, slong 
  * NMOD_POLY_MAT_MULMID_SLICES_LOW_VIA_MUL (1), and for all windows if
  * NMOD_POLY_MAT_MULMID_SLICES_VIA_MUL (0); form (a) otherwise.
  *
- * Fitted 2026-12-11 on Zen 4 and Ice Lake (with the IFMA kernel of
- * nmod_mat_mul), Cascade Lake and Apple M4 Max (without), one thread,
- * 30-, 50- and 60-bit primes, about 9400 products and 6900 middle products
- * per machine. Time of the rule's choice over the fastest variant, geometric
- * mean per machine and modulus: 1.06 to 1.12 for products, 1.13 to 1.20 for
- * middle products (1.34 on Cascade Lake at 50 bits). Shapes taken by the
- * slices but more than 1.25 times slower than without: 63 of 4073 products,
- * 38 of 2033 middle products. Threads are not taken into account: at 4
- * threads, up to 52 bits, the gain of the slices drops from 3.5x to 2.0x
- * (products) and from 3.2x to 1.7x (middle products). Details, and the first
- * rule (fitted on one machine), in the commit messages.  */
+ * Fitted on four machines (2026-12), one thread; threads are not taken
+ * into account, and the gain of the slices drops with them. Details, and
+ * the first rule (fitted on one machine), in the commit messages. */
 #ifndef NMOD_POLY_MAT_SLICES_LENGTH_FACTOR
 # define NMOD_POLY_MAT_SLICES_LENGTH_FACTOR 2
 #endif
@@ -1213,6 +1369,25 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
                                                        const void * pre, slong nhi);
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(void * pre);
 
+/* Wrapped products (see _nmod_poly_mat_mul_wrap_sd_fft_direct in
+ * nmod_poly_mat_multiply.h): the transform length L = 2^max(4, clog2(N)),
+ * the smallest power of two at least max(N, 16), for N >= 1 */
+static inline slong _nmod_poly_mat_wrap_length(slong N)
+{
+    /* FLINT_BIT_COUNT(N - 1) = ceil(log2(N)) for N >= 1 */
+    return WORD(1) << FLINT_MAX(4, (slong) FLINT_BIT_COUNT((ulong) N - 1));
+}
+
+/* Same as _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_init, for the
+ * wrapped product at N (window [0, N) of the cyclic product modulo x^L - 1;
+ * the entries of B and of the left operands may be longer than L, their
+ * lengths are bounded by lenB and lenA); the products are computed by
+ * _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right with nhi <= N. Returns
+ * NULL in the same cases (except that N may exceed lenA + lenB - 1). */
+void * _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(const nmod_poly_mat_t B,
+                                                                slong lenA, slong lenB,
+                                                                slong N, ulong maxbytes);
+
 /* ------------------------------------------------------------------------ */
 /* middle products of the fft_small based multiplications                   */
 /* ------------------------------------------------------------------------ */
@@ -1251,6 +1426,177 @@ static inline int _pml_fft_small_single_transform(ulong modn, ulong depth,
     return flint_mpn_cmp_ui_2exp(crt_data_prod_primes(R->crts),
                                  R->crts[0].coeff_len,
                                  len_bound, 2 * modbits) >= 0;
+}
+
+/* the kind of the rule of _nmod_poly_mat_mulmid_dispatch (mulmid.c), for
+   a product with inner dimension `inner` of operands of lengths len1 and
+   len2: 0, 1: a single transform, p of at most 32 bits or more; several
+   transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS bits, 3: at
+   most 52 bits, 4: more */
+static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1, slong len2)
+{
+    const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
+    if (_pml_fft_small_single_transform(modn, FLINT_BIT_COUNT((ulong) (len1 + len2 + 2)),
+                                        (ulong) inner * FLINT_MIN(len1, len2)))
+        return (modbits <= 32) ? 0 : 1;
+    return (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS) ? 2 : ((modbits <= 52) ? 3 : 4);
+}
+
+/*
+    Choice of _nmod_poly_mat_sub_mul_wrap (mulmid.c) between the wrapped
+    product (cyclic transforms of length L = _nmod_poly_mat_wrap_length(N))
+    and the low product (Q B) mod x^N of nmod_poly_mat_mulmid, for Q of size
+    k x m with entries of length at most lenQ and B of size m x n with
+    entries of length at most lenB; fixed = 1 for a fixed B with stored
+    transforms (_nmod_poly_mat_sub_mul_wrap_precomp_init, k unknown). The
+    low product truncates its operands at N, so its transforms have length
+    about lq + lb - 1, with lq = min(lenQ, N) and lb = min(lenB, N), against
+    L for the wrapped product, which is never chosen when lq + lb - 1 <= L.
+    Otherwise:
+    - fixed B: when lq >= 4 and lq r >= N, r = m
+      NMOD_POLY_MAT_WRAP_FIXED_RATIO (for shorter Q and few rows of B, the
+      products without stored transforms are faster);
+    - never when the low product goes to FLINT's product for a very short
+      left operand (_nmod_poly_mat_mulmid_short_left_flint);
+    - not below N = NMOD_POLY_MAT_WRAP_MIN_N, where the low product uses
+      other routines than the fft_small transforms;
+    - thin shapes (one row, k = 1, one column, n = 1, or m = 1): only when
+      lq r >= N, r = NMOD_POLY_MAT_WRAP_THIN_RATIO = 4, with IFMA and kind 3
+      (below) r = 2 for several rows, 1 for one row: there the low
+      product uses products of polynomials, of coefficient matrices or the
+      Vandermonde routines, whose cost grows with lq, and beats the wrapped
+      product for Q short against N;
+    - one row (k = 1): when lq > NMOD_POLY_MAT_WRAP_ROW_LEN, or lq equal to
+      it and m at least 8 (4 for moduli above 32 bits): below, the low
+      product of one row goes to products of polynomials (see
+      _nmod_poly_mat_mulmid_row_naive);
+    - several rows: when lq >= T, with s = min(k, m) and T depending on the
+      kind of the low product (_nmod_poly_mat_mulmid_kind): T = 6 (for s
+      >= 16: 4 with IFMA, 6 otherwise, NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG) for
+      a single transform above 32 bits (kind 1) and above 52 bits (kind 4),
+      T = max(NMOD_POLY_MAT_WRAP_SHORT_LEN, 2 s) for a single transform up
+      to 32 bits (kind 0) and several ones up to
+      PML_NMOD_MAT_MUL_SMALL_BITS bits (kind 2), T = max(2
+      NMOD_POLY_MAT_WRAP_SHORT_LEN, 8 s) up to 52 bits (kind 3, with IFMA:
+      there the low products by sd_fft_matmul or the Vandermonde routines,
+      on nmod_mat_mul with IFMA, are faster than the wrapped product of
+      sd_fft_direct up to Q about as long as N for s = 16..32);
+      and for N < 32 only for moduli above 32 bits or m <= 4, and m >= 2.
+    The thin shapes and the families were measured on five machines
+    (2026-12), the rest on one machine only (Sapphire Rapids, 2026-12),
+    including NMOD_POLY_MAT_WRAP_FIXED_RATIO and the moduli with a direct
+    (single-prime) transform; to be retuned per machine.
+*/
+#ifndef NMOD_POLY_MAT_WRAP_MIN_N
+# define NMOD_POLY_MAT_WRAP_MIN_N 16
+#endif
+
+#ifndef NMOD_POLY_MAT_WRAP_FIXED_RATIO
+# define NMOD_POLY_MAT_WRAP_FIXED_RATIO 8
+#endif
+
+#ifndef NMOD_POLY_MAT_WRAP_ROW_LEN
+# define NMOD_POLY_MAT_WRAP_ROW_LEN 64
+#endif
+
+#ifndef NMOD_POLY_MAT_WRAP_SHORT_LEN
+# define NMOD_POLY_MAT_WRAP_SHORT_LEN 12
+#endif
+
+#ifndef NMOD_POLY_MAT_WRAP_SHORT_LEN_LARGE
+# define NMOD_POLY_MAT_WRAP_SHORT_LEN_LARGE 6
+#endif
+
+/* Constants by family: FLINT's IFMA kernel of nmod_mat_mul, aarch64, other
+   x86 (same values for the last two: the measurements did not separate
+   them):
+   - NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG: the threshold of kinds 1 and 4 for s
+     >= 16 (NMOD_POLY_MAT_WRAP_SHORT_LEN_LARGE below);
+   - NMOD_POLY_MAT_WRAP_THIN_RATIO, NMOD_POLY_MAT_WRAP_THIN_RATIO_K3 and
+     NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW: the ratio r of the condition lq r
+     >= N on thin shapes, for kind 3 with several rows or one row for the
+     last two (without IFMA, kind 3 is treated as kind 4). */
+#if PML_NMOD_MAT_MUL_IFMA
+# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 2
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 1
+#elif defined(__aarch64__)
+# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 6
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 4
+#else
+# define _NMOD_POLY_MAT_WRAP_FAMILY_BIG 6
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3 4
+# define _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW 4
+#endif
+#ifndef NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG
+# define NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG _NMOD_POLY_MAT_WRAP_FAMILY_BIG
+#endif
+#ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO _NMOD_POLY_MAT_WRAP_FAMILY_THIN
+#endif
+#ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO_K3
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3 _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3
+#endif
+#ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW
+# define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW _NMOD_POLY_MAT_WRAP_FAMILY_THIN_K3_ROW
+#endif
+
+static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
+                                             slong lenQ, slong lenB, slong N,
+                                             ulong modn, int fixed)
+{
+    const slong lq = FLINT_MIN(lenQ, N);
+    const slong lb = FLINT_MIN(lenB, N);
+    const int small = (FLINT_BIT_COUNT(modn) <= 32);
+
+    if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
+        return 0;
+    if (fixed)
+        return (lq >= 4 && NMOD_POLY_MAT_WRAP_FIXED_RATIO * m * lq >= N);
+    if (N < NMOD_POLY_MAT_WRAP_MIN_N)
+        return 0;
+
+    const slong s = FLINT_MIN(k, m);
+    int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
+    if (k >= 2 && m >= 2 && 4 * lq <= N
+        && _nmod_poly_mat_mulmid_short_left_flint(kind, k, m, n, lq, N, 0))
+        return 0;
+#if !PML_NMOD_MAT_MUL_IFMA
+    if (kind == 3)
+        kind = 4;   /* not measured */
+#endif
+    /* thin shapes: one row, one column, or m = 1 */
+    if (FLINT_MIN(s, n) == 1)
+    {
+        const slong r = (kind != 3) ? NMOD_POLY_MAT_WRAP_THIN_RATIO
+                        : ((k == 1) ? NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW
+                                    : NMOD_POLY_MAT_WRAP_THIN_RATIO_K3);
+        if (lq * r < N)
+            return 0;
+    }
+    if (k == 1)
+        return (lq > NMOD_POLY_MAT_WRAP_ROW_LEN
+                || (lq == NMOD_POLY_MAT_WRAP_ROW_LEN && m >= (small ? 8 : 4)));
+    {
+        /* short Q, several rows: the low product (see above) */
+        slong t;
+        if (kind == 2 || kind == 0)
+            t = FLINT_MAX(NMOD_POLY_MAT_WRAP_SHORT_LEN, 2 * s);
+        else if (kind == 3)
+            t = FLINT_MAX(2 * NMOD_POLY_MAT_WRAP_SHORT_LEN, 8 * s);
+        else
+            t = (s >= 16) ? NMOD_POLY_MAT_WRAP_SHORT_LEN_BIG
+                          : NMOD_POLY_MAT_WRAP_SHORT_LEN_LARGE;
+        if (lq < t)
+            return 0;
+    }
+    if (N < 32 && (m == 1 || (small && m > 4)))
+        return 0;
+    return 1;
 }
 
 /*

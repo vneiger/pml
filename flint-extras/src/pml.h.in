@@ -33,6 +33,7 @@ extern "C" {
 #define __PML_RELEASE __PML_RELEASE_NUM(__PML_VERSION, __PML_VERSION_MINOR, __PML_VERSION_PATCHLEVEL)
 
 #if PML_WANT_ASSERT
+# include <assert.h>
 # define PML_ASSERT(param) assert(param)
 #else
 # define PML_ASSERT(param)

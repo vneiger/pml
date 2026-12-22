@@ -135,8 +135,10 @@ slong _nmod_poly_mat_row_basis_weak_popov(nmod_poly_mat_t rbas,
  * degree property gives `deg(C[i,j]) <= a[i] - d[j]`. Let `J` be `r` columns
  * such that the `shift`-leading matrix of `R` restricted to `J` is
  * invertible; then `C = pmat[:,J] * R[:,J]^{-1}`, which is computed as a
- * power series in `1/x` (that is, at infinity) truncated at order `max(a) -
- * min(d) + 1`, by Newton iteration for the inverse.
+ * power series in `1/x` (that is, at infinity) truncated at order at most
+ * `max(a) - min(d) + 1`: this is the quotient of the division of `pmat` by
+ * `R`, see ::nmod_poly_mat_divrem_right_row_reduced (one call to
+ * ::nmod_poly_mat_solve_series).
  *
  * Returns 0 if `R` is not `shift`-reduced (or has a zero row), or if `check`
  * is nonzero and `pmat != C * R` (meaning that `pmat` is not in the row span
@@ -147,9 +149,10 @@ slong _nmod_poly_mat_row_basis_weak_popov(nmod_poly_mat_t rbas,
  *
  * Size of the integers (see @ref IntegerSizes): it is assumed that `|shift[k]|
  * + max(deg(pmat), deg(R)) <= WORD_MAX / 8` for all `k`. This ensures that
- * the shifted degrees `a` and `d`, their differences, the reversal bounds,
- * and the truncation order `max(a) - min(d) + 1` (at most `WORD_MAX / 2`, as
- * required by ::_nmod_poly_mat_inv_series), are computed without overflow. */
+ * the shifted degrees `a` and `d`, their differences, and the truncation
+ * order `max(a) - min(d) + 1` are computed without overflow, and implies the
+ * condition of ::nmod_poly_mat_divrem_right_row_reduced (`|d[j]|`,
+ * `|shift[k]|`, `deg(pmat)` and `deg(R)` are at most `WORD_MAX / 8`). */
 int nmod_poly_mat_row_basis_left_factor(nmod_poly_mat_t lfac,
                                         const nmod_poly_mat_t pmat,
                                         const nmod_poly_mat_t rbas,
