@@ -19,16 +19,9 @@
     basis (LU) saves the transformation G, whose cost is about r^3
     whatever m is, but its final step is two triangular solves with m
     right-hand sides instead of one product: it pays off unless m is large
-    compared with D. Measured with uniform shift, Hermite-Pade (one
-    nilpotent block) and dense M, D = 64 to 1024 (Krylov tuning kit, Nov
-    2026, Zen 4, Ice Lake, Cascade Lake, Apple M4), LU relative to TRACK:
-    0.32 to 0.97 for m <= D / 2; for m = D, 0.77 to 1.04 below 2^32, 0.60
-    to 0.85 at 60 bits, and at 50 bits 0.91 to 1.21 for D <= 256 and 0.77
-    to 1.00 for D >= 512 on x86, 0.69 to 0.83 on the M4; for m = 2 D, 0.94
-    to 1.59 below 2^52 except 0.88 to 0.99 on the M4 at 50 bits, and 0.70
-    to 1.03 at 60 bits; for m = 4 D, 1.06 to 2.13 below 2^52 and 0.79 to
-    1.31 at 60 bits. The aarch64 rule between 2^32 and 2^52 comes from the
-    M4 alone.
+    compared with D. Measured on four machines (2026-11: Zen 4, Ice Lake,
+    Cascade Lake, Apple M4), D = 64 to 1024; the aarch64 rule between 2^32
+    and 2^52 comes from the M4 alone.
 */
 static int
 _krylov_kernel_lu_wanted(slong m, slong D, nmod_t mod)

@@ -132,6 +132,42 @@ TEST_FUNCTION_START(nmod_poly_mat_degree_det_bound, state)
             result = result && (sum == res);
         }
 
+        /* dual potentials: the shifted degree of each nonzero entry is at
+         * most rpot[i] + cpot[j], with equality on the map, and the
+         * potentials of the rows (m > n) or columns (m < n) outside the map
+         * are zero */
+        if (result && has_map)
+        {
+            slong * rpot = flint_malloc(FLINT_MAX(1, m) * sizeof(slong));
+            slong * cpot = flint_malloc(FLINT_MAX(1, n) * sizeof(slong));
+            result = (_nmod_poly_mat_degree_det_bound_potentials(rpot, cpot, assign, A, sh,
+                                                                 orient) == res);
+            for (slong ii = 0; result && ii < m; ii++)
+                for (slong jj = 0; result && jj < n; jj++)
+                {
+                    const slong w = _ddbtest_weight(A, sh, rowwise, ii, jj);
+                    if (w != WORD_MIN && w > rpot[ii] + cpot[jj])
+                        result = 0;
+                }
+            for (slong b = 0; b < N; b++)
+                used[b] = 0;
+            for (slong a = 0; result && a < k; a++)
+            {
+                const slong ii = (m >= n) ? assign[a] : a;
+                const slong jj = (m >= n) ? a : assign[a];
+                used[assign[a]] = 1;
+                if (_ddbtest_weight(A, sh, rowwise, ii, jj) != rpot[ii] + cpot[jj])
+                    result = 0;
+            }
+            for (slong b = 0; result && b < N; b++)
+                if (!used[b] && ((m >= n) ? rpot[b] : cpot[b]) != 0)
+                    result = 0;
+            if (!result)
+                flint_printf("FAIL: potentials\n");
+            flint_free(rpot);
+            flint_free(cpot);
+        }
+
         if (!result)
             TEST_FUNCTION_FAIL("m = %wd, n = %wd, rowwise = %d, result %wd, expected %wd\n",
                                m, n, rowwise, res, expected);

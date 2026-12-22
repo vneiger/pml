@@ -22,6 +22,8 @@
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_row_basis.h"
+#include "nmod_poly_mat_division.h"
+#include "impl.h"  /* for views */
 
 /* In the general interface, a matrix with more than ROW_BASIS_TALL_RATIO
  * times as many rows as columns is processed by blocks of rows */
@@ -629,42 +631,9 @@ int nmod_poly_mat_row_basis_left_factor(nmod_poly_mat_t lfac,
     if ((slong) nmod_poly_mat_row_degree(d, R, s) != r)
         res = 0;
 
-    /* J: r columns such that the s-leading matrix L of R satisfies L[:,J]
-     * invertible; L[j,k] = coefficient of degree d[j] - s[k] of R[j,k];
-     * inv0 = L[:,J]^{-1} */
-    slong * J = FLINT_ARRAY_ALLOC(n, slong);
-    nmod_mat_t inv0;
-    nmod_mat_init(inv0, r, r, mod);
-    if (res)
-    {
-        nmod_mat_t LT;
-        nmod_mat_init(LT, n, r, mod);
-        for (slong j = 0; j < r; j++)
-            for (slong k = 0; k < n; k++)
-            {
-                const nmod_poly_struct * f = nmod_poly_mat_entry(R, j, k);
-                const slong e = d[j] - s[k];
-                if (e >= 0 && e < f->length)
-                    nmod_mat_entry(LT, k, j) = f->coeffs[e];
-            }
-        if (nmod_mat_lu(J, LT, 0) != r)
-            res = 0;  /* R is not s-reduced */
-        else
-        {
-            /* LT[J,:] = L[:,J]^T, whose inverse is the transpose of inv0 */
-            nmod_mat_t tmp;
-            nmod_mat_init(tmp, r, r, mod);
-            _inverse_from_lu(tmp, LT, r);
-            nmod_mat_transpose(inv0, tmp);
-            nmod_mat_clear(tmp);
-        }
-        nmod_mat_clear(LT);
-    }
-
-    /* a = rdeg_s(pmat), zero rows getting min(s) - 1 (they are zero in the
-     * reversals below, whatever their bound); sigma = max(a) - min(d) + 1,
-     * where the maximum of a is reached on a nonzero row if pmat is nonzero
-     * (sigma stays WORD_MIN if pmat is zero) */
+    /* a = rdeg_s(pmat), zero rows getting min(s) - 1; sigma = max(a) -
+     * min(d) + 1, where the maximum of a is reached on a nonzero row if pmat
+     * is nonzero (sigma stays WORD_MIN if pmat is zero) */
     slong * a = FLINT_ARRAY_ALLOC(m, slong);
     slong sigma = WORD_MIN;
     if (res && nmod_poly_mat_row_degree(a, pmat, s) > 0)
@@ -686,62 +655,19 @@ int nmod_poly_mat_row_basis_left_factor(nmod_poly_mat_t lfac,
             res = 0;
     }
 
-    if (res && sigma > 0)
+    if (res)
     {
-        /* reversed matrices, as power series in y = 1/x (see
-         * nmod_poly_mat_reverse_trunc), restricted to the columns J:
-         *   Rt = diag(x^-d) * R[:,J] * diag(x^s_J)
-         *   At = diag(x^-a) * pmat[:,J] * diag(x^s_J)
-         * and Ct = diag(x^-a) * C * diag(x^d) satisfies Ct * Rt = At,
-         * where Rt(0) = L[:,J] is invertible and Ct[i,j] has degree at most
-         * a[i] - d[j] in y; the reversals are truncated at order sigma */
-        nmod_poly_mat_t Rt, At, X, Ct;
-        nmod_poly_mat_init(Rt, r, r, mod);
-        nmod_poly_mat_init(At, m, r, mod);
-        nmod_poly_mat_init(X, r, r, mod);
-        nmod_poly_mat_init(Ct, m, r, mod);
-
-        {
-            slong * ms = FLINT_ARRAY_ALLOC(n, slong);
-            for (slong k = 0; k < n; k++)
-                ms[k] = -s[k];
-            nmod_poly_mat_t Rrev, Arev;
-            nmod_poly_mat_init(Rrev, r, n, mod);
-            nmod_poly_mat_init(Arev, m, n, mod);
-            nmod_poly_mat_reverse_trunc(Rrev, R, d, ms, sigma);
-            nmod_poly_mat_reverse_trunc(Arev, pmat, a, ms, sigma);
-            for (slong l = 0; l < r; l++)
-            {
-                for (slong j = 0; j < r; j++)
-                    nmod_poly_swap(nmod_poly_mat_entry(Rt, j, l), nmod_poly_mat_entry(Rrev, j, J[l]));
-                for (slong i = 0; i < m; i++)
-                    nmod_poly_swap(nmod_poly_mat_entry(At, i, l), nmod_poly_mat_entry(Arev, i, J[l]));
-            }
-            nmod_poly_mat_clear(Rrev);
-            nmod_poly_mat_clear(Arev);
-            flint_free(ms);
-        }
-
-        /* X = Rt^{-1} mod y^sigma, with Rt(0) = L[:,J] */
-        _nmod_poly_mat_inv_series(X, Rt, inv0, sigma);
-        nmod_poly_mat_mulmid(Ct, At, X, 0, sigma);
-
-        /* C = diag(x^a) * Ct(1/x) * diag(x^-d): C[i,j] is the reverse of
-         * Ct[i,j] with respect to the bound a[i] - d[j] (zero if this bound
-         * is negative) */
-        slong * md = FLINT_ARRAY_ALLOC(r, slong);
-        for (slong j = 0; j < r; j++)
-            md[j] = -d[j];
+        /* C = polynomial part of pmat[:,J] R[:,J]^{-1}, for r columns J such
+         * that the s-leading matrix of R restricted to J is invertible: this
+         * is the quotient of the division of pmat by R, which is s-row
+         * reduced of full row rank (see nmod_poly_mat_divrem_right_row_reduced;
+         * it computes the expansion in 1/x at order at most sigma, with the
+         * bound a[i] - d[j] on the degree of C[i,j]); it returns 0 if R is
+         * not s-reduced */
         nmod_poly_mat_t C;
         nmod_poly_mat_window_init(C, lfac, 0, 0, m, r);
-        nmod_poly_mat_reverse_trunc(C, Ct, a, md, -1);
+        res = nmod_poly_mat_divrem_right_row_reduced(C, NULL, pmat, R, s);
         nmod_poly_mat_window_clear(C);
-        flint_free(md);
-
-        nmod_poly_mat_clear(Rt);
-        nmod_poly_mat_clear(At);
-        nmod_poly_mat_clear(X);
-        nmod_poly_mat_clear(Ct);
     }
 
     if (res && check)
@@ -756,8 +682,6 @@ int nmod_poly_mat_row_basis_left_factor(nmod_poly_mat_t lfac,
     }
 
     flint_free(a);
-    nmod_mat_clear(inv0);
-    flint_free(J);
     flint_free(d);
     nmod_poly_mat_window_clear(R);
     flint_free(s);

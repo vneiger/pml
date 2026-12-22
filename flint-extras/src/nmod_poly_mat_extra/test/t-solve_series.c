@@ -119,11 +119,12 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         const int full = n_randint(state, 2);
         /* solver, leaf width (nonpositive: default), stored transforms for the
          * divide and conquer or dot products for the basecase (-1: default),
-         * method of the general interface (-1: the rule) */
+         * method of the general interface (-1: the rule, 3: truncated inverse
+         * and one product) */
         const int which = n_randint(state, 4);
         const slong base = (n_randint(state, 4) == 0) ? 0 : 1 + n_randint(state, 40);
         const int precomp = (int) n_randint(state, 3) - 1;
-        const int method = (int) n_randint(state, 4) - 1;
+        const int method = (int) n_randint(state, 5) - 1;
 
         nmod_poly_mat_t A, B, X, Y, Z;
         nmod_poly_mat_init(A, m, m, prime);

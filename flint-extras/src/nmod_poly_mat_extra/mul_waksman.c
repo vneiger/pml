@@ -42,7 +42,7 @@ void nmod_poly_mat_mul_waksman(nmod_poly_mat_t C, const nmod_poly_mat_t A,  cons
         return;
     }
 
-    half = (mod+1) >> 1; // 1/2
+    half = (mod >> 1) + 1; // 1/2 (mod+1 overflows for mod = UWORD_MAX)
 
     nmod_poly_init(val0, mod);
     nmod_poly_init(val1, mod);

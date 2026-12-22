@@ -74,6 +74,10 @@
  * - np = 3: d^2 m >= 256 and d m >= 32.
  * \todo thresholds and factor measured on one machine only (tuning PR)
  *
+ * With the automatic choice, a lifting with a single iteration (order at
+ * least prec) does not store transforms (see the caller): they would be used
+ * only once.
+ *
  * precomp: 0 or 1 to force the choice (1: when stored transforms are
  * available, i.e. with PML_HAVE_MACHINE_VECTORS), -1 for the rule above. */
 static int _dixon_use_precomp(ulong modn, slong m, slong n, slong lenA,
@@ -161,7 +165,7 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
      * and longer orders amortize this, see nmod_poly_mat_solve_series_dixon
      * in nmod_poly_mat_linsolve.h */
     slong N = 0;
-    const int use_precomp = _dixon_use_precomp(A->modulus, m, n, lenA, precomp, &N);
+    int use_precomp = _dixon_use_precomp(A->modulus, m, n, lenA, precomp, &N);
     if (order <= 0)
     {
         if (use_precomp)
@@ -174,6 +178,13 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
     }
     if (order > prec)
         order = prec;
+
+    /* one iteration (order == prec): the transforms of C would be used by a
+     * single product and those of A by none, so that storing them only costs;
+     * the plain middle product also chooses its algorithm (e.g. for many
+     * rows), which the stored transforms do not */
+    if (order == prec && precomp < 0)
+        use_precomp = 0;
 
     nmod_poly_mat_t C;
     nmod_poly_mat_init(C, m, m, A->modulus);

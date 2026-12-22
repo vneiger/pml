@@ -21,7 +21,9 @@
 /*--------------------------------------------------------------*/
 int one_test_nmod_poly_mat_mul_waksman(ulong bits, ulong m, ulong n, ulong p, ulong len, flint_rand_t state)
 {
-    ulong prime = (bits == 2) ? 3 : n_randprime(state, bits, 1);
+    /* bits == FLINT_BITS + 1: largest odd modulus (not a prime), for which
+     * mod + 1 overflows */
+    ulong prime = (bits == 2) ? 3 : (bits > FLINT_BITS) ? UWORD_MAX : n_randprime(state, bits, 1);
 
     nmod_poly_mat_t A, B, C1, C2;
 
@@ -54,7 +56,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_waksman, state)
 
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
-        ulong bits = 2 + n_randint(state, 63);
+        ulong bits = (n_randint(state, 10) == 0) ? FLINT_BITS + 1 : 2 + n_randint(state, 63);
         ulong m = 1 + n_randint(state, 30);
         ulong n = 1 + n_randint(state, 30);
         ulong p = 1 + n_randint(state, 30);

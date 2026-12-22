@@ -63,15 +63,10 @@
 
 #include "nmod_poly_mat_row_basis.h"
 
+#include "nmod_poly_mat_division.h"
+
 
 // TODO implem + doc
 //slong nmod_poly_mat_linsolve_mulders_storjohann(nmod_poly_mat_t mat);
-
-/** TODO: Other todos
- *  \todo algorithm for modular composition / charpoly mod
- *  \todo row reduction as in GJV (and via kernel?)
- *  \todo triangularization / Hermite
- */
-
 
 #endif // NMOD_POLY_MAT_EXTRA_H

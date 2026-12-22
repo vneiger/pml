@@ -70,7 +70,17 @@ extern "C" {
  *  - otherwise, ::nmod_poly_mat_solve_series_divconquer if `prec n` is at most
  *  3 times `m d` (that is, when the precision is not much larger than the
  *  degree, or for few rows), and ::nmod_poly_mat_solve_series_dixon with its
- *  default order beyond.
+ *  default order beyond;
+ *  - for `prec` at most a few times `d` (e.g. the quotient of a division
+ *  with remainder), the rule is adapted: a larger bound for the basecase with
+ *  moduli above 52 bits, and for `n <= m` with moduli of 33 to 52 bits when
+ *  FLINT multiplies matrices with AVX-512 IFMA; the divide and conquer for
+ *  `m >= 32`, `d <= 8` and `n >= m/4` (above 52 bits); and for `n >= m` and
+ *  `prec <= 2 (d + 1)` the truncated inverse at order `prec`
+ *  (::nmod_poly_mat_inv_series) followed by one product, when `n >= 4 m`,
+ *  `d >= 64` and `m d` is a few hundreds or more, or when `d` is a few
+ *  hundreds or more and `m <= 4` or the modulus is above 52 bits (thresholds
+ *  measured on one machine only, to be retuned).
  *
  * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
  * aliasing, return value, coefficients used).
@@ -91,10 +101,12 @@ int nmod_poly_mat_solve_series(nmod_poly_mat_t X,
 /** Same as ::nmod_poly_mat_solve_series, with the algorithm given by
  * `method` instead of the rule: 0 for ::nmod_poly_mat_solve_series_basecase,
  * 1 for ::nmod_poly_mat_solve_series_divconquer, 2 for
- * ::nmod_poly_mat_solve_series_dixon with its default order, and a negative
- * value for the rule. The cases settled before the rule (`m = 1`, `A`
- * constant modulo `x^prec`, no row in `B`) do not depend on `method`. An
- * exception is thrown if `method` is larger than 2. For tests and profiles. */
+ * ::nmod_poly_mat_solve_series_dixon with its default order, 3 for the
+ * truncated inverse of `A` at order `prec` (::nmod_poly_mat_inv_series)
+ * followed by one product (::nmod_poly_mat_mulmid), and a negative value for
+ * the rule. The cases settled before the rule (`m = 1`, `A` constant modulo
+ * `x^prec`, no row in `B`) do not depend on `method`. An exception is thrown
+ * if `method` is larger than 3. For tests and profiles. */
 int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
                                 const nmod_poly_mat_t A,
                                 const nmod_poly_mat_t B,
@@ -234,6 +246,8 @@ int _nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  * iteration cost about `m^2` pointwise products per coefficient of `X`, and a
  * longer order only makes the truncated inverse more expensive), longer for
  * more rows. Without stored transforms, the default order is `8 length(A)`.
+ * When the order is at least `prec` (a single iteration: the truncated
+ * inverse at order `prec` and one low product), no transforms are stored.
  *
  *  - `X` must be initialized with the same dimensions as `B`; it may alias
  *  `A` or `B`;
