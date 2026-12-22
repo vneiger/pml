@@ -114,6 +114,11 @@ The measurement helpers are in `pml_tune.h` (`pml_tune_time.c`):
   `opt->level` (0, 1, 2) says how dense the grid of inputs should be;
 - `pml_tune_csv` logs a measurement.
 
+`pml_tune_rule` (`pml_tune_rule.c`) does all this for a rule that chooses one
+of a few variants of a computation by comparing the parameters with knobs:
+the tuner gives random inputs, a function that times the variants, and the
+choice of the library; see `src/nmod_poly_mat_extra/tune/tune-slices.c`.
+
 A tuner should keep the value the library was built with unless the
 measurements show a clear gain (a margin, and more than one input), and
 re-time a few inputs outside its grid before keeping a new value; see

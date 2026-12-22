@@ -74,15 +74,6 @@
 # pragma GCC diagnostic pop
 #endif
 
-/* the distance between two values of a threshold, WORD_MAX standing for
-   "never" (also used by tune-slices.c) */
-static double _tm_logdist(slong a, slong b)
-{
-    double la = (a >= WORD_MAX) ? 64.0 : log2((double) a + 1.0);
-    double lb = (b >= WORD_MAX) ? 64.0 : log2((double) b + 1.0);
-    return fabs(la - lb);
-}
-
 #if PML_HAVE_MACHINE_VECTORS
 
 #define TM_NALGS 5      /* routines of a rule (the enums of impl.h) */
@@ -778,9 +769,9 @@ static double _tm_fit(const _tm_table_struct * T, slong * row, const slong * bui
             {
                 double dist = HUGE_VAL;
                 for (i = 0; i < ncand; i++)
-                    if (loss[i] <= best + 1e-9 && _tm_logdist(cand[i], keep) < dist)
+                    if (loss[i] <= best + 1e-9 && pml_tune_logdist(cand[i], keep) < dist)
                     {
-                        dist = _tm_logdist(cand[i], keep);
+                        dist = pml_tune_logdist(cand[i], keep);
                         choice = cand[i];
                     }
                 row[c] = choice;

@@ -184,6 +184,70 @@ void pml_tune_csv(const pml_tune_options_struct * opt, const char * fmt, ...);
 /* chosen / best, 1 if best is 0 */
 double pml_tune_loss(double chosen, double best);
 
+/*------------------------------------------------------------*/
+/* fit of the knobs of a rule (pml_tune_rule.c)               */
+/*------------------------------------------------------------*/
+
+/* A rule chooses, for an input ("item": dimensions, lengths, modulus, ...),
+ * one of a few variants of a computation, by comparing the parameters with
+ * knobs. pml_tune_rule fits these knobs together:
+ *
+ * 1. random items are drawn (fixed seed), and all the variants are timed;
+ * 2. the knobs are fitted by coordinate descent on the sum over the items of
+ *    log(time of the variant chosen / best time), the ratio capped at 16.
+ *    What a variant loses against `reference`, if there is one, counts
+ *    twice. The candidate values are 2^i and 3 2^i. A change has to gain
+ *    significantly, given the spread of the gains over the items it affects,
+ *    and a knob goes back to its build value if this does not lose
+ *    significantly. The descent starts from the build values and from the
+ *    defaults;
+ * 3. the new values are kept, and set, if they are at least 0.5% faster on
+ *    the items (geometric mean), and not slower on other random items, timed
+ *    where the old and the new values choose different variants. */
+#define PML_TUNE_MAXVARS 16
+
+typedef struct
+{
+    const char * name;          /* one word, for the report and the CSV log */
+    const char * prefix;        /* of the knobs, left out in the report */
+    size_t size;                /* of an item, a plain struct */
+    slong nvars;                /* at most PML_TUNE_MAXVARS */
+    const char * const * vars;  /* names of the variants */
+    int reference;              /* a variant that should not be made worse, or -1 */
+    slong ngroups;              /* the report is per group of items; 0: one group */
+    const char * const * groups;
+    slong nitems[3];            /* items of the fit, by level */
+    slong ncheck[3];            /* items of step 3, by level */
+
+    /* whether the rule reads this knob; *hi is the largest value to try,
+       normally knob->max */
+    int (* knob)(double * hi, pml_knob_srcptr knob);
+    /* draws item number i; the distribution should cover the inputs where
+       the choices change, and bound the time of a call */
+    void (* random)(void * item, slong i, flint_rand_t state,
+                    const pml_tune_options_struct * opt);
+    /* the variant chosen, by the functions of the library, at the current
+       values of the knobs */
+    int (* choice)(const void * item);
+    /* times the variants v whose bit is set in which, into t[v]; t[v] is left
+       alone (negative) where v does not apply */
+    void (* time)(double * t, const void * item, unsigned which, flint_rand_t state,
+                  const pml_tune_options_struct * opt);
+    /* the parameters of the item, separated by commas */
+    void (* label)(char * buf, size_t len, const void * item);
+    /* the group of an item (unused if ngroups <= 1) */
+    slong (* group)(const void * item);
+}
+pml_tune_rule_struct;
+
+void pml_tune_rule(const pml_tune_rule_struct * R, const pml_tune_options_struct * opt);
+
+/* a random integer in [a, b], log-uniform, for a >= 1 */
+slong pml_tune_rand_log(flint_rand_t state, double a, double b);
+/* the distance between two values of a threshold, WORD_MAX standing for
+ * "never" */
+double pml_tune_logdist(double a, double b);
+
 /* The CPU (pml_tune.c, pml_tune_cpu.c). The model
  * name; whether the machine has several core types (P-cores and E-cores);
  * a description of them (make tune-info); the choice of TUNE_CPU, a CPU
