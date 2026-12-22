@@ -23,12 +23,10 @@
  *    product followed by a truncation, the products of coefficient
  *    matrices, and the routine of the table of tune-mul.c, which the
  *    dispatcher takes when neither applies;
- * 3. A - Q B by a wrapped or a low product (NMOD_POLY_MAT_WRAP_*, except
- *    FIXED_RATIO);
- * 4. middle products by a fixed right operand, with or without its stored
- *    transforms (NMOD_POLY_MAT_MULMID_K<kind>_PRECOMP_SIZE);
- * 5. A - Q B with B fixed, stored transforms of the wrapped product or of
- *    the low one (NMOD_POLY_MAT_WRAP_FIXED_RATIO).
+ * 3. A - Q B by a wrapped or a low product (NMOD_POLY_MAT_WRAP_*);
+ * 4. products by a fixed right operand, with or without its stored
+ *    transforms (NMOD_POLY_MAT_MULMID_K<kind>_PRECOMP_SIZE): middle
+ *    products, and A - Q B with B fixed by wrapped products.
  *
  * Each rule is fitted by pml_tune_rule (pml_tune.h) on random inputs:
  * dimensions and lengths log-uniform, windows of the shapes met in the
@@ -43,7 +41,7 @@
  * (_nmod_poly_mat_mulmid_routine), on inputs that nmod_poly_mat_mulmid
  * leaves unreduced and that do not go by slices; the routine of the table is
  * the choice of the dispatcher with the branches of rule 2 turned off by
- * their knobs. Rules 4 and 5 time one product, the transforms being stored
+ * their knobs. Rule 4 times one product, the transforms being stored
  * beforehand.
  *
  * Not fitted: NMOD_POLY_MAT_MULMID_COEFFS_BITS, which other rules read.
@@ -89,6 +87,7 @@ typedef struct
     slong nlo, nhi;
     int p;          /* index of the prime */
     int table;      /* rule 2: the routine of the table */
+    int wrap;       /* rule 4: A - Q B by wrapped products */
     unsigned ok;    /* rules 1 and 2: the variants that the knobs can choose */
 }
 _tms_item_struct;
@@ -579,19 +578,19 @@ static int _tms_wrap_knob(double * hi, pml_knob_srcptr knob)
                           sizeof(_tms_wrap_knobs) / sizeof(_tms_wrap_knobs[0]));
 }
 
-/* N from 12 to 2048 (64 with weak) and B of length N + 1 (three times in
-   four), as the divisor of a division with remainder whose column degrees
-   are N, and Q long enough for the wrapped product to be shorter than the
-   low one: min(lenQ, N) + min(lenB, N) - 1 > L, with L the length of the
-   wrapped product; returns 0 if that fails */
-static int _tms_wrap_dims(_tms_item_struct * I, int weak, flint_rand_t state)
+/* N from 12 to 2048 and B of length N + 1 (three times in four), as the
+   divisor of a division with remainder whose column degrees are N, and Q
+   long enough for the wrapped product to be shorter than the low one:
+   min(lenQ, N) + min(lenB, N) - 1 > L, with L the length of the wrapped
+   product; returns 0 if that fails */
+static int _tms_wrap_dims(_tms_item_struct * I, flint_rand_t state)
 {
-    const slong N = weak ? 64 : pml_tune_rand_log(state, 12, 2048);
+    const slong N = pml_tune_rand_log(state, 12, 2048);
     const slong L = _nmod_poly_mat_wrap_length(N);
     slong lb;
 
-    I->len2 = (weak || n_randint(state, 4)) ? N + 1
-                                            : pml_tune_rand_log(state, FLINT_MAX(N / 2, 1), N + 1);
+    I->len2 = n_randint(state, 4) ? N + 1
+                                  : pml_tune_rand_log(state, FLINT_MAX(N / 2, 1), N + 1);
     lb = FLINT_MIN(I->len2, N);
     I->len1 = pml_tune_rand_log(state, FLINT_MAX(L - lb + 2, 1), 4 * N);
     I->nlo = 0;
@@ -614,7 +613,7 @@ static void _tms_wrap_random(void * item, slong i, flint_rand_t state,
         I->m = (n_randint(state, 3) == 0) ? 1 : pml_tune_rand_log(state, 2, 256);
         I->k = pml_tune_rand_log(state, 1, 256);
         I->n = (c < 2) ? I->k : ((c == 2) ? 1 : pml_tune_rand_log(state, 1, 256));
-        ok = _tms_wrap_dims(I, 0, state);
+        ok = _tms_wrap_dims(I, state);
     }
     while (!ok || _tms_too_large(I, _tms_maxops, opt));
 }
@@ -650,17 +649,18 @@ static void _tms_run_wrap_precomp(void * p)
     _nmod_poly_mat_sub_mul_wrap_precomp(a->R, a->A, a->Q, a->pre);
 }
 
-/* A - Q B with A of length lenQ + lenB - 1, as a dividend; fixed: with
-   the stored transforms of B */
+/* A - Q B with A of length lenQ + lenB - 1, as a dividend, by the low
+   product and by the wrapped one; fixed: the latter with the stored
+   transforms of B */
 static void _tms_wrap_time_any(double * t, const _tms_item_struct * I, unsigned which,
                                int fixed, flint_rand_t state,
                                const pml_tune_options_struct * opt)
 {
     const ulong modn = _tms_prime(I->p);
     _tms_wrap_arg_struct arg[TMS_WRAP_NVARS];
-    _nmod_poly_mat_sub_mul_wrap_precomp_t pre[TMS_WRAP_NVARS];
-    pml_tune_fn fns[TMS_WRAP_NVARS];
-    void * args[TMS_WRAP_NVARS];
+    _nmod_poly_mat_sub_mul_wrap_precomp_t pre;
+    pml_tune_fn fns[TMS_WRAP_NVARS] = { _tms_run_wrap, _tms_run_wrap };
+    void * args[TMS_WRAP_NVARS] = { arg, arg + 1 };
     nmod_poly_mat_t A, Q, B, R;
     int v, same = 0;
 
@@ -679,25 +679,25 @@ static void _tms_wrap_time_any(double * t, const _tms_item_struct * I, unsigned 
         arg[v].B = B;
         arg[v].I = I;
         arg[v].method = v;
-        arg[v].pre = pre[v];
-        args[v] = arg + v;
-        fns[v] = fixed ? _tms_run_wrap_precomp : _tms_run_wrap;
-        if (fixed)
-            _nmod_poly_mat_sub_mul_wrap_precomp_init(pre[v], B, I->len1, I->nhi, v);
+        arg[v].pre = pre;
     }
-    /* stored transforms at the wrapped length not available: the low ones */
-    if (fixed && pre[1]->L == 0)
+    if (fixed)
     {
-        same = 1;
-        fns[1] = NULL;
-        which |= 1u;
+        _nmod_poly_mat_sub_mul_wrap_precomp_init(pre, B, I->len1, I->nhi, 1);
+        fns[1] = _tms_run_wrap_precomp;
+        /* stored transforms not available: the low product */
+        same = (pre->L == 0);
+        if (same)
+        {
+            fns[1] = NULL;
+            which |= 1u;
+        }
     }
     _tms_time_fns(t, TMS_WRAP_NVARS, which, fns, args, opt);
     if (same)
         t[1] = t[0];
     if (fixed)
-        for (v = 0; v < TMS_WRAP_NVARS; v++)
-            _nmod_poly_mat_sub_mul_wrap_precomp_clear(pre[v]);
+        _nmod_poly_mat_sub_mul_wrap_precomp_clear(pre);
     nmod_poly_mat_clear(A);
     nmod_poly_mat_clear(Q);
     nmod_poly_mat_clear(B);
@@ -724,7 +724,7 @@ static void tune_wrap(const pml_tune_options_struct * opt)
 }
 
 /*------------------------------------------------------------*/
-/* rules 4 and 5: a fixed right operand                       */
+/* rule 4: a fixed right operand                              */
 /*------------------------------------------------------------*/
 
 #define TMS_FIXED_NVARS 2
@@ -745,16 +745,19 @@ static int _tms_fixed_knob(double * hi, pml_knob_srcptr knob)
 
 /* the products by a fixed operand of the library: pmat1 with one row half
    of the time, otherwise m x k with m up to 64, times pmat2 k x k (three
-   times in four) or k x n; windows: a low product (Dixon's lifting, len1 at
-   most len2 = nhi, and divisions, len1 = len2 = nhi), the window
-   [h - 1, 2 h - 1) for len1 = h and len2 from h to 2 h - 1 (divide and
-   conquer of series solving), or [l - 1, l + len2 - 1) for len1 = l and
-   len2 from l / 2 to 2 l (residuals of Dixon's lifting) */
+   times in four) or k x n; one input in four is A - Q B by wrapped products
+   (remainders by a fixed divisor), with the lengths of rule 3; otherwise,
+   windows: a low product (Dixon's lifting, len1 at most len2 = nhi, and
+   divisions, len1 = len2 = nhi), the window [h - 1, 2 h - 1) for len1 = h
+   and len2 from h to 2 h - 1 (divide and conquer of series solving), or
+   [l - 1, l + len2 - 1) for len1 = l and len2 from l / 2 to 2 l (residuals
+   of Dixon's lifting) */
 static void _tms_fixed_random(void * item, slong i, flint_rand_t state,
                               const pml_tune_options_struct * opt)
 {
     _tms_item_struct * I = item;
-    (void) i;
+    int ok;
+    I->wrap = (i % 4 == 3);
     do
     {
         const int c = (int) n_randint(state, 3);
@@ -765,6 +768,11 @@ static void _tms_fixed_random(void * item, slong i, flint_rand_t state,
         I->k = pml_tune_rand_log(state, 1, 256);
         I->n = n_randint(state, 4) ? I->k : pml_tune_rand_log(state, 1, 256);
         I->len1 = s;
+        if (I->wrap)
+        {
+            ok = _tms_wrap_dims(I, state);
+            continue;
+        }
         if (c == 0)
         {
             I->len2 = n_randint(state, 4) ? FLINT_MIN(pml_tune_rand_log(state, s, 32 * s), 8192)
@@ -784,13 +792,19 @@ static void _tms_fixed_random(void * item, slong i, flint_rand_t state,
             I->nlo = s - 1;
             I->nhi = s + I->len2 - 1;
         }
+        ok = _tms_unreduced(I, 0);
     }
-    while (_tms_too_large(I, _tms_maxops_fixed, opt) || !_tms_unreduced(I, 0));
+    while (!ok || _tms_too_large(I, _tms_maxops_fixed, opt));
 }
 
 static int _tms_fixed_choice(const void * item)
 {
     const _tms_item_struct * I = item;
+    if (I->wrap)
+        /* as _nmod_poly_mat_sub_mul_wrap_precomp_init, which does not know
+           the rows of Q */
+        return _nmod_poly_mat_wrap_wanted(1, I->k, I->n, I->len1, I->len2, I->nhi,
+                                          _tms_prime(I->p), 1);
     /* the lengths are those that the initialization compares (see
        _tms_unreduced); transforms stored, then used for m rows */
     const int kind = _nmod_poly_mat_mulmid_kind(_tms_prime(I->p), I->k, I->len1, I->len2);
@@ -833,6 +847,12 @@ static void _tms_fixed_time(double * t, const void * item, unsigned which, flint
     nmod_poly_mat_t A, B, C;
     int same;
 
+    if (I->wrap)
+    {
+        _tms_wrap_time_any(t, I, which, 1, state, opt);
+        return;
+    }
+
     nmod_poly_mat_init(A, I->m, I->k, modn);
     nmod_poly_mat_init(B, I->k, I->n, modn);
     nmod_poly_mat_init(C, I->m, I->n, modn);
@@ -860,75 +880,26 @@ static void _tms_fixed_time(double * t, const void * item, unsigned which, flint
     nmod_poly_mat_clear(C);
 }
 
+static void _tms_fixed_label(char * buf, size_t len, const void * item)
+{
+    char label[200];
+    _tms_label(label, sizeof(label), item);
+    snprintf(buf, len, "%s,%s", label,
+             ((const _tms_item_struct *) item)->wrap ? "wrapped" : "mulmid");
+}
+
 static const pml_tune_rule_struct _tms_fixed_rule = {
     .name = "mulmid_fixed", .prefix = "NMOD_POLY_MAT_MULMID_",
     .size = sizeof(_tms_item_struct),
     .nvars = TMS_FIXED_NVARS, .vars = _tms_fixed_vars, .reference = -1,
     .ngroups = TMS_NPRIMES, .groups = _tms_groups,
-    .nitems = { 400, 600, 1500 }, .ncheck = { 40, 60, 150 },
+    .nitems = { 500, 800, 2000 }, .ncheck = { 50, 80, 200 },
     .knob = _tms_fixed_knob, .random = _tms_fixed_random, .choice = _tms_fixed_choice,
-    .time = _tms_fixed_time, .label = _tms_label, .group = _tms_group };
+    .time = _tms_fixed_time, .label = _tms_fixed_label, .group = _tms_group };
 
 static void tune_mulmid_fixed(const pml_tune_options_struct * opt)
 {
     pml_tune_rule(&_tms_fixed_rule, opt);
-}
-
-/* rule 5: A - Q B with B fixed */
-
-static int _tms_wrap_fixed_knob(double * hi, pml_knob_srcptr knob)
-{
-    *hi = FLINT_MIN(256.0, knob->max);
-    return strcmp(knob->name, "NMOD_POLY_MAT_WRAP_FIXED_RATIO") == 0;
-}
-
-/* B m x m (or m x n), Q with one row half of the time, otherwise up to 32
-   rows; N and the lengths as in rule 3; one input in eight has N = 64
-   modulo the 50-bit prime */
-static void _tms_wrap_fixed_random(void * item, slong i, flint_rand_t state,
-                                   const pml_tune_options_struct * opt)
-{
-    _tms_item_struct * I = item;
-    int ok;
-    do
-    {
-        const int weak = (i % 8 == 7);
-        I->p = weak ? 3 : (int) n_randint(state, TMS_NPRIMES);
-        I->m = n_randint(state, 2) ? 1 : pml_tune_rand_log(state, 2, 32);
-        I->k = pml_tune_rand_log(state, 1, 256);
-        I->n = n_randint(state, 4) ? I->k : pml_tune_rand_log(state, 1, 256);
-        ok = _tms_wrap_dims(I, weak, state);
-    }
-    while (!ok || _tms_too_large(I, _tms_maxops_fixed, opt));
-}
-
-static int _tms_wrap_fixed_choice(const void * item)
-{
-    const _tms_item_struct * I = item;
-    /* as _nmod_poly_mat_sub_mul_wrap_precomp_init, which does not know the
-       rows of Q */
-    return _nmod_poly_mat_wrap_wanted(1, I->k, I->n, I->len1, I->len2, I->nhi,
-                                      _tms_prime(I->p), 1);
-}
-
-static void _tms_wrap_fixed_time(double * t, const void * item, unsigned which,
-                                 flint_rand_t state, const pml_tune_options_struct * opt)
-{
-    _tms_wrap_time_any(t, item, which, 1, state, opt);
-}
-
-static const pml_tune_rule_struct _tms_wrap_fixed_rule = {
-    .name = "wrap_fixed", .prefix = "NMOD_POLY_MAT_WRAP_", .size = sizeof(_tms_item_struct),
-    .nvars = TMS_WRAP_NVARS, .vars = _tms_wrap_vars, .reference = 0,
-    .ngroups = TMS_NPRIMES, .groups = _tms_groups,
-    .nitems = { 250, 300, 800 }, .ncheck = { 30, 40, 100 },
-    .knob = _tms_wrap_fixed_knob, .random = _tms_wrap_fixed_random,
-    .choice = _tms_wrap_fixed_choice, .time = _tms_wrap_fixed_time,
-    .label = _tms_label, .group = _tms_group };
-
-static void tune_wrap_fixed(const pml_tune_options_struct * opt)
-{
-    pml_tune_rule(&_tms_wrap_fixed_rule, opt);
 }
 
 #else  /* PML_HAVE_MACHINE_VECTORS */
@@ -950,11 +921,6 @@ static void tune_wrap(const pml_tune_options_struct * opt)
 }
 
 static void tune_mulmid_fixed(const pml_tune_options_struct * opt)
-{
-    tune_mulmid_thin(opt);
-}
-
-static void tune_wrap_fixed(const pml_tune_options_struct * opt)
 {
     tune_mulmid_thin(opt);
 }

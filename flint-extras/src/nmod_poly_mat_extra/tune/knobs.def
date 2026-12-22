@@ -269,7 +269,8 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_NAIVE_LEN, slong, 0, 1048576, PML_KNOB_MACHINE
 PML_KNOB(NMOD_POLY_MAT_MULMID_ROW_DIRECT_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "mulmid, one row, single transform: sd_fft_direct from this short length if unbalanced")
 
-/* middle products by a fixed right operand (impl.h) */
+/* middle products, and A - Q B by wrapped products, by a fixed right operand
+   (impl.h) */
 PML_KNOB(NMOD_POLY_MAT_MULMID_K0_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
          "fixed right operand, single transform, p <= 32 bits: stored transforms if (len - 1) min(k, n) >= this")
 PML_KNOB(NMOD_POLY_MAT_MULMID_K1_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHINE,
@@ -284,8 +285,6 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_K4_PRECOMP_SIZE, slong, 0, 1048576, PML_KNOB_MACHI
 /* A - Q B by wrapped products of length about N (impl.h), Q k x m, B m x n */
 PML_KNOB(NMOD_POLY_MAT_WRAP_MIN_N, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "wrapped products: smallest N")
-PML_KNOB(NMOD_POLY_MAT_WRAP_FIXED_RATIO, slong, 0, 1048576, PML_KNOB_MACHINE,
-         "wrapped products, stored transforms of B: if RATIO m len(Q) >= N")
 PML_KNOB(NMOD_POLY_MAT_WRAP_ROW_LEN, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "wrapped products, one row: smallest len(Q)")
 PML_KNOB(NMOD_POLY_MAT_WRAP_SHORT_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,

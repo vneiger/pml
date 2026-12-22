@@ -167,6 +167,8 @@ void _nmod_poly_mat_mulmid_routine(nmod_poly_mat_t res,
    The number of rows is not known at initialization: transforms are stored
    when a product of one row would use them. This costs about as much as one
    product of one row, typically recovered in two such products.
+   The constants c also decide for the wrapped products with a fixed operand
+   (_nmod_poly_mat_wrap_wanted).
    With IFMA, the values were fitted on one machine only (Sapphire Rapids,
    2026-12). For the other families they are not fitted: the choices are close
    to those made before (len1 at least 8 up to 32 bits, 4 above). */
@@ -1550,9 +1552,12 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
     about lq + lb - 1, with lq = min(lenQ, N) and lb = min(lenB, N), against
     L for the wrapped product, which is never chosen when lq + lb - 1 <= L.
     Otherwise:
-    - fixed B: when lq >= 4 and lq r >= N, r = m
-      NMOD_POLY_MAT_WRAP_FIXED_RATIO (for shorter Q and few rows of B, the
-      products without stored transforms are faster);
+    - fixed B: when 2 (min(lq, lb) - 1) min(m, n) >= c, with the constant c =
+      NMOD_POLY_MAT_MULMID_K<kind>_PRECOMP_SIZE of the products by a fixed
+      operand (see _nmod_poly_mat_mulmid_precomp_right_stored): with a small
+      B or short operands, the products without stored transforms are faster.
+      The factor 2 is for the length of the transforms, about half of that of
+      the low product. The rows of Q matter little;
     - never when the low product goes to FLINT's product for a very short
       left operand (_nmod_poly_mat_mulmid_short_left_flint);
     - not below N = NMOD_POLY_MAT_WRAP_MIN_N, where the low product uses
@@ -1581,15 +1586,11 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
       and for N < 32 only for moduli above 32 bits or m <= 4, and m >= 2.
     The thin shapes and the families were measured on five machines
     (2026-12), the rest on one machine only (Sapphire Rapids, 2026-12),
-    including NMOD_POLY_MAT_WRAP_FIXED_RATIO and the moduli with a direct
-    (single-prime) transform; to be retuned per machine.
+    including the moduli with a direct (single-prime) transform; to be
+    retuned per machine.
 */
 #ifndef NMOD_POLY_MAT_WRAP_MIN_N
 # define NMOD_POLY_MAT_WRAP_MIN_N 16
-#endif
-
-#ifndef NMOD_POLY_MAT_WRAP_FIXED_RATIO
-# define NMOD_POLY_MAT_WRAP_FIXED_RATIO 8
 #endif
 
 #ifndef NMOD_POLY_MAT_WRAP_ROW_LEN
@@ -1636,13 +1637,15 @@ static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
 
     if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
         return 0;
+
+    int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
     if (fixed)
-        return (lq >= 4 && NMOD_POLY_MAT_WRAP_FIXED_RATIO * m * lq >= N);
+        return 2 * (FLINT_MIN(lq, lb) - 1) * FLINT_MIN(m, n)
+               >= _nmod_poly_mat_mulmid_precomp_size(kind);
     if (N < NMOD_POLY_MAT_WRAP_MIN_N)
         return 0;
 
     const slong s = FLINT_MIN(k, m);
-    int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
     if (k >= 2 && m >= 2 && 4 * lq <= N
         && _nmod_poly_mat_mulmid_short_left_flint(kind, k, m, n, lq, N))
         return 0;
