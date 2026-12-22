@@ -18,6 +18,7 @@
 
 #include "tune-mul.c"
 #include "tune-slices.c"
+#include "tune-mulmid_short.c"
 #include "tune-solve_series.c"
 #include "tune-solve_series_choice.c"
 
@@ -26,6 +27,11 @@ static const pml_tuner_struct tuners[] =
     { "products: table of nmod_poly_mat_multiply", tune_mul },
     { "middle products: table of _nmod_poly_mat_mulmid", tune_mulmid },
     { "products and middle products by slices of a long operand", tune_slices },
+    { "middle products of thin shapes: one row or inner dimension 1", tune_mulmid_thin },
+    { "middle products with a short left operand", tune_mulmid_short },
+    { "A - Q B: wrapped or low products", tune_wrap },
+    { "middle products by a fixed right operand: stored transforms or not", tune_mulmid_fixed },
+    { "A - Q B with a fixed B: wrapped or low products", tune_wrap_fixed },
     { "series solving: leaf widths and divide and conquer / Dixon", tune_solve_series },
     { "series solving: choice of the method", tune_solve_series_choice },
 };
