@@ -2288,13 +2288,89 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
 
 /* Divide and conquer or Dixon's lifting in nmod_poly_mat_solve_series, past
    the basecase: the divide and conquer if prec n <= c m d, for A m x m of
-   degree d and B with n rows (see _solve_series_choice). The make tune runs
-   of Dec 2026 chose c = 3 on every run with IFMA and c = 2.5 on every other
-   run (Apple M4, Meteor Lake, Cascade Lake; eight runs each), 1 to 1.5
-   percent better than 3 there. */
+   degree d and B with n rows (see _nmod_poly_mat_solve_series_choice), when
+   prec > NEAR (d + 1), see NMOD_POLY_MAT_SOLVE_SERIES_NEAR below. The make
+   tune runs of Dec 2026 chose c = 3 on every run with IFMA and c = 2.5 on
+   every other run (Apple M4, Meteor Lake, Cascade Lake; eight runs each), 1
+   to 1.5 percent better than 3 there. */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR
 # define NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR PML_FAMILY_DEFAULT(3.0, 2.5, 2.5)
 #endif
+
+/* The other thresholds of the choice of the method (see
+   _nmod_poly_mat_solve_series_choice, solve_series.c).
+
+   The basecase is used up to a degree DB_*: SINGLE_SMALL with a single
+   transform and SEVERAL_SMALL with several, for m <= 4; SINGLE with a single
+   transform or a modulus above SOLVE_SERIES_MATMUL_BITS, and SEVERAL
+   otherwise, for larger m; at most SINGLE_ROWS for a single transform and n >
+   4. It also requires m d <= c prec n, with c = DB_RATIO, or DB_RATIO_BIG for
+   a modulus above SOLVE_SERIES_MATMUL_BITS. With IFMA and a modulus up to
+   SOLVE_SERIES_MATMUL_BITS, these bounds except SINGLE_ROWS are doubled, and
+   the first two are for m <= 8. */
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_SMALL
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_SMALL 24
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL_SMALL
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL_SMALL 48
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE 12
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL 24
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_ROWS
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_ROWS 24
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO 32.0
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG
+# define NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG 4.0
+#endif
+
+/* For prec <= NEAR (d + 1), with the cases (a) to (d) of the comment of
+   _nmod_poly_mat_solve_series_choice:
+   - NEAR_DIXON_FACTOR replaces DIXON_FACTOR;
+   - NEAR_BIG_DB is the bound on d for the basecase in (b), for 8 < m <= 32
+     (up to 8 times that for smaller m, half of it for larger m), and
+     NEAR_IFMA_DB the one in (d);
+   - the divide and conquer is used in (c) for m >= TINY_M and d <= TINY_D;
+   - the truncated inverse is used in (a) for n >= 4 m, m d >= INV_MD and d
+     >= INV_D, or for n >= m and d >= INV_D1. */
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_NEAR
+# define NMOD_POLY_MAT_SOLVE_SERIES_NEAR 8
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR
+# define NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR 3.0
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB
+# define NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB 32
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_NEAR_IFMA_DB
+# define NMOD_POLY_MAT_SOLVE_SERIES_NEAR_IFMA_DB 128
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_TINY_M
+# define NMOD_POLY_MAT_SOLVE_SERIES_TINY_M 32
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_TINY_D
+# define NMOD_POLY_MAT_SOLVE_SERIES_TINY_D 8
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_MD
+# define NMOD_POLY_MAT_SOLVE_SERIES_INV_MD 512
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_D
+# define NMOD_POLY_MAT_SOLVE_SERIES_INV_D 64
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
+# define NMOD_POLY_MAT_SOLVE_SERIES_INV_D1 512
+#endif
+
+/* The method chosen by nmod_poly_mat_solve_series, numbered as in
+   _nmod_poly_mat_solve_series, for A m x m of degree d (modulo x^prec), with
+   m >= 2 and d >= 1, and B with n >= 1 rows (solve_series.c). */
+int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, slong prec);
 
 /* Default width of the leaves of the divide and conquer (see
    _solve_series_divconquer_base), doubled with IFMA below

@@ -25,11 +25,11 @@
  *    nmod_poly_mat_linsolve_via_series: the new factor is kept only if it
  *    is not slower there than the build value.
  *
- * The inputs are past the basecase bound of _solve_series_choice (at most
- * 96, for m <= 8 with IFMA): d >= 128 for m <= 8, d >= 64 above. Moduli:
- * 30 and 60 bits, and with TUNE_TIME=normal or long 50 bits and the
- * fft_small-sized prime c 2^k + 1 below 2^50. Included by
- * main.c. */
+ * The inputs are past the default bounds of the basecase in
+ * _nmod_poly_mat_solve_series_choice (at most 96, for m <= 8 with IFMA, when
+ * prec is large next to d): d >= 128 for m <= 8, d >= 64 above. Moduli: 30
+ * and 60 bits, and with TUNE_TIME=normal or long 50 bits and the
+ * fft_small-sized prime c 2^k + 1 below 2^50. Included by main.c. */
 
 #include <math.h>
 #include <flint/flint.h>

@@ -327,3 +327,35 @@ PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL, slong, 1, 512, PML_KNOB_MACHIN
          "divide-and-conquer leaf width, several transforms, m < 128")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE, slong, 1, 512, PML_KNOB_MACHINE,
          "same, m >= 128")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_SMALL, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "series solving: basecase up to this degree, one transform, small m")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL_SMALL, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, several transforms, small m")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, one transform or large modulus, larger m")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, several transforms, larger m")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_ROWS, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, upper bound for one transform and n > 4")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO, double, 0, 1048576, PML_KNOB_MACHINE,
+         "basecase only if m d <= c prec n")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG, double, 0, 1048576, PML_KNOB_MACHINE,
+         "same, large modulus")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "series solving: the knobs below for prec <= this (d + 1)")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR, double, 0.125, 64, PML_KNOB_MACHINE,
+         "prec close to d: divide and conquer if prec n <= c m d, else Dixon")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "prec close to d, large modulus: basecase up to this degree (8 < m <= 32)")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR_IFMA_DB, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "prec close to d, IFMA, several transforms: basecase up to this degree")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_TINY_M, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "prec close to d, large modulus: divide and conquer from this m, d <= TINY_D")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_TINY_D, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "see TINY_M")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_MD, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "prec close to d, n >= 4 m: truncated inverse and product from this m d")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "same, and from this d")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "prec close to d, n >= m: truncated inverse and product from this d")
