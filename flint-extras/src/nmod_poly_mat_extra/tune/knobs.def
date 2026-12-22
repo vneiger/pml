@@ -431,6 +431,10 @@ PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO, double, 0, 1048576, PML_KNOB_MACHI
          "basecase only if m d <= c prec n")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG, double, 0, 1048576, PML_KNOB_MACHINE,
          "same, large modulus")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC, double, 0, 1048576, PML_KNOB_MACHINE,
+         "past the basecase, n >= 2 m: truncated inverse if prec m <= c n (d + 1)")
+PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
+         "n >= m, prec <= 2 (d + 1): truncated inverse from this d")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR, slong, 0, 1048576, PML_KNOB_MACHINE,
          "series solving: the knobs below for prec <= this (d + 1)")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR, double, 0.125, 64, PML_KNOB_MACHINE,
@@ -443,12 +447,6 @@ PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_TINY_M, slong, 0, WORD_MAX, PML_KNOB_MACHINE
          "prec close to d, large modulus: divide and conquer from this m, d <= TINY_D")
 PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_TINY_D, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
          "see TINY_M")
-PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_MD, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "prec close to d, n >= 4 m: truncated inverse and product from this m d")
-PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "same, and from this d")
-PML_KNOB(NMOD_POLY_MAT_SOLVE_SERIES_INV_D1, slong, 0, WORD_MAX, PML_KNOB_MACHINE,
-         "prec close to d, n >= m: truncated inverse and product from this d")
 
 /* division with remainder (impl.h, division.c); the thresholds on D sigma
    are bounded so that m times them does not overflow */

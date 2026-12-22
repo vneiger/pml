@@ -2401,15 +2401,30 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
 # define NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG 4.0
 #endif
 
-/* For prec <= NEAR (d + 1), with the cases (a) to (d) of the comment of
+/* The truncated inverse of A at order prec, followed by one product by B, is
+   used
+   - past the basecase, for n >= 2 m and prec m <= INV_PREC n (d + 1) (0 for
+     never). The default for IFMA was measured on a Sapphire Rapids (Dec
+     2026), where the values from 4 to 8 are within 1 percent of each other.
+     The one of the other families is close to the previous rule, n >= 4 m
+     and prec <= 2 (d + 1), and is to be measured: with it, for n <= 16 m,
+     Dixon's lifting would do the same products, in a single iteration;
+   - for n >= m, prec <= 2 (d + 1) and d >= INV_D1, with m <= 4 or a modulus
+     above SOLVE_SERIES_MATMUL_BITS. */
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC
+# define NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC PML_FAMILY_DEFAULT(6.0, 0.5, 0.5)
+#endif
+#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
+# define NMOD_POLY_MAT_SOLVE_SERIES_INV_D1 512
+#endif
+
+/* For prec <= NEAR (d + 1), with the cases (a) to (c) of the comment of
    _nmod_poly_mat_solve_series_choice:
    - NEAR_DIXON_FACTOR replaces DIXON_FACTOR and DIXON_FACTOR_FFT;
-   - NEAR_BIG_DB is the bound on d for the basecase in (b), for 8 < m <= 32
+   - NEAR_BIG_DB is the bound on d for the basecase in (a), for 8 < m <= 32
      (up to 8 times that for smaller m, half of it for larger m), and
-     NEAR_IFMA_DB the one in (d);
-   - the divide and conquer is used in (c) for m >= TINY_M and d <= TINY_D;
-   - the truncated inverse is used in (a) for n >= 4 m, m d >= INV_MD and d
-     >= INV_D, or for n >= m and d >= INV_D1. */
+     NEAR_IFMA_DB the one in (c);
+   - the divide and conquer is used in (b) for m >= TINY_M and d <= TINY_D. */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_NEAR
 # define NMOD_POLY_MAT_SOLVE_SERIES_NEAR 8
 #endif
@@ -2427,15 +2442,6 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
 #endif
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_TINY_D
 # define NMOD_POLY_MAT_SOLVE_SERIES_TINY_D 8
-#endif
-#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_MD
-# define NMOD_POLY_MAT_SOLVE_SERIES_INV_MD 512
-#endif
-#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_D
-# define NMOD_POLY_MAT_SOLVE_SERIES_INV_D 64
-#endif
-#ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
-# define NMOD_POLY_MAT_SOLVE_SERIES_INV_D1 512
 #endif
 
 /* The method chosen by nmod_poly_mat_solve_series, numbered as in

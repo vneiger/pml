@@ -768,26 +768,36 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *
  * thresholds from a 2026-12-04 run, on six machines
  *
+ * - Truncated inverse at order prec, then one product: instead of the
+ *   previous two, for n >= 2 m and prec / (d + 1) <= c n / m, with c = 6
+ *   with IFMA (measured on one machine only, Sapphire Rapids, 2026-12) and
+ *   c = 1/2 otherwise (not measured). For n >= 2, Dixon's lifting inverts at
+ *   an order of about 2 d to 16 d, depending on n. Up to this order it does
+ *   the same products, with more copies. Beyond, it does two products by m x
+ *   m matrices for each coefficient of X instead of one, but the inverse at
+ *   order prec costs more, about m^3 M(prec): the more rows, the longer the
+ *   precision up to which this is worth it. With fewer rows, the divide and
+ *   conquer or Dixon's lifting is as fast, except for large degrees, where
+ *   the log(d) of the divide and conquer matters: for n >= m and prec <= 2
+ *   (d + 1), the inverse is used from d = 512, for m <= 4 or big moduli.
+ *   For n >= 2 m, the inverse takes at most half of the memory of X.
+ *
  * For prec at most NMOD_POLY_MAT_SOLVE_SERIES_NEAR (d + 1), with d =
  * min(deg(A), prec - 1) (precision close to the degree, as for the quotient
- * of a division with remainder computed on reversed matrices), four changes,
+ * of a division with remainder computed on reversed matrices), three changes,
  * measured on one machine only (Sapphire Rapids, 2026-12).
- * (a) n >= m and prec <= 2 (d + 1): the truncated inverse at order prec and
- *   one product (method 3) is the fastest for n >= 4m from m d of a few
- *   hundreds and d >= 64, and for n >= m from d of about 512 (at 30 bits
- *   only for m <= 4): the other methods process the rows by the structure
- *   of the series, while one product of a 4m x m by an m x m matrix is
- *   efficient;
- * (b) big moduli: for prec up to 4 (d + 1), the basecase is the fastest up
+ * (a) big moduli: for prec up to 4 (d + 1), the basecase is the fastest up
  *   to d of about 256 (m = 2), 128 (m = 4), 64 (m = 8), 32 (m <= 32), 16
  *   (m = 64), and its d m^3 for the Ahat_i matters only when n prec < 4 m;
  *   for longer prec, half these bounds, n <= m (or m d <= 128) and n prec
  *   at least m d / 4 (the stored transforms of the divide and conquer and
- *   Dixon's lifting are reused more);
- * (c) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
+ *   Dixon's lifting are reused more); all bounds are halved for n >= 2 m
+ *   and prec / (d + 1) <= c n / m, where the truncated inverse is faster
+ *   than the other two;
+ * (b) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
  *   is faster than the basecase, whose d m^3 dominates (at 30 bits, the
  *   basecase stays faster there);
- * (d) with the IFMA kernels of nmod_mat_mul, moduli of 33 to 52 bits needing
+ * (c) with the IFMA kernels of nmod_mat_mul, moduli of 33 to 52 bits needing
  *   several transforms, and n <= m: the basecase is the fastest up to d of
  *   about 128 (no gain up to 32 bits, and a loss for a single transform).
  *
@@ -829,26 +839,28 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
     const double sn = (double) prec * (double) n;
     const double md = (double) m * (double) d;
 
+    /* truncated inverse at order prec, then one product: for large degrees
+     * and prec close to d, or, past the basecase, for many rows */
+    if (n >= m && prec <= 2 * (d + 1) && d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
+        && (m <= 4 || big))
+        return 3;
+    const int inv = (n >= 2 * m && (double) prec * (double) m
+                     <= NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC * (double) n * (double) (d + 1));
+
     /* precision at most a few times the degree (see the comment above) */
     if (prec <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR * (d + 1))
     {
-        /* (c) big moduli, large dimension, tiny degree, many rows */
+        /* (b) big moduli, large dimension, tiny degree, many rows */
         if (big && m >= NMOD_POLY_MAT_SOLVE_SERIES_TINY_M
             && d <= NMOD_POLY_MAT_SOLVE_SERIES_TINY_D && 4 * n >= m)
             return 1;
-        /* (a) truncated inverse at order prec, then one product: many rows
-         * and prec close to d */
-        if (prec <= 2 * (d + 1) && n >= m
-            && ((n >= 4 * m && m * d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_MD
-                 && d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_D)
-                || (d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_D1 && (m <= 4 || big))))
-            return 3;
-        /* (b) big moduli: larger bound for the basecase; for prec up to
+        /* (a) big moduli: larger bound for the basecase; for prec up to
          * 4 (d + 1) its d m^3 for the Ahat_i only compared with its n m^2
          * prec d; for longer prec, half the bound, few rows */
         if (big)
         {
-            const slong b = NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB;
+            const slong b = inv ? NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB / 2
+                                : NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB;
             const slong dBn = (m <= 2) ? 8 * b : (m <= 4) ? 4 * b : (m <= 8) ? 2 * b
                               : (m <= 32) ? b : b / 2;
             if (prec <= 4 * (d + 1))
@@ -861,17 +873,21 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
         }
         else
         {
-            /* (d) larger bound for the basecase */
+            /* (c) larger bound for the basecase */
             if (fast && !single && FLINT_BIT_COUNT(modn) > 32 && n <= m)
                 dB = FLINT_MAX(dB, NMOD_POLY_MAT_SOLVE_SERIES_NEAR_IFMA_DB);
             if (d <= dB && sn * smd >= md)
                 return 0;
         }
+        if (inv)
+            return 3;
         return (sn <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR * md) ? 1 : 2;
     }
 
     if (d <= dB && sn * smd >= md)
         return 0;
+    if (inv)
+        return 3;
     return (sn <= (single ? NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT
                           : NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR) * md) ? 1 : 2;
 }

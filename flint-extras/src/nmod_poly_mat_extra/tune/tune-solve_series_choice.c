@@ -23,11 +23,14 @@
  * prec / (d + 1) on these factors.
  *
  * The knobs are fitted by pml_tune_rule (pml_tune.h) on random inputs: A of
- * dimension m = 2 to 128 and degree d = 1 to 1024, B with n = 1 to 8 m rows,
- * primes of 30, 50 and 60 bits and an FFT prime. Half of the precisions are
- * from (d + 3) / 2 (then A is truncated) to 12 (d + 1), half from d + 1 to
- * 32 (d + 1) or 8 m d / n. The truncated inverse is timed for n >= m only,
- * since the rule does not choose it otherwise.
+ * dimension m = 2 to 128 and degree d = 1 to 1024, B with n = 1 to 8 m rows
+ * (for a quarter of the inputs, n = 1, for another one, n >= m), primes of
+ * 30, 50 and 60 bits and an FFT prime. Half of the precisions are from (d +
+ * 3) / 2 (then A is truncated) to 12 (d + 1), half from d + 1 to 32 (d + 1),
+ * or to 8 m d / n or 16 n d / m if larger, to go past the bounds on prec / d
+ * of Dixon's lifting (in m / n) and of the truncated inverse (in n / m). The
+ * truncated inverse is timed for n >= m only, since the rule does not choose
+ * it otherwise.
  *
  * Included by main.c. */
 
@@ -148,7 +151,8 @@ static void _tc_random(void * item, slong i, flint_rand_t state,
     do
     {
         const slong m = pml_tune_rand_log(state, 2, TC_MAXDIM);
-        const slong n = n_randint(state, 4) ? pml_tune_rand_log(state, 1, 8 * m) : 1;
+        const ulong r = n_randint(state, 4);
+        const slong n = r ? pml_tune_rand_log(state, (r == 1) ? m : 1, 8 * m) : 1;
         const slong d = pml_tune_rand_log(state, 1, TC_MAXDEG);
 
         S->m = m;
@@ -156,7 +160,9 @@ static void _tc_random(void * item, slong i, flint_rand_t state,
         S->lenA = d + 1;
         S->prec = n_randint(state, 2)
                   ? pml_tune_rand_log(state, (d + 3) / 2, 12 * (d + 1))
-                  : pml_tune_rand_log(state, d + 1, FLINT_MAX(32 * (d + 1), 8 * m * d / n));
+                  : pml_tune_rand_log(state, d + 1,
+                                      FLINT_MAX(FLINT_MAX(8 * m * d / n, 16 * n * d / m),
+                                                32 * (d + 1)));
         S->lenB = n_randint(state, 2) ? S->prec : FLINT_MIN(S->prec, d + 1);
     }
     while (_tc_cost(S) > _tc_ops[opt->level]);
