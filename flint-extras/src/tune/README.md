@@ -18,7 +18,7 @@ make check-tune [MOD=...]     # tests with the knobs at extreme and random value
 
 `TUNE_TIME` sets the time given to each measurement: `quick`, `normal` (the
 default) or `long` (five times normal). With the tuners of this version, make
-tune takes a few minutes with `quick` and about 20 minutes with `normal`.
+tune takes about 5 minutes with `quick` and 35 minutes with `normal`.
 Each run also writes `build/<module>/tune/measurements.csv`, every
 timing it made, and ends with a report of the knobs it set (old and new
 values). The values of the previous `params.h` that no tuner of the run sets
