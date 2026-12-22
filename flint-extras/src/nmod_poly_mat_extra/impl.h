@@ -1428,18 +1428,28 @@ static inline int _pml_fft_small_single_transform(ulong modn, ulong depth,
                                  len_bound, 2 * modbits) >= 0;
 }
 
-/* the kind of the rule of _nmod_poly_mat_mulmid_dispatch (mulmid.c), for
-   a product with inner dimension `inner` of operands of lengths len1 and
-   len2: 0, 1: a single transform, p of at most 32 bits or more; several
-   transforms and 2: p of at most PML_NMOD_MAT_MUL_SMALL_BITS bits, 3: at
-   most 52 bits, 4: more */
-static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1, slong len2)
+/* the kind of the modulus modn, for the tables below; single_prime: whether
+   the fft_small plan uses a single transform
+   (_pml_fft_small_single_transform). 0, 1: a single transform, p of at most
+   32 bits or more; several transforms and 2: p of at most
+   PML_NMOD_MAT_MUL_SMALL_BITS bits, 3: at most 52 bits, 4: more */
+static inline int _pml_mul_modulus_kind(ulong modn, int single_prime)
 {
     const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
-    if (_pml_fft_small_single_transform(modn, FLINT_BIT_COUNT((ulong) (len1 + len2 + 2)),
-                                        (ulong) inner * FLINT_MIN(len1, len2)))
-        return (modbits <= 32) ? 0 : 1;
-    return (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS) ? 2 : ((modbits <= 52) ? 3 : 4);
+
+    return single_prime ? (modbits <= 32 ? 0 : 1)
+                        : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
+                           : (modbits <= 52 ? 3 : 4));
+}
+
+/* the kind of the rule of _nmod_poly_mat_mulmid_dispatch (mulmid.c), for
+   a product with inner dimension `inner` of operands of lengths len1 and
+   len2 (_pml_mul_modulus_kind) */
+static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1, slong len2)
+{
+    return _pml_mul_modulus_kind(modn,
+                _pml_fft_small_single_transform(modn, FLINT_BIT_COUNT((ulong) (len1 + len2 + 2)),
+                                                (ulong) inner * FLINT_MIN(len1, len2)));
 }
 
 /*
@@ -2106,18 +2116,6 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 
 #include <flint/ulong_extras.h>      /* for n_is_prime */
 #include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
-
-/* the kind of the modulus modn, for the tables above; single_prime: whether
-   the fft_small plan uses a single transform
-   (_pml_fft_small_single_transform) */
-static inline int _pml_mul_modulus_kind(ulong modn, int single_prime)
-{
-    const flint_bitcnt_t modbits = FLINT_BIT_COUNT(modn);
-
-    return single_prime ? (modbits <= 32 ? 0 : 1)
-                        : (modbits <= PML_NMOD_MAT_MUL_SMALL_BITS ? 2
-                           : (modbits <= 52 ? 3 : 4));
-}
 
 /* one row of the table of nmod_poly_mat_multiply */
 typedef struct
