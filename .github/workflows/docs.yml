@@ -1,0 +1,79 @@
+###########################################
+# adapted from FLINT's workflows/docs.yml #
+###########################################
+
+name: Documentation
+
+on:
+  pull_request:
+    paths:
+      - 'flint-extras/doc/**'
+      - 'flint-extras/src/**'
+      - 'flint-extras/Makefile.in'
+      - '.github/workflows/docs.yml'
+  push:
+    branches:
+      - main
+      - fdoc
+    paths:
+      - 'flint-extras/doc/**'
+      - 'flint-extras/src/**'
+      - 'flint-extras/configure.ac'
+      - 'flint-extras/Makefile.in'
+      - '.github/workflows/docs.yml'
+
+concurrency:
+  # Group by workflow and ref, and to limit to 1 concurrent job except for main
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref != 'refs/heads/main' || github.run_number }}
+  # Cancel intermediate builds for pull requests
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+jobs:
+  #############################################################################
+  # build documentation
+  #############################################################################
+  build-doc:
+    name: Build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: "Setup"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libmpfr-dev autoconf libtool-bin nodejs
+          python3 --version
+          node --version
+          echo "MAKE=make -j$(expr $(nproc) + 1) --output-sync=target" >> $GITHUB_ENV
+
+          # install FLINT dev version
+          git clone --depth=1 https://github.com/flintlib/flint.git
+          cd flint
+          ./bootstrap.sh
+          ./configure --disable-debug
+          $MAKE
+          sudo make install
+          sudo ldconfig
+
+      - name: "Configure"
+        run: |
+          cd flint-extras
+          ./bootstrap.sh
+          ./configure --disable-debug
+
+      - name: "Build documentation"
+        run: |
+          cd flint-extras/doc
+          python3 -m fdoc --strict build --out build/html
+
+      - name: "Check the documentation and its example programs"
+        run: |
+          cd flint-extras
+          $MAKE library
+          make checkdoc
+
+      - name: "Keep the HTML pages"
+        uses: actions/upload-artifact@v4
+        with:
+          name: pml-doc-html
+          path: flint-extras/doc/build/html

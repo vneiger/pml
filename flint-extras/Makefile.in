@@ -688,6 +688,42 @@ examples: library $(EXMPS)
 checkexamples: examples $(EXMPS:%=%_EXMP_RUN)
 
 ###############################################################################
+# documentation
+###############################################################################
+
+# The documentation is built by doc/fdoc, a Python 3 program adapted from
+# FLINT's (no Python packages needed). Node.js is optional: with it, formulas
+# are typeset with KaTeX when the documentation is built, without it in the
+# browser. The PDF needs pdflatex.
+#
+#   make doc / make dochtml   HTML in build/doc/html
+#   make docpdf               PDF in build/doc/latex/pml.pdf
+#   make checkdoc             check the documentation against the headers and
+#                             compile and run its example programs
+#
+# DOCFLAGS is passed to the HTML build, e.g. DOCFLAGS=--strict to treat
+# warnings as errors.
+# DOC_PYTHON selects the Python interpreter.
+
+DOC_PYTHON ?= python3
+DOC_OUT := $(abspath $(BUILD_DIR))/doc
+FDOC := cd $(ABS_PML_DIR)/doc && $(DOC_PYTHON) -m fdoc --pml $(ABS_PML_DIR)
+
+doc: dochtml
+
+dochtml:
+	$(FDOC) build --out $(DOC_OUT)/html $(DOCFLAGS)
+
+docpdf:
+	$(FDOC) latex --pdf --out $(DOC_OUT)/latex
+
+checkdoc: library | $(BUILD_DIR)/include
+	$(FDOC) check
+	$(FDOC) examples --out $(DOC_OUT)/examples --cc "$(CC)" \
+	    --cflags "$(TESTCFLAGS) -I$(abspath $(BUILD_DIR))/include @CPPFLAGS@" \
+	    --libs "-L$(abspath $(PML_DIR)) @WL@-rpath,$(abspath $(PML_DIR)) $(EXE_LDFLAGS) $(LIBS2)"
+
+###############################################################################
 # profiling
 ###############################################################################
 
@@ -985,4 +1021,4 @@ dist:
 print-%:
 	@echo "$*=$($*)"
 
-.PHONY: all library shared static examples checkexamples profile tests check tune _tune_one tune-info tune-check tune-reset check-tune FORCE valgrind clean distclean install uninstall dist %_TEST_RUN %_TEST_RUN_% %_TEST_DGB_RUN_ARGS %_VALGRIND_RUN print-% coverage coverage_html debug
+.PHONY: all library shared static examples checkexamples doc dochtml docpdf checkdoc profile tests check tune _tune_one tune-info tune-check tune-reset check-tune FORCE valgrind clean distclean install uninstall dist %_TEST_RUN %_TEST_RUN_% %_TEST_DGB_RUN_ARGS %_VALGRIND_RUN print-% coverage coverage_html debug

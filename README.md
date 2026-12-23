@@ -75,6 +75,9 @@ make
 It is also recommended to run `make check` to verify that all functionalities
 work as expected. If not, please submit a bug report.
 
+The documentation is in `flint-extras/doc`; `make doc` builds its HTML pages in
+`build/doc/html` (this needs Python 3), see `flint-extras/doc/README.md`.
+
 ## Installation (NTL-based version)
 
 If compiling the NTL version, NTL should be installed, version at least 11.3.1
