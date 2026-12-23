@@ -30,25 +30,8 @@
 /* helpers                                                    */
 /*------------------------------------------------------------*/
 
-/* The choices below compare products of constant matrices (nmod_mat_mul, in
- * the basecase and in the leaves of the divide and conquer) with products of
- * polynomial matrices (fft_small), so they depend on the kernels of
- * nmod_mat_mul. With AVX-512 IFMA, FLINT has kernels for moduli up to 2^52
- * (nmod_mat_mul_u52, compiled under the conditions tested below; this
- * assumes that FLINT was compiled for the same machine as PML), with which
- * the basecase is 2 to 5 times faster relative to the other methods than on
- * the machines measured without IFMA: the thresholds below are about twice as
- * large then. Otherwise, the fastest kernels of nmod_mat_mul are in double
- * precision, for moduli below 2^50 (AVX2, AVX-512, NEON). Larger moduli are
- * "big" below. */
-#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
-        && defined(__AVX512IFMA__)
-# define SOLVE_SERIES_IFMA 1
-# define SOLVE_SERIES_MATMUL_BITS 52
-#else
-# define SOLVE_SERIES_IFMA 0
-# define SOLVE_SERIES_MATMUL_BITS 50
-#endif
+/* SOLVE_SERIES_IFMA, SOLVE_SERIES_MATMUL_BITS and the knobs of the choices
+   below are in impl.h. */
 
 /* inv0 = A(0)^{-1}, for A square of dimension at least 1; returns 0 if A(0)
  * is singular (inv0 is then undefined) */
@@ -680,7 +663,9 @@ static void _solve_series_divconquer(nmod_poly_mat_t X,
  * transform and large m, and the leaves are cheaper when nmod_mat_mul is
  * faster (with IFMA, below 2^52), more expensive above 2^50 without IFMA.
  *
- * thresholds from a 2026-12-04 run, on five machines. */
+ * thresholds from a 2026-12-04 run, on five machines; with a single
+ * transform, the bound 16 of SINGLE_SMALL from the make tune runs of Dec
+ * 2026 (width 16 is best at m = 16, 8 at m = 32 and 64). */
 static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn)
 {
     (void) n;
@@ -694,9 +679,12 @@ static slong _solve_series_divconquer_base(slong m, slong n, slong d, ulong modn
     const int big = (FLINT_BIT_COUNT(modn) > SOLVE_SERIES_MATMUL_BITS);
     slong w;
     if (single || big)
-        w = (m <= 8) ? 32 : ((m <= 64) ? 16 : 8);
+        w = (m <= 16) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_SMALL
+            : ((m <= 64) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_MEDIUM
+                         : NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SINGLE_LARGE);
     else
-        w = (m < 128) ? 32 : 16;
+        w = (m < 128) ? NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL
+                      : NMOD_POLY_MAT_SOLVE_SERIES_LEAF_SEVERAL_LARGE;
     return (SOLVE_SERIES_IFMA && !big) ? 2 * w : w;
 }
 
@@ -780,55 +768,44 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *
  * thresholds from a 2026-12-04 run, on six machines
  *
- * For prec at most SOLVE_SERIES_NEAR (d + 1), with d = min(deg(A), prec - 1)
- * (precision close to the degree, as for the quotient of a division with
- * remainder computed on reversed matrices), three changes, measured on one
- * machine only (Sapphire Rapids, 2026-12); the constants below are to be
- * retuned per machine.
- * (a) n >= m and prec <= 2 (d + 1): the truncated inverse at order prec and
- *   one product (method 3) is the fastest for n >= 4m from m d of a few
- *   hundreds and d >= 64, and for n >= m from d of about 512 (at 30 bits
- *   only for m <= 4): the other methods process the rows by the structure
- *   of the series, while one product of a 4m x m by an m x m matrix is
- *   efficient;
- * (b) big moduli: for prec up to 4 (d + 1), the basecase is the fastest up
+ * - Truncated inverse at order prec, then one product: instead of the
+ *   previous two, for n >= 2 m and prec / (d + 1) <= c n / m, with c = 6
+ *   with IFMA (measured on one machine only, Sapphire Rapids, 2026-12) and
+ *   c = 1/2 otherwise (not measured). For n >= 2, Dixon's lifting inverts at
+ *   an order of about 2 d to 16 d, depending on n. Up to this order it does
+ *   the same products, with more copies. Beyond, it does two products by m x
+ *   m matrices for each coefficient of X instead of one, but the inverse at
+ *   order prec costs more, about m^3 M(prec): the more rows, the longer the
+ *   precision up to which this is worth it. With fewer rows, the divide and
+ *   conquer or Dixon's lifting is as fast, except for large degrees, where
+ *   the log(d) of the divide and conquer matters: for n >= m and prec <= 2
+ *   (d + 1), the inverse is used from d = 512, for m <= 4, big moduli, or a
+ *   single transform (for the latter, on average 5% faster than the best of
+ *   the other two for m = 2 to 64, on Sapphire Rapids).
+ *   For n >= 2 m, the inverse takes at most half of the memory of X.
+ *
+ * For prec at most NMOD_POLY_MAT_SOLVE_SERIES_NEAR (d + 1), with d =
+ * min(deg(A), prec - 1) (precision close to the degree, as for the quotient
+ * of a division with remainder computed on reversed matrices), three changes,
+ * measured on one machine only (Sapphire Rapids, 2026-12).
+ * (a) big moduli: for prec up to 4 (d + 1), the basecase is the fastest up
  *   to d of about 256 (m = 2), 128 (m = 4), 64 (m = 8), 32 (m <= 32), 16
  *   (m = 64), and its d m^3 for the Ahat_i matters only when n prec < 4 m;
  *   for longer prec, half these bounds, n <= m (or m d <= 128) and n prec
  *   at least m d / 4 (the stored transforms of the divide and conquer and
- *   Dixon's lifting are reused more);
- * (c) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
+ *   Dixon's lifting are reused more); all bounds are halved for n >= 2 m
+ *   and prec / (d + 1) <= c n / m, where the truncated inverse is faster
+ *   than the other two;
+ * (b) big moduli, m >= 32 and d <= 8 with n >= m/4: the divide and conquer
  *   is faster than the basecase, whose d m^3 dominates (at 30 bits, the
  *   basecase stays faster there);
- * (d) with the IFMA kernels of nmod_mat_mul, moduli of 33 to 52 bits needing
+ * (c) with the IFMA kernels of nmod_mat_mul, moduli of 33 to 52 bits needing
  *   several transforms, and n <= m: the basecase is the fastest up to d of
- *   about 128 (no gain up to 32 bits, and a loss for a single transform). */
-#ifndef SOLVE_SERIES_NEAR
-# define SOLVE_SERIES_NEAR 8
-#endif
-#ifndef SOLVE_SERIES_NEAR_BIG_DB
-# define SOLVE_SERIES_NEAR_BIG_DB 32
-#endif
-#ifndef SOLVE_SERIES_NEAR_IFMA_DB
-# define SOLVE_SERIES_NEAR_IFMA_DB 128
-#endif
-#ifndef SOLVE_SERIES_TINY_M
-# define SOLVE_SERIES_TINY_M 32
-#endif
-#ifndef SOLVE_SERIES_TINY_D
-# define SOLVE_SERIES_TINY_D 8
-#endif
-#ifndef SOLVE_SERIES_INV_MD
-# define SOLVE_SERIES_INV_MD 512
-#endif
-#ifndef SOLVE_SERIES_INV_D
-# define SOLVE_SERIES_INV_D 64
-#endif
-#ifndef SOLVE_SERIES_INV_D1
-# define SOLVE_SERIES_INV_D1 512
-#endif
-
-static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong prec)
+ *   about 128 (no gain up to 32 bits, and a loss for a single transform).
+ *
+ * The thresholds are knobs of make tune, with their defaults in impl.h: the
+ * values in this comment are those of the defaults. */
+int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, slong prec)
 {
 #if PML_HAVE_MACHINE_VECTORS
     const slong N = WORD(1) << n_clog2(2 * FLINT_MAX(d, 8));
@@ -841,13 +818,16 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
 
     slong dB;
     if (m <= (fast ? 8 : 4))
-        dB = single ? 24 : 48;
+        dB = single ? NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_SMALL
+                    : NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL_SMALL;
     else
-        dB = (single || big) ? 12 : 24;
+        dB = (single || big) ? NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE
+                             : NMOD_POLY_MAT_SOLVE_SERIES_DB_SEVERAL;
 
     /* the basecase pays d m^3 for the Ahat_i, which matters when prec n is
      * small compared with m d, more for big moduli */
-    double smd = big ? 4.0 : 32.0;
+    double smd = big ? NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO_BIG
+                     : NMOD_POLY_MAT_SOLVE_SERIES_DB_RATIO;
     if (fast)
     {
         dB *= 2;
@@ -856,34 +836,35 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
     /* with several rows, the pointwise products of the other methods are
      * products of matrices (this only changes the bound with IFMA) */
     if (single && n > 4)
-        dB = FLINT_MIN(dB, 24);
+        dB = FLINT_MIN(dB, NMOD_POLY_MAT_SOLVE_SERIES_DB_SINGLE_ROWS);
 
     const double sn = (double) prec * (double) n;
     const double md = (double) m * (double) d;
 
-    /* precision at most a few times the degree (see the comment above
-     * _solve_series_choice) */
-    if (prec <= SOLVE_SERIES_NEAR * (d + 1))
+    /* truncated inverse at order prec, then one product: for large degrees
+     * and prec close to d, or, past the basecase, for many rows */
+    if (n >= m && prec <= 2 * (d + 1) && d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
+        && (m <= 4 || big || single))
+        return 3;
+    const int inv = (n >= 2 * m && (double) prec * (double) m
+                     <= NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC * (double) n * (double) (d + 1));
+
+    /* precision at most a few times the degree (see the comment above) */
+    if (prec <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR * (d + 1))
     {
-        /* (c) big moduli, large dimension, tiny degree, many rows */
-        if (big && m >= SOLVE_SERIES_TINY_M && d <= SOLVE_SERIES_TINY_D && 4 * n >= m)
+        /* (b) big moduli, large dimension, tiny degree, many rows */
+        if (big && m >= NMOD_POLY_MAT_SOLVE_SERIES_TINY_M
+            && d <= NMOD_POLY_MAT_SOLVE_SERIES_TINY_D && 4 * n >= m)
             return 1;
-        /* (a) truncated inverse at order prec, then one product: many rows
-         * and prec close to d */
-        if (prec <= 2 * (d + 1) && n >= m
-            && ((n >= 4 * m && m * d >= SOLVE_SERIES_INV_MD && d >= SOLVE_SERIES_INV_D)
-                || (d >= SOLVE_SERIES_INV_D1 && (m <= 4 || big))))
-            return 3;
-        /* (b) big moduli: larger bound for the basecase; for prec up to
+        /* (a) big moduli: larger bound for the basecase; for prec up to
          * 4 (d + 1) its d m^3 for the Ahat_i only compared with its n m^2
          * prec d; for longer prec, half the bound, few rows */
         if (big)
         {
-            const slong dBn = (m <= 2) ? 8 * SOLVE_SERIES_NEAR_BIG_DB
-                              : (m <= 4) ? 4 * SOLVE_SERIES_NEAR_BIG_DB
-                              : (m <= 8) ? 2 * SOLVE_SERIES_NEAR_BIG_DB
-                              : (m <= 32) ? SOLVE_SERIES_NEAR_BIG_DB
-                              : SOLVE_SERIES_NEAR_BIG_DB / 2;
+            const slong b = inv ? NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB / 2
+                                : NMOD_POLY_MAT_SOLVE_SERIES_NEAR_BIG_DB;
+            const slong dBn = (m <= 2) ? 8 * b : (m <= 4) ? 4 * b : (m <= 8) ? 2 * b
+                              : (m <= 32) ? b : b / 2;
             if (prec <= 4 * (d + 1))
             {
                 if (d <= dBn && sn >= 4.0 * m)
@@ -894,18 +875,23 @@ static int _solve_series_choice(ulong modn, slong m, slong n, slong d, slong pre
         }
         else
         {
-            /* (d) larger bound for the basecase */
+            /* (c) larger bound for the basecase */
             if (fast && !single && FLINT_BIT_COUNT(modn) > 32 && n <= m)
-                dB = FLINT_MAX(dB, SOLVE_SERIES_NEAR_IFMA_DB);
+                dB = FLINT_MAX(dB, NMOD_POLY_MAT_SOLVE_SERIES_NEAR_IFMA_DB);
             if (d <= dB && sn * smd >= md)
                 return 0;
         }
-        return (sn <= 3.0 * md) ? 1 : 2;
+        if (inv)
+            return 3;
+        return (sn <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR_DIXON_FACTOR * md) ? 1 : 2;
     }
 
     if (d <= dB && sn * smd >= md)
         return 0;
-    return (sn <= 3.0 * md) ? 1 : 2;
+    if (inv)
+        return 3;
+    return (sn <= (single ? NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT
+                          : NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR) * md) ? 1 : 2;
 }
 
 int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
@@ -946,7 +932,7 @@ int _nmod_poly_mat_solve_series(nmod_poly_mat_t X,
         return nmod_poly_mat_solve_series_basecase(X, A, B, prec);
 
     if (method < 0)
-        method = _solve_series_choice(A->modulus, m, n, d, prec);
+        method = _nmod_poly_mat_solve_series_choice(A->modulus, m, n, d, prec);
 
     switch (method)
     {

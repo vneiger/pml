@@ -264,7 +264,13 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric, state)
         {
             const ulong p = n_randprime(state, shapes[k][0], 1);
             result = block_test_pmintbasis_geometric(shapes[k][1], shapes[k][2], shapes[k][3], p, state);
+#ifndef PML_TUNE_BUILD
             if (result != 1)
+#else
+            /* in make check-tune the knobs of the rule take other values:
+               only a wrong result is an error */
+            if (result == 0)
+#endif
                 TEST_FUNCTION_FAIL("residual by blocks (%s): m = %wd, n = %wd, d = %wd, p = %wu\n",
                                    (result == 0) ? "wrong result" : "the rule does not hold at the root",
                                    shapes[k][1], shapes[k][2], shapes[k][3], p);

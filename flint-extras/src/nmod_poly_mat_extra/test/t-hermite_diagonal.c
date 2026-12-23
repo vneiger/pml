@@ -18,6 +18,7 @@
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_row_basis.h"
 #include "hermite_test_utils.h"
+#include "nmod_poly_mat_extra/impl.h"  /* for the thresholds */
 
 /* reference diagonal for orientation orient; returns nonsingularity */
 static int _hdtest_reference(nmod_poly_struct * diag, const nmod_poly_mat_t F, orientation_t orient)

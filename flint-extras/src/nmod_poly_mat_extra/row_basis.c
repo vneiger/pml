@@ -21,6 +21,8 @@
 #include "nmod_poly_mat_kernel.h"
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_multiply.h"
+
+#include "impl.h"  /* for the thresholds */
 #include "nmod_poly_mat_row_basis.h"
 #include "nmod_poly_mat_division.h"
 #include "impl.h"  /* for views */

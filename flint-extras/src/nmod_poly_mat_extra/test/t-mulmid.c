@@ -793,9 +793,15 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
             nmod_poly_mat_clear(res_true);
         }
 
+#ifndef PML_TUNE_BUILD
+        /* a property of the default rule: in make check-tune the knobs of
+           the rule take other values */
         if (4 * nsliced < ntests)
             TEST_FUNCTION_FAIL("by slices: only %wd shapes out of %wd go by slices\n",
                                nsliced, ntests);
+#else
+        (void) nsliced;
+#endif
     }
 
     TEST_FUNCTION_END(state);

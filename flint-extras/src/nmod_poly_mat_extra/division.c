@@ -24,7 +24,7 @@
 #include "nmod_poly_mat_linsolve.h"
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"
-#include "impl.h"  /* for views */
+#include "impl.h"  /* for views and the rules with thresholds */
 
 /* default computation of the remainder: 3 for products by groups of columns,
  * wrapped or low (see _nmod_poly_mat_sub_mul_wrap) */
@@ -33,30 +33,6 @@
 /*------------------------------------------------------------*/
 /* groups of close lengths                                    */
 /*------------------------------------------------------------*/
-
-/* The rows of A in the series solution, and the columns of B in the
- * products of the remainder, are processed by groups of close lengths (the
- * quotient length a[i] - min(rshift) + 1 of a row, the degree bound of a column
- * of the remainder): sorted by increasing length, a group starting at length
- * v0 receives the next lengths v such that v < 2 v0 or v < gmin, with gmin =
- * DIVREM_GROUP_MIN_ROWS for the rows and DIVREM_GROUP_MIN_COLS for the
- * columns. So all the lengths below gmin are in the first group, and each
- * other group has lengths in [v0, 2 v0). One series solution (resp. one
- * product) is computed per group, at the largest length of the group.
- *
- * Grouping the rows pays when part of the rows of A have a short quotient,
- * and grouping the columns when the column degrees of B are unbalanced.
- *
- * Measured on five machines (2026-12); to be retuned per machine. */
-#define DIVREM_GROUP_MIN_ROWS 32
-#define DIVREM_GROUP_MIN_COLS 8
-
-typedef struct
-{
-    slong key;  /* length */
-    slong idx;  /* row or column index */
-}
-_divrem_key_struct;
 
 static int _divrem_key_cmp(const void * a, const void * b)
 {
@@ -67,12 +43,9 @@ static int _divrem_key_cmp(const void * a, const void * b)
     return (x->idx > y->idx) - (x->idx < y->idx);
 }
 
-/* sorts v[0..n) by increasing key and splits it into groups as described
- * above, with the minimal length gmin (one group if split is zero): group g
- * is v[start[g]..start[g+1]), start has room for n + 1 entries; returns the
- * number of groups */
-static slong _divrem_groups(slong * start, _divrem_key_struct * v, slong n, int split,
-                            slong gmin)
+/* see NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS in impl.h */
+slong _nmod_poly_mat_divrem_groups(slong * start, _divrem_key_struct * v,
+                                   slong n, int split, slong gmin)
 {
     slong ng = 0;
     qsort(v, n, sizeof(_divrem_key_struct), _divrem_key_cmp);
@@ -95,8 +68,8 @@ static slong _divrem_groups(slong * start, _divrem_key_struct * v, slong n, int 
  * degree rshift[i] + cshift[j] invertible), sets Q to the polynomial part of A
  * B^{-1} and returns 1; otherwise returns 0 and Q is not modified. The rows of
  * A are grouped by quotient length if group is nonzero (see
- * DIVREM_GROUP_MIN_ROWS), otherwise there is one series solution for all of
- * them. See the documentation of nmod_poly_mat_divrem_right_shifts. */
+ * NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS), otherwise there is one series solution
+ * for all of them. See the documentation of nmod_poly_mat_divrem_right_shifts. */
 static int _divrem_quotient(nmod_poly_mat_t Q,
                             const nmod_poly_mat_t A,
                             const nmod_poly_mat_t B,
@@ -181,7 +154,8 @@ static int _divrem_quotient(nmod_poly_mat_t Q,
          * solution of the first group; Bt is reversed once, at the largest
          * precision sigma (nmod_poly_mat_solve_series only reads the
          * coefficients below the precision it is given) */
-        const slong ng = _divrem_groups(start, v, nact, group, DIVREM_GROUP_MIN_ROWS);
+        const slong ng = _nmod_poly_mat_divrem_groups(start, v, nact, group,
+                                                      NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS);
         const slong sigma = v[nact - 1].key;
         nmod_poly_mat_t Bt;
         nmod_poly_mat_init(Bt, m, m, B->modulus);
@@ -293,8 +267,8 @@ static void _divrem_remainder_columns(nmod_poly_mat_t R,
  * x^max(bound[j]) and truncated at bound[j]; with rem == 2 (resp. 3), the
  * columns with bound 0 are zero, and the others are computed by one low
  * product (resp. one call to _nmod_poly_mat_sub_mul_wrap with its rule) per
- * group of columns of close bounds (see DIVREM_GROUP_MIN_COLS). The columns
- * without bound are computed by a full product. */
+ * group of columns of close bounds (see NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS).
+ * The columns without bound are computed by a full product. */
 static void _divrem_remainder(nmod_poly_mat_t R,
                               const nmod_poly_mat_t A,
                               const nmod_poly_mat_t Q,
@@ -342,7 +316,8 @@ static void _divrem_remainder(nmod_poly_mat_t R,
 
     if (nb > 0)
     {
-        const slong ng = _divrem_groups(start, v, nb, rem >= 2, DIVREM_GROUP_MIN_COLS);
+        const slong ng = _nmod_poly_mat_divrem_groups(start, v, nb, rem >= 2,
+                                                      NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS);
         for (slong g = 0; g < ng; g++)
         {
             const slong nc = start[g + 1] - start[g];
@@ -360,35 +335,6 @@ static void _divrem_remainder(nmod_poly_mat_t R,
 /*------------------------------------------------------------*/
 /* division with rshift = 0: schoolbook or series             */
 /*------------------------------------------------------------*/
-
-/* Choice between the schoolbook and the series solution, for the shifts
- * rshift = 0 (B column reduced, or the pivot columns of a Popov form): the
- * schoolbook if D sigma <= DIVREM_SCHOOLBOOK_THRES(m, k, b), where D = S / m is
- * the average column degree of B, S being the sum of the column degrees of
- * all its columns (including those outside the pivots, which are part of the
- * products of the schoolbook; zero columns count 0), sigma the largest
- * quotient length, k the number of rows of A with a nonzero quotient and b
- * the number of bits of the modulus. The schoolbook costs about k m (m + S)
- * sigma operations: with unbalanced column degrees, max(cdeg(B))
- * overestimates it (with m = 16, k = 1, column degrees from 0 to 64 and
- * sigma = 80, the schoolbook is 2.4 to 3.3 times faster than the series
- * solution, while max(cdeg(B)) sigma = 5120). Computed as sigma <= m THRES /
- * S, which is sigma <= THRES / D for balanced degrees.
- *
- * Measured on five machines (2026-12); to be retuned per machine. The
- * threshold is larger for moduli of at most 52 bits, where the schoolbook
- * wins up to larger D sigma.
- *
- * If only the quotient is wanted (R is NULL), the schoolbook if k D sigma <=
- * DIVREM_SCHOOLBOOK_QUO_THRES: the series solution then has no product to add
- * for the remainder, while the schoolbook still updates it. Also, the basecase
- * of nmod_poly_mat_solve_series is a similar schoolbook, restricted to the
- * coefficients that matter for Q; the one here only avoids its setup (products
- * of the coefficients of B by L^{-1}), whose cost is shared among the k rows.
- * Measured on one machine (Intel Sapphire Rapids, 2026-12). */
-#define DIVREM_SCHOOLBOOK_THRES(m, k, b) \
-    (((k) <= 1 && (m) >= 16) ? 4608 : ((b) > 52) ? 512 : 1024)
-#define DIVREM_SCHOOLBOOK_QUO_THRES 128
 
 /* Schoolbook division for the shifts rshift = 0. Setup: B is m x n (m >=
  * 1), with m pairwise distinct columns J (J NULL: n = m and J = (0, ...,
@@ -658,7 +604,8 @@ static int _divrem_schoolbook(nmod_poly_mat_t Q,
  * _divrem_schoolbook: Q (k x m) and R (k x n), either may be NULL, may alias
  * A, not B; by the schoolbook (method 2) or the series solution (method 0:
  * rows grouped, 1: not grouped) followed by the remainder (the columns J with
- * bounds c, the other ones by a full product); method < 0: the rule above.
+ * bounds c, the other ones by a full product); method < 0: the rule
+ * _nmod_poly_mat_divrem_schoolbook_wanted.
  * Returns 0 if the condition on B and c does not hold (with rshift = 0, this
  * includes any negative c[l], since the column l of L would be zero), and
  * then Q and R are not modified. */
@@ -709,9 +656,8 @@ static int _divrem_pivots(nmod_poly_mat_t Q,
             sigma = FLINT_MAX(sigma, a[i] + 1);
             nact += (a[i] >= 0);
         }
-        const slong T = (R == NULL) ? DIVREM_SCHOOLBOOK_QUO_THRES / FLINT_MAX(nact, 1)
-                      : DIVREM_SCHOOLBOOK_THRES(m, nact, FLINT_BIT_COUNT(B->modulus));
-        method = (sigma <= m * T / FLINT_MAX(S, 1)) ? 2 : 0;
+        method = _nmod_poly_mat_divrem_schoolbook_wanted(m, nact, S, sigma, B->modulus,
+                                                         R == NULL) ? 2 : 0;
         flint_free(buf);
     }
 
@@ -758,7 +704,7 @@ static void _divrem_options(int * method, int * rem)
         flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat division). Invalid option "
                     "(method %d, rem %d).\n", *method, *rem);
     if (*method < 0)
-        *method = -1;  /* rule, see DIVREM_SCHOOLBOOK_THRES */
+        *method = -1;  /* rule, see _divrem_pivots */
     if (*rem < 0)
         *rem = DIVREM_REM_DEFAULT;
 }
@@ -836,16 +782,6 @@ int nmod_poly_mat_divrem_right_shifts(nmod_poly_mat_t Q,
 /* column reduced divisor                                     */
 /*------------------------------------------------------------*/
 
-/* For m = 1 (B = [b]), the default computes the quotient and remainder of each
- * entry of A by b with nmod_poly_divrem when deg(b) < DIVREM_ENTRYWISE_DEG or
- * when the quotient is short, lq <= deg(b) / DIVREM_ENTRYWISE_QUO_RATIO, with
- * lq = max_i deg(A[i,0]) - deg(b) + 1 the largest quotient length; it uses
- * the matrix code otherwise.
- *
- * Measured on five machines (2026-12); to be retuned per machine. */
-#define DIVREM_ENTRYWISE_DEG 256
-#define DIVREM_ENTRYWISE_QUO_RATIO 4
-
 int _nmod_poly_mat_divrem_right_column_reduced(nmod_poly_mat_t Q,
                                                nmod_poly_mat_t R,
                                                const nmod_poly_mat_t A,
@@ -865,7 +801,7 @@ int _nmod_poly_mat_divrem_right_column_reduced(nmod_poly_mat_t Q,
             return 0;
         const slong db = nmod_poly_degree(b);
         const slong lq = nmod_poly_mat_max_length(A) - db;  /* largest quotient length */
-        if (db < DIVREM_ENTRYWISE_DEG || lq <= db / DIVREM_ENTRYWISE_QUO_RATIO)
+        if (_nmod_poly_mat_divrem_entrywise_wanted(k, db, lq, B->modulus))
         {
             nmod_poly_t q, r;
             nmod_poly_init_mod(q, b->mod);
@@ -1652,20 +1588,6 @@ int nmod_poly_mat_divrem_left(nmod_poly_mat_t Q,
 /* fixed divisor                                              */
 /*------------------------------------------------------------*/
 
-/* Choice of the precomputation, for the bound sigma on the quotient length,
- * D = max(cdeg(B)) and the average column degree Da = sum(cdeg(B)) / m: the
- * schoolbook if Da sigma <= DIVREM_PRECOMP_SCHOOLBOOK_THRES (Da rather than
- * D, as for one division: the cost of the schoolbook follows sum(cdeg(B)),
- * and that of the series remainder, one product at D, does not); otherwise,
- * nothing if m <= 4, sigma <= 8 and D >= 256 (each division calls
- * nmod_poly_mat_divrem_right_column_reduced); otherwise the series with
- * stored transforms. The schoolbook threshold was measured on five machines
- * (2026-12), the case without precomputation on one machine only (there,
- * with m = 4, sigma = 8 and deg(B) >= 256, the series was up to 1.5 times
- * slower than no precomputation); to be retuned per machine. */
-#define DIVREM_PRECOMP_SCHOOLBOOK_THRES 224
-#define DIVREM_PRECOMP_NONE(m, sigma, D) ((m) <= 4 && (sigma) <= 8 && (D) >= 256)
-
 typedef struct
 {
     slong m;
@@ -1719,8 +1641,8 @@ int _nmod_poly_mat_divrem_precomp_init(nmod_poly_mat_divrem_precomp_t pre,
     if (m > 0)
     {
         if (method < 0)
-            method = (pre->sigma <= m * DIVREM_PRECOMP_SCHOOLBOOK_THRES / FLINT_MAX(S, 1)) ? 2 :
-                     DIVREM_PRECOMP_NONE(m, pre->sigma, D->N) ? 1 : 0;
+            method = _nmod_poly_mat_divrem_precomp_choice(m, S, D->N, pre->sigma,
+                                                          B->modulus);
         pre->method = method;
     }
 

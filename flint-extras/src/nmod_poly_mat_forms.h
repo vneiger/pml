@@ -1051,33 +1051,6 @@ slong nmod_poly_mat_hnf_ur_matrixgcd_iter(nmod_poly_mat_t mat,
  */
 //@{
 
-/** Dimension bound for the Mulders-Storjohann base case of
- * ::nmod_poly_mat_hnf_diagonal_lnz: the recursion stops for matrices of
- * dimension `n` at most #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM such that `n *
- * deg` is at most #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG. Rough values from
- * timings on an Intel Xeon (AVX-512) with a 60-bit prime: the base case is
- * 1.6-2.2x faster than the recursion for `n <= 16`, and 1.1-1.4x for `n =
- * 24`.
- * \todo thresholds to be retuned and tested on a few machines
- * \todo `n * deg` uses the maximum degree, which misjudges unbalanced
- * inputs: with one row of high degree, the recursion is much slower than
- * the Mulders-Storjohann triangularization, at all dimensions (Apple M4:
- * row 0 of degree < d and other rows of degree < 2, d >= 20-40, n up to
- * 256: 10-40x slower than ::nmod_poly_mat_det_iter; with one column of high
- * degree, up to 3x), the kernel basis computation dominating since its
- * approximation order follows the maximum row degree. For uniform degrees,
- * one recursion step already beats the base case from n = 12 (up to 2x
- * at n = 24), so the dimension bound is too high. When retuning, consider
- * a rule on n, the maximum degree md and D = min(sum of row degrees, sum
- * of column degrees), e.g. base case iff (n <= 6 and n * md <= 480) or
- * (n * md >= 3 D and D <= 8 md), which was within 1.25x of the best on
- * 850 of 886 measured inputs (M4, 30- and 60-bit primes).
- * */
-#define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM 24
-
-/** See #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM */
-#define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG 480
-
 /** Diagonal entries of the lower row-wise Hermite normal form (ROW_LOWER),
  * using a row-wise version of the triangularization algorithm of
  *   George Labahn, Vincent Neiger, Wei Zhou -- "Fast, deterministic
@@ -1104,10 +1077,11 @@ slong nmod_poly_mat_hnf_ur_matrixgcd_iter(nmod_poly_mat_t mat,
  *
  * When R must be computed, this is done by the iterative weak Popov form
  * algorithm if m * deg(F_R) is at most
- * #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES (with m = floor(n/2) the number
+ * the threshold of ::nmod_poly_mat_row_basis (with m = floor(n/2) the number
  * of columns of F_R), and otherwise by the Zhou-Labahn approach reusing the
  * kernel basis K (see ::_nmod_poly_mat_row_basis_zl). Besides, for small
- * matrices (see #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM), the recursion stops:
+ * matrices (by default, dimension n <= 24 and n * deg <= 480; these
+ * defaults may be changed by `make tune`), the recursion stops:
  * the Mulders-Storjohann triangularization (see
  * ::_nmod_poly_mat_upper_triangularize_iter) yields an upper triangular
  * matrix through unimodular row operations, so that its diagonal is that of
@@ -1133,14 +1107,13 @@ slong nmod_poly_mat_hnf_ur_matrixgcd_iter(nmod_poly_mat_t mat,
 int nmod_poly_mat_hnf_diagonal_lnz(nmod_poly_struct * diag,
                                    const nmod_poly_mat_t pmat);
 
-/** Same as ::nmod_poly_mat_hnf_diagonal_lnz, with the threshold
- * #NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES replaced by ``wp_thres`` (a
- * negative value means that the Zhou-Labahn approach is always used for row
- * bases), and the thresholds #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM on n and
- * #NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG on n * deg for the Mulders-Storjohann
- * base case replaced by ``iter_dim`` and ``iter_thres`` (a negative value of
+/** Same as ::nmod_poly_mat_hnf_diagonal_lnz, with the threshold of the row
+ * bases replaced by ``wp_thres`` (a negative value means that the
+ * Zhou-Labahn approach is always used for row bases), and the thresholds on
+ * n and on n * deg for the Mulders-Storjohann base case replaced by
+ * ``iter_dim`` and ``iter_thres`` (a negative value of
  * ``iter_thres`` means that this base case is never used). Meant for testing
- * and tuning; for example, ``iter_dim = min(n - 1, ITER_DIM)`` performs one
+ * and tuning; for example, ``iter_dim = min(n - 1, 24)`` performs one
  * step of the recursion at the top level and uses the default thresholds
  * below. */
 int _nmod_poly_mat_hnf_diagonal_lnz(nmod_poly_struct * diag,

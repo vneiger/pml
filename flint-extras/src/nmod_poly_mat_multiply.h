@@ -187,7 +187,8 @@ typedef struct
     slong nlo;
     slong nhi;
     slong shift;    /* coefficients of pmat2 dropped below shift */
-    slong row_len1; /* one-row pmat1 shorter than this: no stored transforms */
+    slong len2;     /* length of pmat2, without the coefficients dropped */
+    int kind;       /* kind of modulus, for the automatic choice */
     int automatic;  /* automatic choice (method -1 at initialization) */
     void * fft;     /* stored transforms, or NULL */
 } nmod_poly_mat_mulmid_precomp_right_struct;
@@ -197,20 +198,14 @@ typedef nmod_poly_mat_mulmid_precomp_right_struct nmod_poly_mat_mulmid_precomp_r
 /** Initializes the precomputation; stores transforms whenever they are
  * available (fft_small transforms, and a plan exists), unless they would take
  * more than the larger of 1 GiB and 16 times the coefficients of pmat2, or
- * the left operands are short (len1 below 4 for moduli above 32 bits, below
- * 8 otherwise, see NMOD_POLY_MAT_MULMID_PRECOMP_MIN_LEN1 in
- * nmod_poly_mat_extra/impl.h): then nothing is stored and each product calls
- * ::nmod_poly_mat_mulmid, whose routines for short operands (products of
- * short polynomials, Vandermonde, products of coefficient matrices) are
- * faster than stored transforms. For `nlo = 0`, the products of one row
- * shorter than a bound depending on the modulus and on the dimensions and
- * length of pmat2 (16 to 256, see NMOD_POLY_MAT_MULMID_PRECOMP_ROW_LEN1)
- * also call ::nmod_poly_mat_mulmid, even if transforms are stored; so do the
- * products for which ::nmod_poly_mat_mulmid would use FLINT's product or the
- * products of coefficient matrices of its rule for a very short left
- * operand, with smaller bounds on the length than in that rule (see
- * `_nmod_poly_mat_mulmid_short_left_flint` and
- * `_nmod_poly_mat_mulmid_short_left` in nmod_poly_mat_extra/impl.h). */
+ * the operands are too small or too short for a product by one row to gain
+ * from them (roughly, `(min(len1, length(pmat2)) - 1) min(pmat2->r, pmat2->c)`
+ * below 8 to 128 depending on the modulus and the machine, see
+ * `_nmod_poly_mat_mulmid_precomp_right_stored` in nmod_poly_mat_extra/impl.h):
+ * then nothing is stored and each product calls ::nmod_poly_mat_mulmid. The
+ * products with several rows, or with an operand shorter than `len1`, for
+ * which this function is expected to be faster also call it, even if
+ * transforms are stored. */
 void nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_t pre,
                                              const nmod_poly_mat_t pmat2,
                                              slong len1, slong nlo, slong nhi);

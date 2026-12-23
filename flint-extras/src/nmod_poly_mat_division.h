@@ -105,8 +105,8 @@ extern "C" {
  * columns of `R` by groups of close bounds (one product per group, the
  * columns with bound zero being zero). Sorted by increasing length, a group
  * starting at length `v0` receives the next lengths `v` such that `v < 2 v0`
- * or `v < g`, with `g = 32` for the rows and `g = 8` for the columns
- * (`DIVREM_GROUP_MIN_ROWS` and `DIVREM_GROUP_MIN_COLS` in the code).
+ * or `v < g`, by default with `g = 32` for the rows and `g = 8` for the
+ * columns.
  *
  * <b>Schoolbook.</b> For `rshift = 0` (or constant, by adding this constant
  * to `cshift`) and small degrees, with `c = cshift` and `L` the column
@@ -116,12 +116,16 @@ extern "C" {
  * column linearization of `B`, see @ref Linearization). This costs about `k
  * m (m + sum(c)) sigma` operations and gives `R` with `Q`. It is used when
  * `D sigma <= T`, `D = sum(cdeg(B)) / m` being the average column degree of
- * `B` (all its columns) and `sigma` the largest quotient length, with `T =
- * 4608` if one row of `A` has a nonzero quotient and `m >= 16`, otherwise `T
- * = 512` for a modulus of more than 52 bits and `T = 1024` for smaller
- * moduli (`DIVREM_SCHOOLBOOK_THRES` in the code). If only `Q` is wanted, it
- * is used when `D sigma <= 128 / k`, with `k` the number of rows of `A` with
- * a nonzero quotient (`DIVREM_SCHOOLBOOK_QUO_THRES` in the code).
+ * `B` (all its columns) and `sigma` the largest quotient length, by default
+ * with `T = 4608` if one row of `A` has a nonzero quotient and `m >= 16`,
+ * otherwise `T = 512` for a modulus of more than 52 bits (with IFMA, `T = 64`
+ * for more than 8 such rows) and `T = 1024` for smaller moduli. If only `Q` is
+ * wanted, it is used when `D sigma <= T / k`, by default with `T = 128`, with
+ * `k` the number of rows of `A` with a nonzero quotient.
+ *
+ * <b>Thresholds.</b> Those of this file depend on the machine: their
+ * defaults and the rules are in `nmod_poly_mat_extra/impl.h`
+ * (`NMOD_POLY_MAT_DIVREM_*`), and `make tune` fits them.
  *
  * <b>Other cases.</b> If `B` is rectangular, or square and singular, a
  * division with remainder may not exist. With the shift `s = -cdeg(B)`, it
@@ -182,11 +186,13 @@ int _nmod_poly_mat_divrem_right_shifts(nmod_poly_mat_t Q,
  * is ::nmod_poly_mat_divrem_right_shifts with `rshift = 0` and `cshift =
  * cdeg(B)` (schoolbook for small degrees, see @ref Division).
  *
- * For `m = 1`, the entries of `A` are divided by `nmod_poly_divrem` if
- * `deg(B) < 256` or if the quotient is short, `lq <= deg(B) / 4` with `lq =
- * deg(A) - deg(B) + 1` (`deg(A)` the largest degree of an entry of `A`), and
- * the matrix code is used otherwise (thresholds in the code). Size of the
- * integers: as in
+ * For `m = 1`, with `lq = deg(A) - deg(B) + 1` (`deg(A)` the largest degree of
+ * an entry of `A`), the entries of `A` are divided by `nmod_poly_divrem` if
+ * `deg(B) < 256` or `lq <= deg(B) / 4`, and the matrix code is used otherwise
+ * (default thresholds). With IFMA, the matrix code is also used when
+ * `deg(B) >= 256`, `lq <= 80`, and `lq >= 4` (`lq >= 64` if `A` has several rows
+ * and the products take several transforms), unless `nmod_poly_divrem`
+ * accumulates in one word. Size of the integers: as in
  * ::nmod_poly_mat_divrem_right_shifts. */
 int nmod_poly_mat_divrem_right_column_reduced(nmod_poly_mat_t Q,
                                               nmod_poly_mat_t R,
@@ -329,8 +335,9 @@ int nmod_poly_mat_divrem_left(nmod_poly_mat_t Q,
  *
  * Rule: the schoolbook if `D sigma <= 224` with `D = sum(cdeg(B)) / m` the
  * average column degree, otherwise none if `m <= 4`, `sigma <= 8` and
- * `max(cdeg(B)) >= 256`, otherwise the series (thresholds in the code). As
- * in
+ * `max(cdeg(B)) >= 256`, otherwise the series (default thresholds). With IFMA,
+ * for `m = 1`, none if `sigma < 256`, or `sigma < 12` for a modulus where the
+ * products take a single transform. As in
  * ::nmod_poly_mat_mulmid_precomp_right_init, `B` is not copied: it must not
  * be modified or cleared while the precomputation is in use.
  */
