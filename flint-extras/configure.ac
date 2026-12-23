@@ -99,7 +99,7 @@ esac],
 enable_pthread="yes")
 
 AC_ARG_ENABLE(assert, [AS_HELP_STRING([--enable-assert],
-              [Enable use of asserts [default=no]])],
+              [Enable use of asserts, PML_ASSERT and FLINT_ASSERT, in PML [default=no]])],
 [case $enableval in
 yes|no) ;;
 *) AC_MSG_ERROR([Bad value $enableval for --enable-assert. Need yes or no.])
@@ -997,8 +997,13 @@ then AC_DEFINE(PML_BIG_ENDIAN,1,[Define if system is big endian.]) fi
 if test "$enable_pthread" = "yes";
 then AC_DEFINE(PML_USES_PTHREAD,1,[Define to enable the use of pthread.]) fi
 
+# FLINT_ASSERT, used in PML's files, depends on FLINT_WANT_ASSERT, which must be
+# defined before the first FLINT header is included: hence the command line
 if test "$enable_assert" = "yes";
-then AC_DEFINE(PML_WANT_ASSERT,1,[Define to enable use of asserts.]) fi
+then
+    AC_DEFINE(PML_WANT_ASSERT,1,[Define to enable use of asserts.])
+    CPPFLAGS="$CPPFLAGS -DFLINT_WANT_ASSERT=1"
+fi
 
 if test "$ac_abs_confdir" = "`pwd`";
 then AC_SUBST(IS_OUT_OF_TREE,0)
