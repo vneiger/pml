@@ -2194,6 +2194,103 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 #include <flint/ulong_extras.h>      /* for n_is_prime */
 #include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
 
+/* Small dimensions: FLINT's nmod_poly_mat_mul rather than the routines of
+   nmod_poly_mat_multiply (prefix NMOD_POLY_MAT_MUL_) or of
+   _nmod_poly_mat_mulmid (NMOD_POLY_MAT_MULMID_), for m x k times k x n with
+   m, k, n >= 2, dim = cbrt(m k n), s the length of the shorter operand and
+   nhi the length of the result (for a middle product, its upper bound), when
+   - dim <= SMALL_DIM,
+   - SMALL_RATIO nhi >= 2 dim^2: for shorter results, the Vandermonde routines
+     and the products of coefficient matrices are faster, since they do m k n
+     operations per point, and evaluating and interpolating costs less;
+   - s < K<kind>_SMALL_LEN, or twice that if one of m, k, n is 2: beyond,
+     FLINT's product goes to transforms as well. The defaults are the lengths
+     from which it does (nmod_poly_mat/mul.c), except for a single transform
+     and p > 32 bits or p > 52 bits without IFMA: there the transforms are
+     faster earlier (measured with AVX2 only; on aarch64, not measured).
+   There, FLINT's product computes each entry by products of polynomials.
+   Measured on Sapphire Rapids (Dec 2026), for square matrices: up to 18
+   times faster than the routines otherwise chosen. */
+#ifndef NMOD_POLY_MAT_MUL_SMALL_DIM
+# define NMOD_POLY_MAT_MUL_SMALL_DIM 6
+#endif
+#ifndef NMOD_POLY_MAT_MUL_SMALL_RATIO
+# define NMOD_POLY_MAT_MUL_SMALL_RATIO 4
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K0_SMALL_LEN
+# define NMOD_POLY_MAT_MUL_K0_SMALL_LEN 64
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K1_SMALL_LEN
+# define NMOD_POLY_MAT_MUL_K1_SMALL_LEN PML_FAMILY_DEFAULT(32, 8, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K2_SMALL_LEN
+# define NMOD_POLY_MAT_MUL_K2_SMALL_LEN 64
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K3_SMALL_LEN
+# define NMOD_POLY_MAT_MUL_K3_SMALL_LEN 32
+#endif
+#ifndef NMOD_POLY_MAT_MUL_K4_SMALL_LEN
+# define NMOD_POLY_MAT_MUL_K4_SMALL_LEN PML_FAMILY_DEFAULT(32, 16, 16)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SMALL_DIM
+# define NMOD_POLY_MAT_MULMID_SMALL_DIM 6
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_SMALL_RATIO
+# define NMOD_POLY_MAT_MULMID_SMALL_RATIO 3
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K0_SMALL_LEN
+# define NMOD_POLY_MAT_MULMID_K0_SMALL_LEN 64
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K1_SMALL_LEN
+# define NMOD_POLY_MAT_MULMID_K1_SMALL_LEN PML_FAMILY_DEFAULT(32, 8, 8)
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K2_SMALL_LEN
+# define NMOD_POLY_MAT_MULMID_K2_SMALL_LEN 64
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K3_SMALL_LEN
+# define NMOD_POLY_MAT_MULMID_K3_SMALL_LEN 32
+#endif
+#ifndef NMOD_POLY_MAT_MULMID_K4_SMALL_LEN
+# define NMOD_POLY_MAT_MULMID_K4_SMALL_LEN PML_FAMILY_DEFAULT(32, 16, 16)
+#endif
+
+#define _PML_SMALL_LEN(t, kind)                                         \
+    (((const slong []) { NMOD_POLY_MAT_##t##_K0_SMALL_LEN,              \
+                         NMOD_POLY_MAT_##t##_K1_SMALL_LEN,              \
+                         NMOD_POLY_MAT_##t##_K2_SMALL_LEN,              \
+                         NMOD_POLY_MAT_##t##_K3_SMALL_LEN,              \
+                         NMOD_POLY_MAT_##t##_K4_SMALL_LEN })[kind])
+
+static inline int _nmod_poly_mat_small_flint(slong small_dim, slong ratio, slong small_len,
+                                             slong m, slong k, slong n, slong s,
+                                             slong nhi)
+{
+    const slong mn = FLINT_MIN(FLINT_MIN(m, k), n);
+    const slong dim = n_cbrt(m * k * n);
+    return mn >= 2 && dim <= small_dim && ratio * nhi >= 2 * dim * dim
+           && s < ((mn == 2) ? 2 * small_len : small_len);
+}
+
+/* the rule of nmod_poly_mat_multiply, for lengths len1, len2 >= 1 and kind
+   the kind of modulus of the table */
+static inline int _nmod_poly_mat_mul_small_flint(int kind, slong m, slong k, slong n,
+                                                 slong len1, slong len2)
+{
+    return _nmod_poly_mat_small_flint(NMOD_POLY_MAT_MUL_SMALL_DIM, NMOD_POLY_MAT_MUL_SMALL_RATIO,
+                                      _PML_SMALL_LEN(MUL, kind), m, k, n,
+                                      FLINT_MIN(len1, len2), len1 + len2 - 1);
+}
+
+/* the same for _nmod_poly_mat_mulmid */
+static inline int _nmod_poly_mat_mulmid_small_flint(int kind, slong m, slong k, slong n,
+                                                    slong len1, slong len2, slong nhi)
+{
+    return _nmod_poly_mat_small_flint(NMOD_POLY_MAT_MULMID_SMALL_DIM,
+                                      NMOD_POLY_MAT_MULMID_SMALL_RATIO,
+                                      _PML_SMALL_LEN(MULMID, kind), m, k, n,
+                                      FLINT_MIN(len1, len2), nhi);
+}
+
 /* one row of the table of nmod_poly_mat_multiply */
 typedef struct
 {
@@ -2225,7 +2322,7 @@ _pml_mul_thr_t;
 /* the routines of nmod_poly_mat_multiply */
 enum
 {
-    _PML_MUL_WAKSMAN,
+    _PML_MUL_FLINT,
     _PML_MUL_VANDERMONDE1,
     _PML_MUL_VANDERMONDE2,
     _PML_MUL_SD_FFT_MATMUL,
@@ -2235,10 +2332,12 @@ enum
 /*
     The routine of nmod_poly_mat_multiply for dimension dim, result length
     len and modulus modn, with the row t of the table (also used by the
-    tuner). Waksman divides by 2, and the Vandermonde routines invert
-    differences of their points, which the cardinality tests of the CAN_USE
-    macros do not ensure for a composite modulus (with modn = 1000, Waksman
-    is silently wrong and vandermonde2 raises "Impossible inverse"). The
+    tuner), when _nmod_poly_mat_mul_small_flint does not hold. The
+    Vandermonde routines invert differences of their points, which the
+    cardinality tests of the CAN_USE macros do not ensure for a composite
+    modulus (with modn = 1000, vandermonde2 raises "Impossible inverse"). At
+    dimension at most 4, short products not taken by vandermonde1 go to
+    FLINT's product; Waksman's algorithm is slower than it there. The
     fft_small routines work modulo their own primes and are correct for any
     modulus, so they take those cases. The primality test is only reached
     for the shapes where a Vandermonde routine is wanted.
@@ -2248,8 +2347,9 @@ static inline int _nmod_poly_mat_mul_choice(const _pml_mul_thr_t * t,
 {
     if (dim <= 4)
     {
-        if (len < 31 && (modn & 1))
-            return _PML_MUL_WAKSMAN;
+        if (len < 31)
+            return (len <= t->vdm1_len && NMOD_POLY_CAN_USE_VANDERMONDE1(modn, len)
+                    && n_is_prime(modn)) ? _PML_MUL_VANDERMONDE1 : _PML_MUL_FLINT;
     }
     else if (len <= t->vdm1_len)
     {

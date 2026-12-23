@@ -168,7 +168,7 @@ static const int _tm_mul_colkind[] = {
     TM_DIMS | TM_WITHN, TM_DIMS | TM_WITHN, TM_DIMS | TM_WITHN,
     TM_XS | TM_WITHN, TM_DIMS | TM_WITH0 | TM_WITHN };
 static const char * const _tm_mul_algs[] = {
-    "waksman", "vandermonde1", "vandermonde2", "sd_fft_matmul", "sd_fft_direct" };
+    "flint", "vandermonde1", "vandermonde2", "sd_fft_matmul", "sd_fft_direct" };
 
 static int _tm_mul_choice(const slong * r, const _tm_point_struct * pt, ulong modn)
 {
@@ -211,7 +211,7 @@ static pml_tune_fn _tm_mul_routine(int a, const tune_point_struct * P, ulong mod
         case _PML_MUL_SD_FFT_DIRECT:
             return _tm_mul_direct;
         default:
-            return NULL;    /* Waksman: dimension at most 4, not tuned */
+            return NULL;    /* FLINT: dimension at most 4, not tuned here */
     }
 }
 

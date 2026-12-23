@@ -404,6 +404,11 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
        it beats on some machines even for a constant left operand. */
     if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn))
         return _PML_MULMID_FLINT;
+
+    /* small dimensions, operands neither very short nor long: the same */
+    if (_nmod_poly_mat_mulmid_small_flint(_nmod_poly_mat_mulmid_kind(modn, k, len1, len2),
+                                          m, k, n, len1, len2, nhi))
+        return _PML_MULMID_FLINT;
 #endif
 
     /*

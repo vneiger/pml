@@ -178,10 +178,13 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
         point (nmod_poly_mat_mul_sd_fft_matmul); at small points with the
         evaluations themselves done by nmod_mat_mul against a Vandermonde
         matrix (nmod_poly_mat_mul_vandermonde1, and vandermonde2 which
-        uses the points in pairs +-x); Waksman's algorithm; and a geometric
-        progression (nmod_poly_mat_mul_geometric).
+        uses the points in pairs +-x); products of polynomials for each entry
+        (FLINT's nmod_poly_mat_mul); Waksman's algorithm; and a geometric
+        progression (nmod_poly_mat_mul_geometric). The last two are not used
+        here, being slower than the others.
 
-        The rule, for dimension above 4 (Waksman below, as before):
+        The rule: FLINT's product for small dimensions and operands neither
+        very short nor long (_nmod_poly_mat_mul_small_flint); then
         vandermonde1 up to result length vdm1_len; vandermonde2, for the
         tiers of lengths up to 31, 63, ..., 2047, from the dimensions
         vdm2_dim; otherwise sd_fft_matmul from dimension mm_dim, except for
@@ -208,10 +211,11 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
     PML_TUNE_STATIC const _pml_mul_thr_t thr[5] = _PML_MUL_THR_TABLE;
     const int kind = _pml_mul_modulus_kind(modn, single_prime);
 
-    switch (_nmod_poly_mat_mul_choice(thr + kind, dim, len, modn))
+    switch (_nmod_poly_mat_mul_small_flint(kind, pmat1->r, pmat1->c, pmat2->c, len1, len2)
+            ? _PML_MUL_FLINT : _nmod_poly_mat_mul_choice(thr + kind, dim, len, modn))
     {
-        case _PML_MUL_WAKSMAN:
-            nmod_poly_mat_mul_waksman(res, pmat1, pmat2);
+        case _PML_MUL_FLINT:
+            nmod_poly_mat_mul(res, pmat1, pmat2);
             return;
         case _PML_MUL_VANDERMONDE1:
             nmod_poly_mat_mul_vandermonde1(res, pmat1, pmat2);

@@ -490,3 +490,33 @@ PML_KNOB(NMOD_POLY_MAT_DIVREM_GROUP_MIN_ROWS, slong, 1, WORD_MAX, PML_KNOB_MACHI
          "division: quotient lengths below this in one group of rows")
 PML_KNOB(NMOD_POLY_MAT_DIVREM_GROUP_MIN_COLS, slong, 1, WORD_MAX, PML_KNOB_MACHINE,
          "division: column degrees below this in one group of columns")
+
+/* small dimensions: FLINT's product (impl.h) */
+PML_KNOB(NMOD_POLY_MAT_MUL_SMALL_DIM, slong, 0, 64, PML_KNOB_MACHINE,
+         "mul: FLINT's product up to this dimension")
+PML_KNOB(NMOD_POLY_MAT_MUL_SMALL_RATIO, slong, 0, 1024, PML_KNOB_MACHINE,
+         "same, when this times the length of the result is at least 2 dim^2")
+PML_KNOB(NMOD_POLY_MAT_MUL_K0_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 0")
+PML_KNOB(NMOD_POLY_MAT_MUL_K1_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 1")
+PML_KNOB(NMOD_POLY_MAT_MUL_K2_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 2")
+PML_KNOB(NMOD_POLY_MAT_MUL_K3_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 3")
+PML_KNOB(NMOD_POLY_MAT_MUL_K4_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 4")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SMALL_DIM, slong, 0, 64, PML_KNOB_MACHINE,
+         "mulmid: FLINT's product up to this dimension")
+PML_KNOB(NMOD_POLY_MAT_MULMID_SMALL_RATIO, slong, 0, 1024, PML_KNOB_MACHINE,
+         "same, when this times the length of the result is at least 2 dim^2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K0_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 0")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K1_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 1")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K2_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 2")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K3_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 3")
+PML_KNOB(NMOD_POLY_MAT_MULMID_K4_SMALL_LEN, slong, 0, 1048576, PML_KNOB_MACHINE,
+         "same, below this shorter length (twice if a dimension is 2), kind 4")
