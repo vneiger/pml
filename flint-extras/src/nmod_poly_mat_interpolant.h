@@ -150,10 +150,11 @@ extern "C" {
  * \param[in] d number of points to actually consider, such that 
  *   `d <= (actual length of pts)` and `d <= (actual length of E)`.
  * \param[in] shift shift
- * \param[in] orient indicates the orientation (left/right interpolants)
- *   and the definition of pivots
+ * \param[in] orient indicates the definition of pivots; it must be
+ *   `ROW_LOWER` or `ROW_UPPER` (an exception is thrown otherwise)
  *
- * \return boolean, result of the verification
+ * \return boolean, result of the verification (0 if the dimensions of
+ * `intbas` are not the right ones)
  * 
  * This function is safe to call even on a basis built where the distinct-points 
  * precondition is not actually met, because it checks the points it's given, 

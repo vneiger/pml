@@ -13,12 +13,12 @@
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
 #include <flint/nmod_poly_mat.h>
+#include <flint/nmod_vec.h>
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_extra.h"  /* for prototypes */
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_interpolant.h"
 
-/* TODO currently specialized to ROW_LOWER (or at least ROW_stuff) */
 int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
                                        const nmod_poly_mat_t pmat,
                                        slong order,
@@ -28,6 +28,13 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
     const slong rdim = pmat->r;
     const slong cdim = pmat->c;
     const ulong prime = pmat->modulus;
+
+    if (orient != ROW_LOWER && orient != ROW_UPPER)
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_is_approximant_basis). Requested orientation not implemented.");
+
+    /* check appbas is square with the right dimension */
+    if (appbas->r != rdim || appbas->c != rdim)
+        return 0;
 
     nmod_poly_mat_t residual;
     nmod_poly_t pol;
@@ -39,19 +46,9 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
 
     int success = 1;
 
-    /* check appbas is square with the right dimension */
-    if (appbas->r != rdim || appbas->c != rdim)
-    {
-        printf("basis has wrong row dimension or column dimension\n");
-        success = 0;
-    }
-
     /* check appbas is shifted reduced */
     if (!nmod_poly_mat_is_ordered_weak_popov(appbas, shift, orient))
-    {
-        printf("basis is not shifted-weak Popov\n");
         success = 0;
-    }
 
     /* compute residual, check rows of appbas are approximants */
     nmod_poly_mat_multiply(residual, appbas, pmat);
@@ -62,10 +59,7 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
         {
             nmod_poly_set_trunc(pol, nmod_poly_mat_entry(residual, i, j), order);
             if (!nmod_poly_is_zero(pol))
-            {
-                printf("entry %ld, %ld of residual has valuation less than the order\n",i,j);
                 success = 0;
-            }
         }
     }
 
@@ -78,11 +72,8 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
     for (slong i = 0; i < rdim; i++)
         D += nmod_poly_degree(nmod_poly_mat_entry(appbas, i, i));
     nmod_poly_mat_det(pol, appbas);
-    if (nmod_poly_degree(pol) != D)
-    {
-        printf("determinant is not lambda * x**(sum(diag-deg))");
+    if (nmod_poly_degree(pol) != D || !_nmod_vec_is_zero(pol->coeffs, D))
         success = 0;
-    }
 
     /* generation, test 2: check that [P(0)  C] has full rank *
      * where C = (appbas * pmat * X^{-order})  mod X          *
@@ -104,10 +95,7 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
 
     slong rank = nmod_mat_rank(CP0);
     if (rank != rdim)
-    {
-        printf("generation test (step: [C P(0)] has full rank) failed");
         success = 0;
-    }
 
     nmod_poly_clear(pol);
     nmod_poly_mat_clear(residual);
@@ -157,8 +145,6 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
  */
 
 
-/* TODO currently specialized to ROW_LOWER (or at least ROW_stuff), same
- * limitation as nmod_poly_mat_is_approximant_basis in this same file. */
 static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t intbas,
                                        const ulong * pts,
                                        const nmod_mat_struct * E,
@@ -172,19 +158,9 @@ static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t int
 
     int success = 1;
 
-    /* check intbas is square */
-    if (intbas->r != intbas->c)
-    {
-        printf("basis has wrong row dimension or column dimension\n");
-        success = 0;
-    }
-
     /* check intbas is shifted reduced */
     if (!nmod_poly_mat_is_ordered_weak_popov(intbas, shift, orient))
-    {
-        printf("basis is not shifted-weak Popov\n");
         success = 0;
-    }
 
     /* check rows of intbas are interpolants: intbas(pts[k]) * E_k == 0
      * for every one of the d points -- E_k is used directly (E + k) */
@@ -197,10 +173,7 @@ static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t int
         nmod_poly_mat_evaluate_nmod(Ik, intbas, pts[k]);
         nmod_mat_mul(prod, Ik, E + k);
         if (!nmod_mat_is_zero(prod))
-        {
-            printf("intbas(pts[%ld]) * E_%ld is not zero\n", (long) k, (long) k);
             success = 0;
-        }
     }
 
     /** check generation, test 1 (self-consistency, mirrors PML's own
@@ -221,10 +194,7 @@ static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t int
     nmod_poly_init(det, prime);
     nmod_poly_mat_det(det, intbas);
     if (nmod_poly_degree(det) != D)
-    {
-        printf("determinant degree (%ld) != sum of diagonal degrees (%ld)\n", (long) nmod_poly_degree(det), (long) D);
         success = 0;
-    }
     nmod_poly_clear(det);
 
     /* check generation, test 2 (the actual generation/minimality test, see
@@ -237,10 +207,7 @@ static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t int
         target_D += nmod_mat_rank(E + k);
 
     if (D != target_D)
-    {
-        printf("sum of diagonal degrees (%ld) != sum of ranks of evaluation matrices (%ld)\n", (long) D, (long) target_D);
         success = 0;
-    }
 
     nmod_mat_clear(Ik);
     nmod_mat_clear(prod);
@@ -331,17 +298,8 @@ static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t 
     ulong prime = intbas->modulus;
     int success = 1;
 
-    if (intbas->r != intbas->c)
-    {
-        printf("basis has wrong row dimension or column dimension\n");
-        success = 0;
-    }
-
     if (!nmod_poly_mat_is_ordered_weak_popov(intbas, shift, orient))
-    {
-        printf("basis is not shifted-weak Popov\n");
         success = 0;
-    }
 
     nmod_mat_t Ik, prod;
     nmod_mat_init(Ik, m, m, prime);
@@ -351,10 +309,7 @@ static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t 
         nmod_poly_mat_evaluate_nmod(Ik, intbas, pts[k]);
         nmod_mat_mul(prod, Ik, E + k);
         if (!nmod_mat_is_zero(prod))
-        {
-            printf("intbas(pts[%ld]) * E_%ld is not zero\n", (long) k, (long) k);
             success = 0;
-        }
     }
     nmod_mat_clear(Ik);
     nmod_mat_clear(prod);
@@ -367,20 +322,12 @@ static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t 
     nmod_poly_init(det, prime);
     nmod_poly_mat_det(det, intbas);
     if (nmod_poly_degree(det) != D)
-    {
-        printf("determinant degree (%ld) != sum of diagonal degrees (%ld)\n",
-               (long) nmod_poly_degree(det), (long) D);
         success = 0;
-    }
     nmod_poly_clear(det);
 
     slong target = sum_rank_stacked_per_distinct_point(E, pts, d, m, n, prime);
     if (D != target)
-    {
-        printf("sum of diagonal degrees (%ld) != sum of ranks of stacked evaluation matrices per distinct point (%ld)\n",
-               (long) D, (long) target);
         success = 0;
-    }
 
     return success;
 }
@@ -397,6 +344,13 @@ int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas,
                                          const slong * shift,
                                          orientation_t orient)
 {
+    if (orient != ROW_LOWER && orient != ROW_UPPER)
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_is_interpolant_basis). Requested orientation not implemented.");
+
+    /* check intbas is square with the right dimension */
+    if (intbas->r != intbas->c || (d > 0 && intbas->r != E[0].r))
+        return 0;
+
     int distinct = 1;
     for (slong k = 0; k < d && distinct; k++)
         for (slong j = 0; j < k; j++)
@@ -413,7 +367,39 @@ int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas,
 }
 
 
-/* TODO currently does not check generation */
+/* Whether the rows of mat generate K[x]^(1 x mat->c); mat is modified.
+ *
+ * They do if and only if any basis of their row space is unimodular. A weak
+ * Popov form is reduced, and a reduced unimodular matrix is constant: so this
+ * is the case if and only if the weak Popov form of mat has mat->c nonzero
+ * rows, all of degree 0. The iterative algorithm is used, which does not rely
+ * on kernel bases.
+ *
+ * TODO add more generally a (fast) function for testing row/column saturation
+ */
+static int _nmod_poly_mat_rows_generate_all(nmod_poly_mat_t mat)
+{
+    const slong n = mat->c;
+    int res = 1;
+    slong * pivind = FLINT_ARRAY_ALLOC(mat->r, slong);
+
+    if (nmod_poly_mat_weak_popov_iter(mat, NULL, NULL, pivind, NULL, ROW_LOWER) != n)
+        res = 0;
+
+    for (slong i = 0; i < n && res; i++)
+        for (slong j = 0; j < n && res; j++)
+            if (nmod_poly_mat_entry(mat, i, j)->length > 1)
+                res = 0;
+
+    flint_free(pivind);
+    return res;
+}
+
+/* Generation: when the rows of ker are in the left kernel of mat and their
+ * number is the rank of this kernel, they form a basis of it if and only if
+ * ker is left prime, that is, if and only if its columns generate the whole
+ * space K[x]^(ker->r); similarly for right kernels, with rows and columns
+ * exchanged. */
 int nmod_poly_mat_is_kernel(const nmod_poly_mat_t ker,
                             const slong * shift,
                             const nmod_poly_mat_t mat,
@@ -426,40 +412,39 @@ int nmod_poly_mat_is_kernel(const nmod_poly_mat_t ker,
         const slong cdim = mat->c;
         const ulong prime = mat->modulus;
 
+        /* check kernel has the right column dimension */
+        if (ker->c != rdim)
+            return 0;
+
         nmod_poly_mat_t residual;
         nmod_poly_mat_init(residual, ker->r, cdim, prime);
 
         int success = 1;
 
-        /* check kernel has the right column dimension */
-        if (ker->c != rdim)
-        {
-            printf("basis has wrong column dimension\n");
-            success = 0;
-        }
-
         /* check rank */
         slong rk = nmod_poly_mat_rank(mat);
         if (ker->r != rdim - rk)
-        {
-            printf("number of rows does not equal nullity\n");
             success = 0;
-        }
 
         /* check kernel has the right form */
         if (!nmod_poly_mat_is_form(ker, form, shift, orient))
-        {
-            printf("basis does not have the required form\n");
             success = 0;
-        }
 
         /* compute residual, check rows of ker are in the kernel */
         if (success)
             nmod_poly_mat_multiply(residual, ker, mat);
         if (success && !nmod_poly_mat_is_zero(residual))
-        {
-            printf("not all rows are in the kernel\n");
             success = 0;
+
+        /* check generation */
+        if (success)
+        {
+            nmod_poly_mat_t tker;
+            nmod_poly_mat_init(tker, ker->c, ker->r, prime);
+            nmod_poly_mat_transpose(tker, ker);
+            if (!_nmod_poly_mat_rows_generate_all(tker))
+                success = 0;
+            nmod_poly_mat_clear(tker);
         }
 
         nmod_poly_mat_clear(residual);
@@ -473,40 +458,38 @@ int nmod_poly_mat_is_kernel(const nmod_poly_mat_t ker,
         const slong cdim = mat->c;
         const ulong prime = mat->modulus;
 
+        /* check kernel has the right row dimension */
+        if (ker->r != cdim)
+            return 0;
+
         nmod_poly_mat_t residual;
         nmod_poly_mat_init(residual, rdim, ker->c, prime);
 
         int success = 1;
 
-        /* check kernel has the right column dimension */
-        if (ker->r != cdim)
-        {
-            printf("basis has wrong row dimension\n");
-            success = 0;
-        }
-
         /* check rank */
         slong rk = nmod_poly_mat_rank(mat);
         if (ker->c != cdim - rk)
-        {
-            printf("number of rows does not equal nullity\n");
             success = 0;
-        }
 
         /* check kernel has the right form */
         if (!nmod_poly_mat_is_form(ker, form, shift, orient))
-        {
-            printf("basis does not have the required form\n");
             success = 0;
-        }
 
         /* compute residual, check columns of ker are in the kernel */
         if (success)
             nmod_poly_mat_multiply(residual, mat, ker);
         if (success && !nmod_poly_mat_is_zero(residual))
-        {
-            printf("not all rows are in the kernel\n");
             success = 0;
+
+        /* check generation */
+        if (success)
+        {
+            nmod_poly_mat_t cker;
+            nmod_poly_mat_init_set(cker, ker);
+            if (!_nmod_poly_mat_rows_generate_all(cker))
+                success = 0;
+            nmod_poly_mat_clear(cker);
         }
 
         nmod_poly_mat_clear(residual);

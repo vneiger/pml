@@ -178,7 +178,6 @@ int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
         }
 
         /* kernel interface, ROW_LOWER */
-        if (0)  /* TODO currently disabled: same as kernel_zls */
         {
             if (_TEST_VERBOSE_) flint_printf(". starting left kernel, interface ROW_LOWER...\n");
             poly_mat_form_t form = ORD_WEAK_POPOV;

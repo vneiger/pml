@@ -170,14 +170,17 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
  * \param[in] ker kernel basis
  * \param[in] shift shift
  * \param[in] pmat polynomial matrix
- * \param[in] form required form for `kerbas` (see #poly_mat_form_t)
+ * \param[in] form required form for `ker` (see #poly_mat_form_t)
  * \param[in] orient indicates the orientation (left/right kernel) and the definition of pivots
- * \param[in] randomized [not implemented yet] if `true`, the algorithm may use a Monte Carlo or Las Vegas verification algorithm
  *
  * \return int, result of the verification
  *
+ * `ker` must have exactly as many rows (columns, for a right kernel) as the
+ * rank of the kernel: for the output of the functions above, use a window.
+ * That `ker` generates the whole kernel is checked via a weak Popov form of
+ * its transpose (of `ker`, for a right kernel), computed by the iterative
+ * algorithm.
  */
-/* TODO WARNING! for the moment, does not really check generation! */
 int nmod_poly_mat_is_kernel(const nmod_poly_mat_t ker,
                             const slong * shift,
                             const nmod_poly_mat_t pmat,

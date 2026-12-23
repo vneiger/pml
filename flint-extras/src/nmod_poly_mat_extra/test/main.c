@@ -61,6 +61,7 @@
 #include "t-reduce.c"
 #include "t-row_basis.c"
 #include "t-row_basis_left_factor.c"
+#include "t-verification.c"
 #include "t-weak_popov_form.c"
 #include "t-popov_from_weak_popov.c"
 #include "t-krylov_kernel_basis.c"
@@ -118,6 +119,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_reduce),
     TEST_FUNCTION(nmod_poly_mat_row_basis),
     TEST_FUNCTION(nmod_poly_mat_row_basis_left_factor),
+    TEST_FUNCTION(nmod_poly_mat_verification),
     TEST_FUNCTION(nmod_poly_mat_weak_popov_form),
     TEST_FUNCTION(nmod_poly_mat_popov_from_weak_popov),
     TEST_FUNCTION(nmod_poly_mat_krylov_kernel_basis),

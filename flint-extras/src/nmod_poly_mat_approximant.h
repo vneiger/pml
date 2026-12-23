@@ -185,23 +185,20 @@ void nmod_poly_mat_approximant_basis(nmod_poly_mat_t P,
 /** Verifying if a matrix is a minimal approximant basis.
  *
  * This checks whether the matrix `appbas` is a `shift`-minimal approximant
- * basis for (`pmat`,`order`) for the required form `form`. One may consider
- * left approximants (default, with `row_wise` set to `true`) or right
- * approximants (with `row_wise` set to `false`).
+ * basis for (`pmat`,`order`), in ordered weak Popov form. For the moment, only
+ * left approximants are supported, that is, `orient` must be `ROW_LOWER` or
+ * `ROW_UPPER` (an exception is thrown otherwise).
  *
  * \param[in] appbas approximant basis
  * \param[in] pmat polynomial matrix
  * \param[in] order order
  * \param[in] shift shift
- * \param[in] form required form for `appbas` (see #poly_mat_form_t)
- * \param[in] orient indicates the orientation (left/right approximants) and the definition of pivots
- * \param[in] randomized if `true`, the algorithm may use a Monte Carlo or Las Vegas verification algorithm
+ * \param[in] orient indicates the orientation and the definition of pivots
  *
- * \return boolean, result of the verification
+ * \return boolean, result of the verification (0 if the dimensions of
+ * `appbas` are not the right ones)
  *
- * \todo update documentation
- * \todo support all options, make doc more clear concerning Las Vegas / Monte Carlo
- * \todo WARNING! for the moment, hardcoded to check for ordered weak Popov
+ * \todo support other forms, and right approximants
  */
 int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
                                        const nmod_poly_mat_t pmat,
