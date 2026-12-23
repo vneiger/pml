@@ -2509,8 +2509,8 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
      The one of the other families is close to the previous rule, n >= 4 m
      and prec <= 2 (d + 1), and is to be measured: with it, for n <= 16 m,
      Dixon's lifting would do the same products, in a single iteration;
-   - for n >= m, prec <= 2 (d + 1) and d >= INV_D1, with m <= 4 or a modulus
-     above SOLVE_SERIES_MATMUL_BITS. */
+   - for n >= m, prec <= 2 (d + 1) and d >= INV_D1, with m <= 4, a modulus
+     above SOLVE_SERIES_MATMUL_BITS, or a single transform. */
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC
 # define NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC PML_FAMILY_DEFAULT(6.0, 0.5, 0.5)
 #endif

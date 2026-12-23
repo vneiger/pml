@@ -779,7 +779,9 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *   precision up to which this is worth it. With fewer rows, the divide and
  *   conquer or Dixon's lifting is as fast, except for large degrees, where
  *   the log(d) of the divide and conquer matters: for n >= m and prec <= 2
- *   (d + 1), the inverse is used from d = 512, for m <= 4 or big moduli.
+ *   (d + 1), the inverse is used from d = 512, for m <= 4, big moduli, or a
+ *   single transform (for the latter, on average 5% faster than the best of
+ *   the other two for m = 2 to 64, on Sapphire Rapids).
  *   For n >= 2 m, the inverse takes at most half of the memory of X.
  *
  * For prec at most NMOD_POLY_MAT_SOLVE_SERIES_NEAR (d + 1), with d =
@@ -842,7 +844,7 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
     /* truncated inverse at order prec, then one product: for large degrees
      * and prec close to d, or, past the basecase, for many rows */
     if (n >= m && prec <= 2 * (d + 1) && d >= NMOD_POLY_MAT_SOLVE_SERIES_INV_D1
-        && (m <= 4 || big))
+        && (m <= 4 || big || single))
         return 3;
     const int inv = (n >= 2 * m && (double) prec * (double) m
                      <= NMOD_POLY_MAT_SOLVE_SERIES_INV_PREC * (double) n * (double) (d + 1));

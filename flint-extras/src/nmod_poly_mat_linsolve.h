@@ -75,8 +75,9 @@ extern "C" {
  *  (::nmod_poly_mat_inv_series) followed by one product, for many rows and
  *  `prec` not much larger than `d`: when `n >= 2 m` and `prec / (d + 1)` is
  *  at most a few times `n / m`; also when `n >= m`, `prec <= 2 (d + 1)` and
- *  `d` is a few hundreds or more, for `m <= 4` or moduli above 52 bits
- *  (thresholds measured on one machine only, to be retuned);
+ *  `d` is a few hundreds or more, for `m <= 4`, moduli above 52 bits, or
+ *  moduli needing a single transform (thresholds measured on one machine
+ *  only, to be retuned);
  *  - for `prec` at most a few times `d` (e.g. the quotient of a division
  *  with remainder), the rule is adapted: a larger bound for the basecase with
  *  moduli above 52 bits, and for `n <= m` with moduli of 33 to 52 bits when
