@@ -326,6 +326,29 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
         return;
     }
 
+    const slong n = E[0].c;
+
+    nmod_t mod;
+    nmod_init(&mod, intbas->modulus);
+
+    if (pts)
+    {
+        ulong rho = nmod_mul(r, r, mod);
+        ulong cur = 1;
+        for (slong k = 0; k < d; k++)
+        {
+            pts[k] = cur;
+            cur = nmod_mul(cur, rho, mod);
+        }
+    }
+
+    /* no column: no condition, whatever r */
+    if (n == 0)
+    {
+        nmod_poly_mat_one(intbas);
+        return;
+    }
+
     FLINT_ASSERT(thres >= 1);
 
     if (r == 0)
@@ -333,11 +356,6 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
                 "Exception (nmod_poly_mat_pmintbasis_geometric). "
                 "r must be nonzero (r=0 degenerates FLINT's geometric-"
                 "progression setup, which computes 1/r unconditionally).\n");
-
-    const slong n = E[0].c;
-
-    nmod_t mod;
-    nmod_init(&mod, intbas->modulus);
 
     nmod_geometric_progression_t G;
     _nmod_geometric_progression_init_function(G, r, d, mod, 1); /* 1 = evaluation only */
@@ -357,17 +375,6 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
     _pmintbasis_geometric_rec(intbas, shift, E, n, r, 1, d, mod, G, rho_order, krylov_cutoff, thres);
 
     nmod_geometric_progression_clear(G);
-
-    if (pts)
-    {
-        ulong rho = nmod_mul(r, r, mod);
-        ulong cur = 1;
-        for (slong k = 0; k < d; k++)
-        {
-            pts[k] = cur;
-            cur = nmod_mul(cur, rho, mod);
-        }
-    }
 }
 
 void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
@@ -410,8 +417,9 @@ void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
 
     /** With the best possible r (a primitive root), rho = r^2 has 
      * order (p-1)/2, so d distinct points exist iff (p-1)/2 >= d, 
-     * i.e. p >= 2*d+1; we require the documented p > 2*d+1.  */
-    if (intbas->modulus <= (ulong) (2 * d + 1))
+     * i.e. p >= 2*d+1; we require the documented p > 2*d+1.
+     * Not needed without point or column: r is then only used for pts. */
+    if (d > 0 && E[0].c > 0 && intbas->modulus <= (ulong) (2 * d + 1))
         flint_throw(FLINT_ERROR,
                     "Exception (nmod_poly_mat_pmintbasis_geometric_auto). "
                     "Modulus %wu too small for d = %wd points "

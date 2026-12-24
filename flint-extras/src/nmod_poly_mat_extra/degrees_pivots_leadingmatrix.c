@@ -568,7 +568,7 @@ void nmod_poly_mat_leading_matrix(nmod_mat_t lmat,
     if (orient == ROW_LOWER || orient == ROW_UPPER)
     {
         // find row degrees
-        slong rdeg[mat->r];
+        slong * rdeg = FLINT_ARRAY_ALLOC(FLINT_MAX(1, mat->r), slong);
         nmod_poly_mat_row_degree(rdeg, mat, shift);
 
         // deduce leading matrix
@@ -595,11 +595,12 @@ void nmod_poly_mat_leading_matrix(nmod_mat_t lmat,
                     else
                         nmod_mat_set_entry(lmat, i, j, 0);
         }
+        flint_free(rdeg);
     }
     else // orient == COL_*
     {
         // find column degrees
-        slong cdeg[mat->c];
+        slong * cdeg = FLINT_ARRAY_ALLOC(FLINT_MAX(1, mat->c), slong);
         nmod_poly_mat_column_degree(cdeg, mat, shift);
 
         // deduce leading matrix
@@ -626,5 +627,6 @@ void nmod_poly_mat_leading_matrix(nmod_mat_t lmat,
                     else
                         nmod_mat_set_entry(lmat, i, j, 0);
         }
+        flint_free(cdeg);
     }
 }

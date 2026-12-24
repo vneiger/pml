@@ -11,6 +11,7 @@
 */
 
 #include <string.h>
+#include <flint/long_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
@@ -764,7 +765,7 @@ void
 _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
         module_ordering_t mord, const slong * shift, slong m)
 {
-    slong i;
+    slong i, k;
 
     if (nvars < 1 || nvars >= FLINT_BITS)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
@@ -776,9 +777,20 @@ _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
     if (mord == MOD_ORD_POT && shift != NULL)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: no shift with POT\n");
     if (shift != NULL)
-        for (i = 0; i < m * nvars; i++)
-            if (shift[i] < 0)
-                flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: negative shift entry\n");
+        for (i = 0; i < m; i++)
+        {
+            /* the order adds the row s_i to exponents, and sums the entries */
+            slong s = 0;
+
+            for (k = 0; k < nvars; k++)
+            {
+                if (shift[i * nvars + k] < 0)
+                    flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: negative shift entry\n");
+                if (z_add_checked(&s, s, shift[i * nvars + k]) || s > WORD_MAX / 2)
+                    flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the sum of the "
+                                "entries of a row of the shift is too large\n");
+            }
+        }
 }
 
 static void

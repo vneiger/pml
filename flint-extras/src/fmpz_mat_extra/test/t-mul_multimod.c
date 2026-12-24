@@ -15,8 +15,6 @@
 
 #include "fmpz_mat_extra.h"
 
-#if PML_HAVE_AVX2
-
 int test_fmpz_mat_mul(ulong m, ulong n, ulong p, ulong n_bits, flint_rand_t state)
 {
     fmpz_mat_t A, B, C1, C2;
@@ -68,20 +66,3 @@ TEST_FUNCTION_START(fmpz_mat_mul_multimod, state)
 
     TEST_FUNCTION_END(state);
 }
-
-#else  /* PML_HAVE_AVX2 */
-
-/* just to make sure to have at least one test in main.c */
-TEST_FUNCTION_START(fmpz_mat_mul_multimod, state)
-{
-    int i, FLINT_SET_BUT_UNUSED(result);
-
-    for (i = 0; i < flint_test_multiplier(); i++)
-    {
-        result = 1;
-    }
-
-    TEST_FUNCTION_END(state);
-}
-
-#endif  /* PML_HAVE_AVX2 */

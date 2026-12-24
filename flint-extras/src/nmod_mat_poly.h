@@ -297,7 +297,8 @@ nmod_mat_poly_zero(nmod_mat_poly_t matp)
 #define nmod_mat_poly_is_zero(matp) \
     ((matp)->length == 0)
 
-/** Sets `matp` to the identity matrix polynomial */
+/** Sets `matp` to the identity matrix polynomial. If `matp` has no row or no
+ * column, this is the zero matrix polynomial, of length 0. */
 NMOD_MAT_POLY_INLINE void
 nmod_mat_poly_one(nmod_mat_poly_t matp)
 {
@@ -306,6 +307,7 @@ nmod_mat_poly_one(nmod_mat_poly_t matp)
     _nmod_mat_poly_set_length(matp, 1);
     nmod_mat_poly_coeff_attach(cmat, matp, 0);
     nmod_mat_one(cmat);
+    _nmod_mat_poly_normalise(matp); /* no row or no column, or modulus 1 */
 }
 
 /** Tests whether `matp` is one (i.e., if square, the identity matrix
@@ -314,8 +316,10 @@ NMOD_MAT_POLY_INLINE int
 nmod_mat_poly_is_one(const nmod_mat_poly_t matp)
 {
     nmod_mat_t cmat;
-    if (matp->length != 1)
+    if (matp->length > 1)
         return 0;
+    if (matp->length == 0) /* the zero matrix polynomial */
+        return matp->r == 0 || matp->c == 0 || matp->mod.n == 1;
     nmod_mat_poly_coeff_attach(cmat, matp, 0);
     return nmod_mat_is_one(cmat);
 }

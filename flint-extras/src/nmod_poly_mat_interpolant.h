@@ -327,8 +327,9 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
  * kept here too: `p = 2*d+1` does work (`ord(r^2) = d` exactly, `d` points
  * and none to spare) but is excluded, both for that room and so that the
  * precondition is the exact complement of `nmod_find_root(2*d)`'s own
- * failure condition `p <= 2*d+1`. `d = 0` needs no `r` (it returns before
- * one is used) and so never throws, however small the modulus. 
+ * failure condition `p <= 2*d+1`. The cases `d = 0` and matrices `E_k` with
+ * no column need no `r`, and so never throw, however small the modulus (in
+ * the second case, the points in `pts` may then be repeated).
  * 
  * TO SEE. Deliberately not using PML's NMOD_POLY_CAN_USE_GEOMETRIC (modn >=
  * 10*len, nmod_poly_extra.h) here: a mul.c/mulmid.c dispatch

@@ -164,8 +164,9 @@ int nmod_poly_mat_krylov_kernel_basis_diag_companion(nmod_poly_mat_t P,
  *
  * The modulus of the coefficients must be prime. Size of the integers: the
  * shift is replaced internally by an equivalent one with entries in `[0,
- * (m-1)(D+1)]`; it is assumed that `(m + 1)(D + 1) <= WORD_MAX / 8` and,
- * if `rdeg` is not `NULL`, that `max(shift) + D <= WORD_MAX`.
+ * (m-1)(D+1)]`; it is assumed that `max(shift) - min(shift) <= WORD_MAX`, that
+ * `(m + 1)(D + 1) <= WORD_MAX / 8` and, if `rdeg` is not `NULL`, that
+ * `max(shift) + D <= WORD_MAX`.
  */
 void nmod_poly_mat_congruence_basis(nmod_poly_mat_t P,
                                     slong * rdeg,
@@ -178,7 +179,7 @@ void nmod_poly_mat_congruence_basis(nmod_poly_mat_t P,
  * the Krylov matrix of the coefficient vectors of `F mod moduli` (`m x D`)
  * with respect to the block diagonal matrix of the companion matrices of the
  * moduli (see ::nmod_poly_mat_krylov_kernel_basis). About `D^2 (D + m)`
- * operations. */
+ * operations. Same assumptions on the size of the integers. */
 void nmod_poly_mat_congruence_basis_krylov(nmod_poly_mat_t P,
                                            const nmod_poly_mat_t F,
                                            const nmod_poly_struct * moduli,

@@ -1643,7 +1643,9 @@ static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
     const slong lb = FLINT_MIN(lenB, N);
     const int small = (FLINT_BIT_COUNT(modn) <= 32);
 
-    if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
+    /* N first: the wrapped length, at least N, overflows for N > 2^62 */
+    if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= N
+        || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
         return 0;
 
     int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);

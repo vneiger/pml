@@ -21,6 +21,9 @@
  *
  * Assumes FLINT_BITS == 64. Assumes unsigned int is 32 bits.
  *
+ * Programs which include this header must be compiled with the instruction set
+ * flags that PML was built with, see machine_vectors.h.
+ *
  */
 
 #include <flint/flint.h>

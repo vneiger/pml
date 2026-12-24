@@ -10,7 +10,6 @@
     <https://www.gnu.org/licenses/>.
 */
 
-#include <stdlib.h>
 #include <flint/flint.h>
 #include <flint/ulong_extras.h>
 #include <flint/fmpz.h>
@@ -35,8 +34,8 @@ void fmpz_multimod_CRT_clear(fmpz_multimod_CRT_t mmod)
         fmpz_CRT_naive_clear(mmod->leaves_CRT[i]);
     }
 
-    free(mmod->leaves_mod);
-    free(mmod->leaves_CRT);
-    free(mmod->products_leaves);
+    flint_free(mmod->leaves_mod);
+    flint_free(mmod->leaves_CRT);
+    flint_free(mmod->products_leaves);
     _nmod_vec_clear(mmod->inverse_cofactors);
 }

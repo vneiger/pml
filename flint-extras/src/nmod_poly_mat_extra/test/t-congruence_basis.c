@@ -267,6 +267,20 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
                         TEST_FUNCTION_FAIL("method %d: rdeg, Popov (iter %wd)\n", meth, iter);
         }
 
+        /* same basis when a constant is added to the shift; without rdeg, its
+         * entries can go up to WORD_MAX */
+        if (use_shift)
+        {
+            k = shift[0];
+            for (i = 1; i < m; i++)
+                k = FLINT_MAX(k, shift[i]);
+            for (i = 0; i < m; i++)
+                rdeg2[i] = WORD_MAX - (k - shift[i]);
+            nmod_poly_mat_congruence_basis(P, NULL, F, moduli, rdeg2, POPOV);
+            if (!nmod_poly_mat_equal(P, Q))
+                TEST_FUNCTION_FAIL("shift up to WORD_MAX (iter %wd, m = %wd, n = %wd, kind %d)\n", iter, m, n, kind);
+        }
+
         for (j = 0; j < n; j++)
             nmod_poly_clear(moduli + j);
         flint_free(moduli);

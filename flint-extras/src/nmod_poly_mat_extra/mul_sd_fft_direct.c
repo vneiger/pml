@@ -1234,7 +1234,6 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
 {
     const _sd_fft_direct_precomp_right_struct * S =
         (const _sd_fft_direct_precomp_right_struct *) pre;
-    const fft_small_plan_struct * P = S->P;
     const _sd_fft_tr_struct * tr = S->tr;
     const slong m = A->r;
     const slong k = S->k;
@@ -1244,13 +1243,22 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
     if (m == 0)
         return;
 
+    /* the plan of S, with the primes of the context of this thread: those of
+       the thread which made S may have been freed since. The contexts of all
+       threads have the same primes; a direct transform is owned by S */
+    mpn_ctx_struct * R = get_default_mpn_ctx();
+    fft_small_plan_t P;
+    *P = *S->P;
+    P->R = R;
+    P->crts = R->crts;
+    P->ffts = S->P->use_direct_fft ? S->P->ffts : R->ffts;
+
     const ulong np = P->np;
     const ulong ztrunc = P->ztrunc;
     const ulong opdbls = np * ztrunc;
     const ulong scratchdbls = fft_small_op_sizeof_data(P) / sizeof(double);
     const ulong T = S->Bt.T;
     const ulong ntiles = S->Bt.ntiles;
-    mpn_ctx_struct * R = get_default_mpn_ctx();
 
     /* threads, as in _sd_fft_direct */
     thread_pool_handle * handles = NULL;

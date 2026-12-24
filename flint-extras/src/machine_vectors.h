@@ -13,6 +13,12 @@
 #ifndef __MACHINE_VECTORS__H
 #define __MACHINE_VECTORS__H
 
+/* Programs which include this header, or nmod32_vec.h, must be compiled with
+ * the instruction set flags that PML was built with (-march=..., see _CFLAGS in
+ * the Makefile). In particular, on x86 with a FLINT which has fft_small, it does
+ * not compile without the flags for AVX2 and FMA. The other headers of PML do
+ * not need this. */
+
 #include <flint/flint.h>
 
 #include "pml.h"

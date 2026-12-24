@@ -701,7 +701,10 @@ slong nmod_mat_krylov_kernel_diag_companion(nmod_mat_t R,
  * On ties, the larger position is the larger monomial (as the ROW_LOWER
  * pivots of @ref MatrixForms). For `r = 1`, TOP with shift `s` gives the
  * priority `(s_i + e, i)` of @ref KrylovMatrices, and POT the Hermite-type
- * shift.
+ * shift. Size of the integers: an exception is raised if the sum of the
+ * entries of some `s_i` exceeds `WORD_MAX / 2`, and the total degrees of the
+ * input polynomials, if any, are assumed to be at most `WORD_MAX / 2`; then no
+ * overflow occurs.
  *
  * <b>Output.</b> The monomial basis is the set of monomials whose row is not
  * a linear combination of the rows of the smaller monomials; it is closed

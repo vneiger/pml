@@ -329,7 +329,7 @@ nmod_poly_mat_permute_rows(nmod_poly_mat_t mat,
         mat->rows[i] = mat_tmp[i];
     flint_free(mat_tmp);
 #else
-    nmod_poly_struct * mat_tmp = flint_malloc(mat->r * mat->c * sizeof(nmod_poly_struct));
+    nmod_poly_struct * mat_tmp = (nmod_poly_struct *) flint_malloc(mat->r * mat->c * sizeof(nmod_poly_struct));
     for (slong i = 0; i < mat->r; ++i)
         for (slong j = 0; j < mat->c; ++j)
             mat_tmp[i * mat->c + j] = *nmod_poly_mat_entry(mat, perm_act[i], j);
@@ -355,7 +355,7 @@ nmod_poly_mat_permute_columns(nmod_poly_mat_t mat,
 
 
     // simulate columns[j] <- columns[perm_act[j]]
-    nmod_poly_struct * row_tmp = flint_malloc(mat->c * sizeof(nmod_poly_struct));
+    nmod_poly_struct * row_tmp = (nmod_poly_struct *) flint_malloc(mat->c * sizeof(nmod_poly_struct));
     for (slong i = 0; i < mat->r; i++)
     {
         for (slong j = 0; j < mat->c; j++)

@@ -48,7 +48,7 @@ PML_MINOR_SO=0
 PML_PATCH_SO=0
 
 # Make sure that we are in the right directory
-AC_CONFIG_SRCDIR(src/nmod_extra/nmod_extra.c)
+AC_CONFIG_SRCDIR(src/nmod_extra/nmod_find_root.c)
 
 # Ensure that source directory is not already configured, so there are no
 # clashes between different configurations.

@@ -327,5 +327,35 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric, state)
         flint_free(shift_gen);
     }
 
+    /* matrices without column: no condition, hence the identity, for any
+       modulus and any r */
+    for (i = 0; i < 10; i++)
+    {
+        const ulong p = n_randprime(state, 2 + i, 1);
+        const slong m = 1 + n_randint(state, 10);
+        const slong d = 1 + n_randint(state, 20);
+        nmod_mat_struct * E = flint_malloc(d * sizeof(nmod_mat_struct));
+        for (slong k = 0; k < d; k++)
+            nmod_mat_init(E + k, m, 0, p);
+        slong * shift = flint_malloc(m * sizeof(slong));
+        for (slong k = 0; k < m; k++)
+            shift[k] = k * k;
+        nmod_poly_mat_t out;
+        nmod_poly_mat_init(out, m, m, p);
+
+        nmod_poly_mat_pmintbasis_geometric(out, shift, NULL, E, i % 2, d);
+        result = nmod_poly_mat_is_one(out);
+        for (slong k = 0; k < m; k++)
+            result = result && (shift[k] == k * k);
+        if (!result)
+            TEST_FUNCTION_FAIL("no column: m = %wd, d = %wd, p = %wu\n", m, d, p);
+
+        nmod_poly_mat_clear(out);
+        flint_free(shift);
+        for (slong k = 0; k < d; k++)
+            nmod_mat_clear(E + k);
+        flint_free(E);
+    }
+
     TEST_FUNCTION_END(state);
 }

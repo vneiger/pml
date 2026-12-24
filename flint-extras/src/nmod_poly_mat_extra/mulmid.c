@@ -697,6 +697,8 @@ void _nmod_poly_mat_mulmid_dispatch(nmod_poly_mat_t res,
                                     const nmod_poly_mat_t pmat2, slong len2,
                                     slong nlo, slong nhi)
 {
+    nhi = FLINT_MIN(nhi, len1 + len2 - 1);
+
     /* zero matrices or empty target coefficient indices */
     if (len1 == 0 || len2 == 0 || nlo >= nhi)
     {
@@ -802,8 +804,9 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->fft = NULL;
 
     /* for the stored transforms only: a longer pmat1 calls
-     * nmod_poly_mat_mulmid, on the whole requested window */
-    nhi = FLINT_MIN(nhi, FLINT_MAX(len1 + len2 - 1, 0));
+     * nmod_poly_mat_mulmid, on the whole requested window (len1 may be
+     * WORD_MAX, if no bound is known) */
+    nhi = FLINT_MIN(nhi, FLINT_MAX(FLINT_MIN(len1, nhi) + len2 - 1, 0));
 
     if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= nhi
         || pmat2->r == 0 || pmat2->c == 0)

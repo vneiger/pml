@@ -22,17 +22,15 @@
 
 #include "pml.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
 /*        A few extra functionalities for Fp                  */
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
-
-/*------------------------------------------------------------*/
-/* returns 1/p mod 2^k, assuming p is odd                     */
-/* ill-defined when p is even                                 */
-/*------------------------------------------------------------*/
-ulong inverse_mod_power_of_two(ulong p, int k);
 
 /*------------------------------------------------------------*/
 /* finds an element of order at least n                       */
@@ -99,5 +97,9 @@ void nmod_multimod_CRT_CRT(nn_ptr out, nn_ptr *residues, ulong nb, nmod_multimod
 /* for i < nb, j < num_primes                                 */
 /*------------------------------------------------------------*/
 void nmod_multimod_CRT_reduce(nn_ptr *residues, nn_ptr input, ulong nb, nmod_multimod_CRT_t C);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
