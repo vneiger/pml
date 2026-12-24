@@ -265,7 +265,7 @@ nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
     nmod_mat_t F;
 
     if (r < 1)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     for (b = 0; b < nb; b++)
     {
         if (sizes != NULL && sizes[b] <= 0)
@@ -378,7 +378,7 @@ nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
     nmod_mat_t F;
 
     if (nvars < 1)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     d = _kronecker_dim(&D, N, nvars, N[0].mod.n);
 
     nmod_mat_init(F, 1, D, N[0].mod.n);

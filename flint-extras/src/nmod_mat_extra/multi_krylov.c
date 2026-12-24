@@ -12,6 +12,7 @@
 
 #include <string.h>
 #include <flint/long_extras.h>
+#include <flint/mpn_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
@@ -222,7 +223,8 @@ _parents_in_basis(_nmod_mat_multi_krylov_table_t T, slong x)
     Rows of the monomials list[0..n) in the rows 0..n-1 of X, from the
     basis rows Bm (level 0) or from earlier rows of X; the products are
     done in S and O, by batches of at most S->r rows; workspace: lev, var,
-    src, tmpl (n entries), avail (n entries), cnt (r entries).
+    src, tmpl (n entries), avail (n bitmasks of the r variables, of nw =
+    ceil(r / FLINT_BITS) words each), cnt (r entries).
 */
 static void
 _gen_rows(nmod_mat_t X, const slong * list, slong n,
@@ -232,14 +234,16 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
         slong * tmpl, ulong * avail, slong * cnt,
         _nmod_mat_multi_krylov_stats_struct * st)
 {
-    slong r = T->nvars, D = F->c, a, k, u, y, lv, maxlev = 0;
+    slong r = T->nvars, nw = (r + FLINT_BITS - 1) / FLINT_BITS;
+    slong D = F->c, a, k, u, y, lv, maxlev = 0;
 
     for (a = 0; a < n; a++)
     {
         slong x = list[a], bl = WORD_MAX;
         const slong * e = T->exp + x * r;
+        ulong * w = avail + a * nw;
 
-        avail[a] = 0;
+        flint_mpn_zero(w, nw);
         lev[a] = -1;
 
         if (_tdeg(e, r) == 0)
@@ -257,10 +261,10 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
                 continue;
             y = _nmod_mat_multi_krylov_table_parent(T, x, k);
             if (y >= 0 && T->state[y] == ST_BASIS)
-                avail[a] |= (UWORD(1) << k);
+                w[k / FLINT_BITS] |= UWORD(1) << (k % FLINT_BITS);
         }
 
-        if (avail[a] != 0)
+        if (!flint_mpn_zero_p(w, nw))
         {
             lev[a] = 0;
             continue;
@@ -282,10 +286,10 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
             if (pl < bl)
             {
                 bl = pl;
-                avail[a] = 0;
+                flint_mpn_zero(w, nw);
             }
             if (pl == bl)
-                avail[a] |= (UWORD(1) << k);
+                w[k / FLINT_BITS] |= UWORD(1) << (k % FLINT_BITS);
         }
 
         FLINT_ASSERT(bl < WORD_MAX);
@@ -301,16 +305,17 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
         for (a = 0; a < n; a++)
             if (lev[a] == lv)
                 for (k = 0; k < r; k++)
-                    cnt[k] += (avail[a] >> k) & 1;
+                    cnt[k] += (avail[a * nw + k / FLINT_BITS] >> (k % FLINT_BITS)) & 1;
 
         for (a = 0; a < n; a++)
         {
+            const ulong * w = avail + a * nw;
             slong bk = -1, bc = -1;
 
             if (lev[a] != lv)
                 continue;
             for (k = 0; k < r; k++)
-                if (((avail[a] >> k) & 1) && cnt[k] > bc)
+                if (((w[k / FLINT_BITS] >> (k % FLINT_BITS)) & 1) && cnt[k] > bc)
                 {
                     bc = cnt[k];
                     bk = k;
@@ -373,7 +378,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
         slong chunk, int spec, _nmod_mat_multi_krylov_stats_struct * st)
 {
     slong r = O->nvars, m = F->r, D = F->c, i, k, a, j, n, cap, nb, nlmc;
-    slong ne, ng;
+    slong ne, ng, nw = (r + FLINT_BITS - 1) / FLINT_BITS;
     slong * lm = NULL, nlm = 0, lmalloc = 0;
     slong * C, * lev, * var, * src, * tmpl, * bx, * bpos, * e, * e2, * cnt;
     ulong * avail;
@@ -388,7 +393,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     _nmod_mat_multi_krylov_heap_t H, SH;
     _nmod_mat_multi_krylov_stats_struct st0;
 
-    FLINT_ASSERT(r >= 1 && r < FLINT_BITS && O->m == m);
+    FLINT_ASSERT(r >= 1 && O->m == m);
 #if FLINT_WANT_ASSERT
     for (k = 0; k < r; k++)
         FLINT_ASSERT(ops[k].D == D && ops[k].mod.n == F->mod.n);
@@ -433,7 +438,9 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     var = lev + cap;
     src = var + cap;
     tmpl = src + cap;
-    avail = flint_malloc(cap * sizeof(ulong));
+    /* bitmasks of _gen_rows, nw words per row: for the rows of a chunk,
+       then for those of the full-rank step */
+    avail = flint_malloc(chunk * nw * sizeof(ulong));
     bx = flint_malloc((D + 1) * sizeof(slong));
     e = flint_malloc(3 * (r + 1) * sizeof(slong));
     e2 = e + r + 1;
@@ -668,6 +675,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
             nmod_mat_t Xl;
 
             st->rows += n;
+            avail = flint_realloc(avail, n * nw * sizeof(ulong));
             _rows_fit(&Rrows, Rrows.len + n);
             _rows_window(Xl, &Rrows, Rrows.len, Rrows.len + n, mod);
             _gen_rows(Xl, C, n, T, ops, F, Bm, S, Ow, lev, var, src, tmpl,
@@ -767,8 +775,8 @@ _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
 {
     slong i, k;
 
-    if (nvars < 1 || nvars >= FLINT_BITS)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+    if (nvars < 1)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     if (ord != ORD_LEX && ord != ORD_DEGLEX && ord != ORD_DEGREVLEX)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: unknown monomial order\n");
     if (mord != MOD_ORD_TOP && mord != MOD_ORD_POT)

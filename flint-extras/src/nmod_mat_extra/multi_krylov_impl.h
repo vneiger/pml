@@ -193,10 +193,10 @@ int _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
 
 /*
     Checks of the arguments common to the public multivariate functions
-    (multi_krylov.c), raising their exceptions: nvars in [1, FLINT_BITS -
-    1], ord one of ORD_LEX, ORD_DEGLEX, ORD_DEGREVLEX, mord one of
-    MOD_ORD_TOP, MOD_ORD_POT, no shift with POT, and the m * nvars entries
-    of shift (if not NULL) nonnegative.
+    (multi_krylov.c), raising their exceptions: nvars >= 1, ord one of
+    ORD_LEX, ORD_DEGLEX, ORD_DEGREVLEX, mord one of MOD_ORD_TOP,
+    MOD_ORD_POT, no shift with POT, and the m * nvars entries of shift (if
+    not NULL) nonnegative.
 */
 void _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
         module_ordering_t mord, const slong * shift, slong m);

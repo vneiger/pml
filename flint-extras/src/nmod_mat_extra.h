@@ -791,10 +791,10 @@ void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
  * M[nvars-1]` and the `m x D` matrix `F`, for the order given by `ord`,
  * `mord` and `shift`, and stores them in `res` (`R` is set to `0 x 0`), with
  * the modulus of `F`. The `M[k]` must have the modulus of `F`. An
- * exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a
- * matrix `M[k]` is not `D x D`, if a shift entry is negative, if a shift
- * is given with `mord == MOD_ORD_POT`, or if the matrices are found not to
- * commute (see @ref MultiKrylov). */
+ * exception is raised if `nvars < 1`, if a matrix `M[k]` is not `D x D`,
+ * if a shift entry is negative, if a shift is given with `mord ==
+ * MOD_ORD_POT`, or if the matrices are found not to commute (see @ref
+ * MultiKrylov). */
 void nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res,
                                  const nmod_mat_t F,
                                  const nmod_mat_struct * M,

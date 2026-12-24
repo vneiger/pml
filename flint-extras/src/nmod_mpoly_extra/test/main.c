@@ -26,6 +26,7 @@ test_struct tests[] =
 {
     TEST_FUNCTION(nmod_mpoly_groebner_change_order),
     TEST_FUNCTION(nmod_mpoly_groebner_points),
+    TEST_FUNCTION(nmod_mpoly_groebner_points_many_variables),
     TEST_FUNCTION(nmod_mpoly_module_groebner_change_order),
     TEST_FUNCTION(nmod_mpoly_module_groebner_change_order_lazy),
     TEST_FUNCTION(nmod_mpoly_module_groebner_univariate),

@@ -167,3 +167,128 @@ TEST_FUNCTION_START(nmod_mpoly_groebner_points, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/*
+    Many variables (r = FLINT_BITS - 1, FLINT_BITS, FLINT_BITS + 1, or 100
+    to 130), D <= 12 random points, half of the time with the coordinates
+    of the variables X_k not in a random set of at most 3 variables
+    constant, equal to c_k: the vanishing ideal for the order B
+    (nmod_mpoly_groebner_vanishing_ideal) is monic and sorted, vanishes at
+    the points, its leading monomials have as many standard monomials as
+    there are distinct points (so that it is the reduced Groebner basis,
+    nmod_mat_mulmat_set_mpoly_groebner also checking that the other
+    monomials are standard), it contains the X_k - c_k, and it is the
+    change of order of the vanishing ideal for the order A.
+*/
+TEST_FUNCTION_START(nmod_mpoly_groebner_points_many_variables, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 20 * flint_test_multiplier(); iter++)
+    {
+        slong r, D, j, i, k, na, nb, nc, nd;
+        int redundant = n_randint(state, 2), ret;
+        ulong p = _gt_prime(state);
+        ulong * v, * e;
+        char * act;
+        ordering_t oa = _gt_ord(n_randint(state, 3)), ob = _gt_ord(n_randint(state, 3));
+        nmod_mat_t pts;
+        nmod_mpoly_ctx_t ctxa, ctxb;
+        nmod_mpoly_struct * GA, * GB, * G;
+        nmod_mpoly_t g;
+        nmod_mat_mulmat_t Q;
+
+        switch (n_randint(state, 4))
+        {
+            case 0: r = FLINT_BITS - 1; break;
+            case 1: r = FLINT_BITS; break;
+            case 2: r = FLINT_BITS + 1; break;
+            default: r = 100 + n_randint(state, 31);
+        }
+        D = 1 + n_randint(state, 12);
+        nmod_mat_init(pts, r, D, p);
+        _gt_rand_points(pts, state);
+        act = flint_calloc(r, 1);
+        if (redundant)
+        {
+            for (i = n_randint(state, 4); i > 0; i--)
+                act[n_randint(state, r)] = 1;
+            act[r - 1] |= n_randint(state, 2);
+            for (k = 0; k < r; k++)
+                if (!act[k])
+                    for (j = 1; j < D; j++)
+                        nmod_mat_entry(pts, k, j) = nmod_mat_entry(pts, k, 0);
+        }
+
+        /* number of distinct points */
+        for (j = 0, nd = 0; j < D; j++)
+        {
+            for (i = 0; i < j; i++)
+            {
+                for (k = 0; k < r && nmod_mat_entry(pts, k, i) == nmod_mat_entry(pts, k, j); k++)
+                    ;
+                if (k == r)
+                    break;
+            }
+            nd += (i == j);
+        }
+
+        nmod_mpoly_ctx_init(ctxa, r, oa, p);
+        nmod_mpoly_ctx_init(ctxb, r, ob, p);
+        nmod_mpoly_groebner_vanishing_ideal(&GA, &na, pts, NULL, NULL, ctxa);
+        nmod_mpoly_groebner_vanishing_ideal(&GB, &nb, pts, NULL, NULL, ctxb);
+
+        nmod_mat_mulmat_init(Q);
+        if (!_gt_is_monic_sorted(GB, nb, ctxb)
+                || nmod_mat_mulmat_set_mpoly_groebner(Q, GB, nb, ctxb) != 1 || Q->D != nd)
+            TEST_FUNCTION_FAIL("r %wd, D %wd, p %wu, order %d: not a reduced Groebner "
+                    "basis with %wd standard monomials\n", r, D, p, (int) ob, nd);
+        nmod_mat_mulmat_clear(Q);
+
+        v = flint_malloc(r * sizeof(ulong));
+        for (j = 0; j < D; j++)
+        {
+            _gt_point(v, pts, j);
+            for (i = 0; i < nb; i++)
+                if (nmod_mpoly_evaluate_all_ui(GB + i, v, ctxb) != 0)
+                    TEST_FUNCTION_FAIL("r %wd: element %wd does not vanish at point %wd\n",
+                            r, i, j);
+        }
+        flint_free(v);
+
+        e = flint_calloc(r, sizeof(ulong));
+        nmod_mpoly_init(g, ctxb);
+        for (k = 0; k < r && redundant; k++)
+        {
+            if (act[k])
+                continue;
+            e[k] = 1;
+            nmod_mpoly_set_coeff_ui_ui(g, 1, e, ctxb);
+            e[k] = 0;
+            nmod_mpoly_sub_ui(g, g, nmod_mat_entry(pts, k, 0), ctxb);
+            for (i = 0; i < nb && !nmod_mpoly_equal(g, GB + i, ctxb); i++)
+                ;
+            if (i == nb)
+                TEST_FUNCTION_FAIL("r %wd: X_%wd - c not in the Groebner basis\n", r, k);
+            nmod_mpoly_zero(g, ctxb);
+        }
+        nmod_mpoly_clear(g, ctxb);
+        flint_free(e);
+
+        ret = nmod_mpoly_groebner_change_order(&G, &nc, GA, na, ctxb, ctxa);
+        if (ret != 1 || nc != nb || !_gt_module_equal(G, GB, nb, 1, ctxb))
+            TEST_FUNCTION_FAIL("r %wd, D %wd, p %wu, orders %d -> %d: change of order "
+                    "differs from the direct computation (%d)\n", r, D, p, (int) oa,
+                    (int) ob, ret);
+
+        _gt_vec_clear(G, nc, ctxb);
+        _gt_vec_clear(GA, na, ctxa);
+        _gt_vec_clear(GB, nb, ctxb);
+        nmod_mpoly_ctx_clear(ctxa);
+        nmod_mpoly_ctx_clear(ctxb);
+        nmod_mat_clear(pts);
+        flint_free(act);
+    }
+
+    TEST_FUNCTION_END(state);
+}
