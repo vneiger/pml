@@ -33,6 +33,7 @@
 #include "t-mul_sd_fft_direct.c"
 #include "t-mul_sd_fft_matmul.c"
 #include "t-congruence_basis.c"
+#include "t-congruence_denom_basis.c"
 #include "t-mul_geometric.c"
 #include "t-mul_nmod_mat.c"
 #include "t-mul_slices.c"
@@ -91,6 +92,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_mul_sd_fft_direct),
     TEST_FUNCTION(nmod_poly_mat_mul_sd_fft_matmul),
     TEST_FUNCTION(nmod_poly_mat_congruence_basis),
+    TEST_FUNCTION(nmod_poly_mat_congruence_denom_basis),
     TEST_FUNCTION(nmod_poly_mat_mul_geometric),
     TEST_FUNCTION(nmod_poly_mat_mul_nmod_mat),
     TEST_FUNCTION(nmod_poly_mat_mul_slices),

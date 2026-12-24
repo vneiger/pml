@@ -14,6 +14,7 @@
 #define NMOD_POLY_MAT_EXTRA_IMPL_H
 
 #include <flint/nmod_types.h>
+#include <flint/nmod_vec.h>   /* for _nmod_vec_is_zero */
 #include <flint/nmod_poly.h>  /* for geometric_progression_t */
 
 #include "pml.h"               /* for PML_HAVE_MACHINE_VECTORS */
@@ -998,6 +999,56 @@ void _nmod_poly_mat_congruence_basis_krylov(nmod_poly_mat_t P, const slong * shi
 void _nmod_poly_mat_congruence_basis_method(nmod_poly_mat_t P, slong * rdeg,
         const nmod_poly_mat_t F, const nmod_poly_struct * moduli,
         const slong * shift, poly_mat_form_t form, int method, slong nleaf);
+
+/* 1 if f = c x^d for some nonzero c and some d >= 0, 0 otherwise */
+static inline int
+_nmod_poly_is_monomial(const nmod_poly_t f)
+{
+    return f->length > 0 && _nmod_vec_is_zero(f->coeffs, f->length - 1);
+}
+
+/* Congruence denominator bases (congruence_denom_basis.c,
+ * congruence_denom_basis_dual.c): clamp of the denominator bounds, see
+ * nmod_poly_mat_relation_basis.h. Returns NULL if no bound is reduced (which
+ * is detected without allocation when max(dden) <= sigma + 1 + max(dnum)),
+ * and otherwise an array cl of length 3 m, to be freed with flint_free, with
+ * the reduced bounds cl[i] = dden[i] - red[i] and the reductions cl[m + i] =
+ * red[i] (the rest is workspace). */
+slong * _nmod_poly_mat_congruence_denom_basis_clamp(const nmod_poly_struct * moduli,
+        const slong * dden, const slong * dnum, slong m, slong n);
+
+/* the degrees for the original bounds, from the output (ell, rdeg, pivind)
+ * for the reduced bounds given by cl */
+static inline void
+_nmod_poly_mat_congruence_denom_basis_unclamp(slong * rdeg, const slong * pivind,
+        const slong * cl, slong ell, slong m, slong n)
+{
+    for (slong k = 0; k < ell; k++)
+        if (pivind[k] >= n)
+            rdeg[k] -= cl[m + pivind[k] - n];
+}
+
+/* Method of nmod_poly_mat_congruence_denom_basis for F of size m x n
+ * (row-wise) and the moduli: the direct method if n <= m; otherwise the dual
+ * method if all moduli are of the form c x^d, and the intersection method if
+ * not. PROVISIONAL: chosen from the timings of p-congruence_denom_basis on
+ * one machine (2-core Xeon with AVX-512 IFMA, shared, Dec 2026; 30 and 60
+ * bits, m = 1, 2, 4, n = 4, 16, 64, d = 64 to 1024, moduli x^d or a common
+ * random modulus), to be retuned on other machines. */
+#define _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_DIRECT 0
+#define _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_INTERSECTION 1
+#define _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_DUAL 2
+
+static inline int
+_nmod_poly_mat_congruence_denom_basis_choice(slong m, slong n, const nmod_poly_struct * moduli)
+{
+    if (n <= m)
+        return _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_DIRECT;
+    for (slong j = 0; j < n; j++)
+        if (!_nmod_poly_is_monomial(moduli + j))
+            return _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_INTERSECTION;
+    return _NMOD_POLY_MAT_CONGRUENCE_DENOM_BASIS_DUAL;
+}
 
 
 /* the s-Popov basis from an s-ordered weak Popov basis P of the module, with
