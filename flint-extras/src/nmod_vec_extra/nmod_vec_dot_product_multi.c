@@ -3,10 +3,6 @@
 
 #include "nmod_vec_extra.h"
 
-#define __ll_lowhi_parts26(tlo,thi,t)     \
-      thi = (unsigned int) ((t) >> 26);           \
-      tlo = ((unsigned int)(t)) & 0x3FFFFFF;
-
 /* ------------------------------------------------------------ */
 /* number of limbs needed for a dot product of length len       */
 /* all entries 1st vector have <= max_bits1 bits <= FLINT_BITS  */
@@ -1166,45 +1162,6 @@ void _nmod_vec_dot_product_multi_2(nn_ptr uv, nn_srcptr u, nn_srcptr * v,
     for (ulong j = 0; j < k; j++)
         NMOD2_RED2(uv[j], uv_hi[j], uv[j], mod);
     _nmod_vec_clear(uv_hi);
-}
-
-// TODO benchmark more, integrate, give precise conditions for when this works
-// (or better, really do a hand-made avx512 version...)
-// --> if splitting at 26, each product is 52, can allow at most 12 additional bits,
-// i.e. not more than xxx terms (this depends on the size of the high part since
-// they are not balanced... could make sense to balance them to allow more terms
-// (info from max_bits_u and max_bits_v could be useful), but do this only if
-// this really is interesting in terms of speed)
-void _nmod_vec_dot_product_multi_2_split26(nn_ptr uv, nn_srcptr u, nn_srcptr * v,
-                                   ulong len, ulong k, nmod_t mod)
-{
-    unsigned int ulo, uhi, vlo, vhi;
-    nn_ptr uv_mi = _nmod_vec_init(k);
-    nn_ptr uv_hi = _nmod_vec_init(k);
-    _nmod_vec_zero(uv, k);  // plays the role of uv_lo
-    _nmod_vec_zero(uv_mi, k);
-    _nmod_vec_zero(uv_hi, k);
-    for (ulong i = 0; i < len; i++)
-    {
-        __ll_lowhi_parts26(ulo, uhi, u[i]);
-        for (ulong j = 0; j < k; j++)
-        {
-            __ll_lowhi_parts26(vlo, vhi, v[i][j]);
-            uv   [j] += (ulong)ulo * vlo;
-            uv_mi[j] += (ulong)ulo * vhi + (ulong)uhi * vlo;
-            uv_hi[j] += (ulong)uhi * vhi;
-        }
-    }
-
-    for (ulong j = 0; j < k; j++)
-    {
-        // result: uv_lo + 2**26 uv_mi + 2**52 uv_hi
-        // hi = (uv_mi >> 38) + (uv_hi >> 12)  ||  lo = (uv_mi << 26) + (uv_hi << 52) + uv_lo
-        add_ssaaaa(uv_hi[j], uv[j], uv_mi[j]>>38, uv_mi[j]<<26, uv_hi[j]>>12, (uv_hi[j]<<52)+uv[j]);
-        NMOD2_RED2(uv[j], uv_hi[j], uv[j], mod);
-    }
-    _nmod_vec_clear(uv_hi);
-    _nmod_vec_clear(uv_mi);
 }
 
 void _nmod_vec_dot_product_multi_2_v1_8(nn_ptr uv, nn_srcptr u, nn_srcptr * v,

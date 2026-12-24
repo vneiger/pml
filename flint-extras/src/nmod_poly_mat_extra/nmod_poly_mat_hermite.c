@@ -811,12 +811,13 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
         if (ii == mat->r) { ii = i; j++; }
         else // found nonzero row
         {
-            // make entries ii,jj:j zero
-            for (; jj < j; jj++)
+            // make entries ii,jj:j zero, and ii,j as well if column j already
+            // has a pivot (this only happens for the last column, see below)
+            for (; jj <= j; jj++)
             {
-                if (! nmod_poly_is_zero(MAT(ii, jj)))
+                if (! nmod_poly_is_zero(MAT(ii, jj)) && pivot_row[jj] >= 0)
                 {
-                    // a pivot has necessarily been found at [pi,jj], for some pi < i
+                    // for jj < j, a pivot has necessarily been found at [pi,jj], for some pi < i
                     slong pi = pivot_row[jj];
                     // perform complete xgcd transformation between [pi,jj] and [ii,jj]
                     // -> puts a zero at [ii,jj] and the gcd (updated pivot, monic) at [pi,jj]
@@ -844,9 +845,11 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
                 _normalize_pivot_uref(mat, tsf, i, j);
                 for (slong pii = 0; pii < i; pii++)
                     _reduce_against_pivot_uref(mat, tsf, i, j, pii, u, v);
-                // increment i and j, reset ii
+                // increment i and j, reset ii; in the last column, keep j:
+                // the remaining rows must still be reduced to zero
                 i++;
-                j++;
+                if (j < mat->c - 1)
+                    j++;
                 ii = i;
             }
         }
@@ -980,6 +983,7 @@ slong nmod_poly_mat_uref_matrixgcd_iter(nmod_poly_mat_t mat,
         // swap rows to put the pivot row pi in position rk
         nmod_poly_mat_swap_rows(mat, NULL, rk, pi);
         if (tsf) nmod_poly_mat_swap_rows(tsf, NULL, rk, pi);
+        if (udet && pi != rk) *udet = - *udet;
         rk++;
     }
     // check the rank requirement has not failed yet: mat[rk:,:] should be zero

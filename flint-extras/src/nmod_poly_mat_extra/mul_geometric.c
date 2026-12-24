@@ -888,7 +888,7 @@ void _nmod_poly_mat_mulmid_geometric_precomp_bounded(nmod_poly_mat_t res,
         nmod_poly_mat_init(temp, pmat1->r, pmat2->c, pmat1->modulus);
         _nmod_poly_mat_mulmid_geometric_precomp_bounded(temp, pmat1, len1, pmat2, len2,
                                                         nlo, nhi, G, membytes);
-        nmod_poly_mat_swap(res, temp);
+        nmod_poly_mat_swap_entrywise(res, temp);
         nmod_poly_mat_clear(temp);
         return;
     }

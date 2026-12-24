@@ -87,14 +87,6 @@ void _nmod_vec_2dot2_split(nn_ptr res, nn_srcptr vec10, nn_srcptr vec11, nn_srcp
 //    and for 30 bits or less this does not bring much compared to the avx2 _nmod_vec_dot2_split already in FLINT
 // attempt: (not tried) vectorization with dp VNNI (less widely available), should bring the same issue of limiting to 30 bits
 
-// note: version split26_avx interesting (beyond 30-31 bits) on zen4 laptop
-// --> speed-up about 2 for lengths a few 100s
-// (FIXME analyze correctness bounds)
-ulong _nmod_vec_dot_product_split26(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod);
-#ifdef PML_HAVE_AVX2
-    ulong _nmod_vec_dot_product_split26_avx(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod);
-#endif // PML_HAVE_AVX2
-
 // FIXME in progress: ifma attempt
 #if PML_HAVE_AVX512
 ulong _nmod_vec_dot_product_ifma256(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod);
@@ -119,13 +111,10 @@ ulong _nmod_vec_dot_product_ifma512(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_
  * \todo then, thresholds needed: on two different machines, 
  * - one (recent, avx512) is most often faster with v8_8 (but sometimes v8_32 better, e.g. len=128 k=16)
  * - another one (2020, no avx512) is most often faster with v8_32 and v16_16 > v8_8
- * - split 26 is in draft version, not properly checked for overflow
  * \todo eventually, to be compared to a good matrix-matrix product with a single row in left operand!
  *
  * for multi_2:
  * - 8_8, 8_32, 16_16 look similar, and on avx512 machine, are faster than 1_8 or basic
- * - split 26 (no blocking yet; might be attempted) with avx512 is faster than the above with a factor sometimes > 2
- * - split 26 is in draft version, not properly checked for overflow
  * - again, more benchmarking and threshold needed
  *
  * for multi_3:
@@ -153,9 +142,6 @@ void _nmod_vec_dot_product_multi_2_v8_8(nn_ptr uv, nn_srcptr u, nn_srcptr * v,
                                         ulong len, ulong k, nmod_t mod);
 void _nmod_vec_dot_product_multi_2_v4_32(nn_ptr uv, nn_srcptr u, nn_srcptr * v,
                                          ulong len, ulong k, nmod_t mod);
-// limited to nbits <= ~52 (TODO bound to be better analyzed, numterms; potential fixes in code needed)
-void _nmod_vec_dot_product_multi_2_split26(nn_ptr uv, nn_srcptr u, nn_srcptr * v,
-                                           ulong len, ulong k, nmod_t mod);
 
 #ifdef __cplusplus
 }

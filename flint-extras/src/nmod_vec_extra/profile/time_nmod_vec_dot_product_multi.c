@@ -205,28 +205,11 @@ void time_nmod_vec_dot_product_multi(ulong len, ulong k, ulong maxbits1, ulong m
             nb_iter += 5;
         }
         t2 /= nb_iter; printf("%.1e\t", t2);
-        
-        // variant split26
-        t2 = 0.0; nb_iter = 0;
-        while (t2 < 0.5)
-        {
-            nn_ptr uv = _nmod_vec_init(k);
-            tt = clock();
-            _nmod_vec_dot_product_multi_2_split26(uv, u, (nn_srcptr *) v, len, k, mod);
-            _nmod_vec_dot_product_multi_2_split26(uv, u, (nn_srcptr *) v, len, k, mod);
-            _nmod_vec_dot_product_multi_2_split26(uv, u, (nn_srcptr *) v, len, k, mod);
-            _nmod_vec_dot_product_multi_2_split26(uv, u, (nn_srcptr *) v, len, k, mod);
-            _nmod_vec_dot_product_multi_2_split26(uv, u, (nn_srcptr *) v, len, k, mod);
-            t2 += (double)(clock()-tt) / CLOCKS_PER_SEC;
-            _nmod_vec_clear(uv);
-            nb_iter += 5;
-        }
-        t2 /= nb_iter; printf("%.1e\t", t2);
     }
 
 
-    // TODO test disabled for the moment (split26 sometimes fails due to overflow)
-    if (0 && FLINT_BIT_COUNT(n) < 45)
+    // test, for safety
+    if (FLINT_BIT_COUNT(n) < 45)
     {
         nn_ptr uv1 = _nmod_vec_init(k);
         nmod_vec_dot_product_multi(uv1, u, (nn_srcptr *) v, len, k, maxbits1, maxbits2, mod);
@@ -239,15 +222,8 @@ void time_nmod_vec_dot_product_multi(ulong len, ulong k, ulong maxbits1, ulong m
         assert(_nmod_vec_equal(uv1, uv2, k) && "v8_8");
         _nmod_vec_dot_product_multi_2_v4_32(uv2, u, (nn_srcptr *) v, len, k, mod);
         assert(_nmod_vec_equal(uv1, uv2, k) && "v4_32");
-        _nmod_vec_dot_product_multi_2_split26(uv2, u, (nn_srcptr *) v, len, k, mod);
-        if (!_nmod_vec_equal(uv1, uv2, k))
-        {
-            printf("\n\n");
-            _nmod_vec_print(uv1, k, mod);
-            printf("\n\n");
-            _nmod_vec_print(uv2, k, mod);
-        }
-        assert(_nmod_vec_equal(uv1, uv2, k) && "split26");
+        _nmod_vec_clear(uv1);
+        _nmod_vec_clear(uv2);
     }
 
     // flint's vector-matrix product

@@ -472,11 +472,11 @@ NMOD_MAT_POLY_INLINE int nmod_mat_poly_equal(const nmod_mat_poly_t A, const nmod
  */
 //@{
 
-/** Tests whether `matp` is a constant matrix, that is, of degree 0 */
+/** Tests whether `matp` is a constant matrix, that is, zero or of degree 0 */
 NMOD_MAT_POLY_INLINE int
 nmod_mat_poly_is_constant(const nmod_mat_poly_t matp)
 {
-    return matp->length == 0;
+    return matp->length <= 1;
 }
 
 /** Truncates `matp` to the given `order` and normalises it. If `order` is

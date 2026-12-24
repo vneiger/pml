@@ -619,7 +619,7 @@ _congruence_basis_dac_step(nmod_poly_mat_t P, slong * shift,
 
     if (sum == bound)
     {
-        nmod_poly_mat_swap(P, P1);
+        nmod_poly_mat_swap_entrywise(P, P1);  /* P may be a window */
     }
     else
     {

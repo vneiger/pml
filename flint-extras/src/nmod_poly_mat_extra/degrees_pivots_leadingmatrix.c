@@ -10,6 +10,7 @@
     <https://www.gnu.org/licenses/>.
 */
 
+#include <flint/fmpz.h>
 #include <flint/fmpz_mat.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
@@ -263,7 +264,7 @@ void nmod_poly_mat_degree_matrix(fmpz_mat_t dmat, const nmod_poly_mat_t mat)
 {
     for(slong i = 0; i < mat->r; i++)
         for(slong j = 0; j < mat->c; j++)
-            *fmpz_mat_entry(dmat, i, j) = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
+            fmpz_set_si(fmpz_mat_entry(dmat, i, j), nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)));
 }
 
 void nmod_poly_mat_degree_matrix_shifted(fmpz_mat_t dmat,
@@ -276,16 +277,16 @@ void nmod_poly_mat_degree_matrix_shifted(fmpz_mat_t dmat,
         if (orient == ROW_LOWER || orient == ROW_UPPER)
             for(slong i = 0; i < mat->r; i++)
                 for(slong j = 0; j < mat->c; j++)
-                    *fmpz_mat_entry(dmat, i, j) = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[j];
+                    fmpz_set_si(fmpz_mat_entry(dmat, i, j), nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[j]);
         else // orient == COL_*
             for(slong i = 0; i < mat->r; i++)
                 for(slong j = 0; j < mat->c; j++)
-                    *fmpz_mat_entry(dmat, i, j) = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[i];
+                    fmpz_set_si(fmpz_mat_entry(dmat, i, j), nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[i]);
     }
     else
         for(slong i = 0; i < mat->r; i++)
             for(slong j = 0; j < mat->c; j++)
-                *fmpz_mat_entry(dmat, i, j) = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
+                fmpz_set_si(fmpz_mat_entry(dmat, i, j), nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)));
 }
 
 
