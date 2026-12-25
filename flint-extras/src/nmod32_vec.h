@@ -15,9 +15,17 @@
 
 /** \brief functions for vectors over Z/nZ, n < 2**32
  *
- * \file nmod_vec_extra.h
+ * \file nmod32_vec.h
  *
  * Some functions to deal with vectors over `nmod32`.
+ *
+ * They are not used in the main algorithms of PML. FLINT has no function for
+ * vectors or matrices with 32-bit entries. Matrix-vector products compared with
+ * FLINT's `nmod_mat_mul_nmod_vec`, which works on 64-bit entries, for a 30-bit
+ * modulus (December 2026, FLINT 3.7.0-dev, one x86-64 machine with AVX-512):
+ * `_nmod32_vec_mdot2_split_avx512` and `_nmod32_vec_mdot3_split_avx512` are 1.0
+ * to 1.7 times faster, `_nmod32_vec_mdot_msolve_native_avx2` is 1.1 to 7 times
+ * slower.
  *
  * Assumes FLINT_BITS == 64. Assumes unsigned int is 32 bits.
  *

@@ -52,7 +52,8 @@ extern "C" {
  * \return slong, the nullity of `pmat`
  *
  * \param[out] ker the output kernel basis (cannot alias `pmat`, must be
- * initialized with at least `nullity` rows)
+ * initialized with dimensions `m x m` for `pmat` of size `m x n`; an exception
+ * is raised otherwise)
  * \param[out] pivind the pivot index of `ker` (list of integers, length must
  * be the number of rows of `pmat`)
  * \param[in,out] shift in: the input shift; and out: the output shifted row
@@ -65,14 +66,18 @@ extern "C" {
  *
  * Some functions may overwrite data in pmat (check the presence of `const`).
  *
- * `ker` is not resized/reallocated: it keeps its original shape, but only the
- * first `nullity` rows contain useful entries. Similarly, for `pivind` and `shift`
- * only the first `nullity` entries matter in output.
+ * `ker` is not resized/reallocated: only its first `nullity` rows contain useful
+ * entries (the other rows are also used as working space). Similarly, for
+ * `pivind` and `shift` only the first `nullity` entries matter in output.
  */
 
 /** general interface
  * -> all four orientations are supported (ROW_LOWER|ROW_UPPER yield a left
  *  kernel basis while COL_LOWER|COL_UPPER yield a right kernel basis)
+ * -> for `pmat` of size `m x n`, `ker` must be initialized with dimensions
+ *  `m x m` for a left kernel, and `n x n` for a right kernel (the basis is
+ *  then formed by its first `nullity` columns); an exception is raised
+ *  otherwise
  * -> pivind may be NULL if that information is not wanted
  * -> shift may be NULL in input, in which case it is left NULL in output, and
  *  the shift used is the row degree of `pmat` (if left kernel) or its column
@@ -119,6 +124,11 @@ slong nmod_poly_mat_kernel_via_approx(nmod_poly_mat_t ker,
  *   Wei Zhou, George Labahn, Arne Storjohann -- "Computing Minimal Nullspace Bases" 
  *   Proceedings ISSAC 2012 -- https://doi.org/10.1145/2442829.2442881
  *
+ * Very large gaps between the entries of the shift (e.g. to put some rows
+ * apart) do not make the computation slower: the gaps larger than a bound on
+ * the pivot degrees of the kernel basis are reduced to this bound, which does
+ * not change the kernel basis.
+ *
  * \todo unbalanced row degrees (e.g. a few rows of large degree) are partly
  * handled (in particular with linear system solving instances in mind, one row
  * of very large degree), but we expect some improvements to still be possible
@@ -127,14 +137,14 @@ slong nmod_poly_mat_kernel_via_approx(nmod_poly_mat_t ker,
  * handled specifically
  */
 /** Size of the integers (see @ref IntegerSizes): at each step, the
- * approximation order is computed from the sum of the shift entries (and `m`
- * times their minimum, up to degrees), where `m` is the number of rows of
- * `pmat`; then the shift entries increase by the degrees of the computed
- * approximant bases, and are used as shifts in the subsequent recursive calls.
- * It is assumed that `|shift[i]| <= WORD_MAX / (8 m)` for all `i`, and that
- * `m` times the degrees of the polynomial matrices computed along the way
- * (`pmat`, intermediate approximant bases, the output kernel basis) is at most
- * `WORD_MAX / 8`; this ensures that no overflow occurs.
+ * approximation order is computed from the sum of the shift entries, once
+ * their large gaps are reduced (and `m` times their minimum, up to degrees),
+ * where `m` is the number of rows of `pmat`; then the shift entries increase by
+ * the degrees of the computed approximant bases, and are used as shifts in the
+ * subsequent recursive calls. It is assumed that `|shift[i]| <= WORD_MAX / (8 m)`
+ * for all `i`, and that `m` times the degrees of the polynomial matrices
+ * computed along the way (`pmat`, intermediate approximant bases, the output
+ * kernel basis) is at most `WORD_MAX / 8`; this ensures that no overflow occurs.
  */
 slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
                                       slong * pivind,

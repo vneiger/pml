@@ -19,6 +19,12 @@
 #include "pml.h"
 
 /** ------------------------------------------------------------ */
+/** The two functions below are declared but NOT IMPLEMENTED:    */
+/** calling them gives an error when linking. FLINT:             */
+/** fmpz_poly_mat_mul.                                           */
+/** ------------------------------------------------------------ */
+
+/** ------------------------------------------------------------ */
 /** Waksman's algorithm for matrix multiplication                */
 /** does n^3/2+O(n^2) products, but many additions               */
 /** good for small matrices with large entries                   */

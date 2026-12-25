@@ -48,6 +48,9 @@ ulong nmod_find_root(ulong n, nmod_t mod);
 /* -CRT does Chinese Remainders, and reduces the result mod p */
 /* -use AVX2 for p < 2^50, long arithmetic otherwise          */
 /* TODO: set a macro for testing large/small modulus          */
+/*                                                            */
+/* Not used in PML. FLINT: nothing public, similar functions  */
+/* are internal to its fft_small module.                      */
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
 

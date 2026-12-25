@@ -1112,6 +1112,13 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
  * `I_d` stored row by row (`m = 1`), they form the ideal of the
  * polynomials `p` such that `p(N[0], ..., N[r-1]) = 0`, and the rows `B`
  * are the matrices `N^e` for the monomials `X^e` of the basis.
+ *
+ * \warning Memory for the Kronecker products: about `2 D^2 = 2 d^4` words
+ * are allocated at once, even if the rank (the number of monomials of the
+ * basis) is much smaller than `D`; without enough memory, this stops the
+ * program (FLINT's "Unable to allocate memory"). For 64-bit words, this is
+ * about 1.6 GB for `d = 100` and 10 GB for `d = 160`, although on most
+ * systems only the part needed for the actual rank is then really used.
  */
 //@{
 

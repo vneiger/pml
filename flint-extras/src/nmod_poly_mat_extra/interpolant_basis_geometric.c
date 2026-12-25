@@ -352,7 +352,7 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
     FLINT_ASSERT(thres >= 1);
 
     if (r == 0)
-    flint_throw(FLINT_ERROR,
+        flint_throw(FLINT_ERROR,
                 "Exception (nmod_poly_mat_pmintbasis_geometric). "
                 "r must be nonzero (r=0 degenerates FLINT's geometric-"
                 "progression setup, which computes 1/r unconditionally).\n");
@@ -429,13 +429,10 @@ void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
     nmod_t mod;
     nmod_init(&mod, intbas->modulus);
 
+    /* r == 0 (no suitable element) iff p <= 2*d+1. By the check above, this
+     * only happens without point or without column: the output basis is then
+     * the identity, whatever r (and pts, if any, is filled with 1, 0, ..., 0) */
     ulong r = nmod_find_root(2 * d, mod);
-    
-    // if (r == 0)                     /* not reachable under the check above:
-    //                                    find_root(2*d) returns 0 iff p <= 2*d+1.
-    //                                    Kept as a potential guard in case the check or the
-    //                                    argument is ever changed independently. */
-    //     r = n_primitive_root_prime(mod.n);
 
     nmod_poly_mat_pmintbasis_geometric(intbas, shift, pts, E, r, d);
 }
