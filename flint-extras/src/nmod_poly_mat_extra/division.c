@@ -1512,7 +1512,8 @@ int _nmod_poly_mat_divrem_right(nmod_poly_mat_t Q,
         slong * cdegR = FLINT_ARRAY_ALLOC(FLINT_MAX(n, 1), slong);
         for (slong j = 0; j < n; j++)
             shift[j] = -cdeg[j];
-        _nmod_poly_mat_reduce(Rt, Qt, A, B, shift, ROW_LOWER, method, rem);
+        _nmod_poly_mat_reduce(Rt, (Q != NULL) ? Qt : NULL, A, B, shift,
+                              ROW_LOWER, method, rem);
         nmod_poly_mat_column_degree(cdegR, Rt, NULL);
         ok = 1;
         for (slong j = 0; j < n && ok; j++)

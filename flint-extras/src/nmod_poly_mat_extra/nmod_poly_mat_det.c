@@ -570,10 +570,10 @@ void nmod_poly_mat_determinant(nmod_poly_t det, const nmod_poly_mat_t pmat)
     const int unbalanced = (n * d > 3 * D);
 
     /* evaluation / interpolation: small dimension, large degree, balanced
-     * degrees, provided the n^2 (D+1) stored evaluations fit in 256 MiB */
+     * degrees (the evaluations are stored by chunks of points, in at most
+     * max(n^2 (d+1), 2^22) words, see nmod_poly_mat_det_geometric) */
     if (!unbalanced
         && n <= 24 && (d >= 100 || (n <= 12 && d >= 30) || (n <= 8 && d >= 20))
-        && (ulong) n * n * (D + 1) <= (UWORD(1) << 25)
         && nmod_poly_mat_det_geometric(det, pmat))
         return;
 

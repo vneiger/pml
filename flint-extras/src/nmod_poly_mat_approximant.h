@@ -387,12 +387,18 @@ void nmod_poly_mat_pmbasis(nmod_poly_mat_t appbas,
  *
  * The output `P` must be initialized with dimensions `m x m`; `shift == NULL`
  * means the zero shift; the orders must be nonnegative (an exception is
- * thrown otherwise; `D = 0` gives the identity), and the modulus prime. Size of the integers (see @ref IntegerSizes): there is no condition
- * on the shift, whose entries may be arbitrary `slong` values; `D` is the
- * number of columns of `V`, so it is bounded by the available memory.
+ * thrown otherwise; `D = 0` gives the identity), and the modulus prime. The
+ * entries of `F` need not be reduced: approximants only use the first `d_b`
+ * coefficients of the entries of `F[:,b]`, and M-Pade approximants first
+ * reduce these entries modulo `(x - pts[b])^{d_b}`. Size of the integers (see
+ * @ref IntegerSizes): there is no condition on the shift, whose entries may be
+ * arbitrary `slong` values; `D` is the number of columns of `V`, so it is
+ * bounded by the available memory.
  *
- * The cost is about `D^2 (D + m)` operations, whatever the shift: this is
- * suited to `D` not much larger than `m`, with few columns. For example, for
+ * The cost is about `D^2 (D + m)` operations, whatever the shift, plus one
+ * division by a polynomial of degree `d_b` for each entry of `F[:,b]` of
+ * degree at least `d_b` (M-Pade with `pts[b]` nonzero): this is suited to `D`
+ * not much larger than `m`, with few columns. For example, for
  * one column with `D` up to `8 m`, this is 2 to 28 times faster than
  * ::nmod_poly_mat_mbasis (which gives an ordered weak Popov basis), whereas
  * for many columns of small order (`n = m/2` columns at order 8 or more)

@@ -268,24 +268,17 @@ _mulmat_set_F(nmod_mat_mulmat_t Q, const _nmod_mat_multi_krylov_table_t T,
     {
         x = _nmod_mat_multi_krylov_table_find(T, e, i);
         if (x >= 0 && T->state[x] == MS_BASIS)
-        {
             nmod_mat_entry(Q->F, i, T->row[x]) = 1;
-            continue;
-        }
+    }
 
-        for (j = 0; j < n; j++)
-        {
-            if (lpos[j] != i)
-                continue;
-            for (k = 0; k < r && lexp[j * r + k] == 0; k++)
-                ;
-            if (k == r)
-                break;
-        }
-
-        FLINT_ASSERT(j < n);
-        if (D > 0)
-            _nmod_vec_set(nmod_mat_entry_ptr(Q->F, i, 0), nmod_mat_entry_ptr(N, j, 0), D);
+    /* the generators of degree 0 */
+    for (j = 0; j < n; j++)
+    {
+        for (k = 0; k < r && lexp[j * r + k] == 0; k++)
+            ;
+        if (k == r && D > 0)
+            _nmod_vec_set(nmod_mat_entry_ptr(Q->F, lpos[j], 0),
+                          nmod_mat_entry_ptr(N, j, 0), D);
     }
 }
 

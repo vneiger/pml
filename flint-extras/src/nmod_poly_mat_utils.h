@@ -66,7 +66,8 @@ _nmod_poly_mat_window_resize_columns(nmod_poly_mat_t window, slong c)
 
 /** Tests whether `pmat` is a unimodular matrix, that is, a square matrix with
  * determinant being a nonzero constant. Rectangular matrices are accepted as
- * input (and are not unimodular). */
+ * input (and are not unimodular). The modulus must be prime (from dimension 15
+ * on, the determinant is computed by ::nmod_poly_mat_determinant). */
 // deterministic test, slow; and randomized test via evaluation (not reliable for small fields)
 int nmod_poly_mat_is_unimodular(const nmod_poly_mat_t pmat);
 int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_rand_t state);

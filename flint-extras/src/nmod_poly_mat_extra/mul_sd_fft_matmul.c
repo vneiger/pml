@@ -629,7 +629,11 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
     const ulong wordsC = _pts_words((ulong) NRG * NCG, np, ztrunc);
     const ulong nbytes = ((ulong) nthreads * scratchdbls
                           + wordsB + wordsA + wordsC) * sizeof(ulong);
-    ulong * buf = _matmul_alloc(R, nbytes, bbytes);
+    /* the grouping above counts the entries, not the padding of the strides
+       (at most 15 words per point in each of the three regions): allow this
+       padding in the retained buffer */
+    const ulong maxbytes = bbytes + 45 * np * ztrunc * sizeof(ulong);
+    ulong * buf = _matmul_alloc(R, nbytes, maxbytes);
     ulong * ptsbuf = buf + (ulong) nthreads * scratchdbls;
 
     _pts_struct Bt = { ptsbuf, (ulong) k * NCG,
@@ -750,7 +754,7 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
     flint_free(zlen);
     flint_free(rdegA);
     flint_free(cdegB);
-    _matmul_free(buf, nbytes, bbytes);
+    _matmul_free(buf, nbytes, maxbytes);
     flint_give_back_threads(handles, nworkers);
     fft_small_plan_clear(P);
 }

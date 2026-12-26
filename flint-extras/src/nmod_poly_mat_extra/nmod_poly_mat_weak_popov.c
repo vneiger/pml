@@ -36,13 +36,16 @@
 *                          HELPER FUNCTIONS                          *
 **********************************************************************/
 
-/* res[i] += c * vec[i], where c_pr is either the Shoup precomputation of c,
- * or 0 (when c is 0, 1, or -1, or when the modulus has FLINT_BITS bits), in
- * which case this calls FLINT's _nmod_vec_scalar_addmul_nmod */
+/* res[i] += c * vec[i], where c_pr is the Shoup precomputation of c, or 0
+ * (c is 0, 1 or -1, or the modulus has FLINT_BITS bits). For few entries, the
+ * loop below, whose precomputation is shared by the entries of a row, is
+ * faster than FLINT's function, which has its own for each call; the latter is
+ * faster from 16 entries on (vectorized code), and from 4 on for moduli of at
+ * most FLINT_BITS / 2 bits (one-word products, no precomputation) */
 static inline void _addmul_precomp(nn_ptr res, nn_srcptr vec, slong len,
                                    ulong c, ulong c_pr, nmod_t mod)
 {
-    if (c_pr == 0)
+    if (c_pr == 0 || len >= 16 || (len >= 4 && mod.norm >= FLINT_BITS / 2))
         _nmod_vec_scalar_addmul_nmod(res, vec, len, c, mod);
     else
         for (slong i = 0; i < len; i++)
@@ -77,13 +80,13 @@ static void _atomic_solve_pivot_collision_rowwise_inv(nmod_poly_mat_t mat, nmod_
     // compute cst = - leading_coeff(mat[pi1,j]) / leading_coeff(mat[pi2,j])
     ulong cst = nmod_mul(MAT(pi1, j)->coeffs[MAT(pi1, j)->length -1], inv_lc, mod);
     cst = nmod_neg(cst, mod);
-    // Shoup precomputation, shared by all entries of the row (not for the
-    // special values 0, 1, -1, for which FLINT uses vector add/sub)
     const ulong cst_pr = (NMOD_BITS(mod) != FLINT_BITS && cst > 1 && cst != mod.n - 1)
-                         ? n_mulmod_precomp_shoup(cst, mod.n) : 0;
-    // update other entries in row pi1
+                         ? _nmod_mulmod_precomp_shoup(cst, mod) : 0;
+    // update the row pi1 (nothing to do for the zero entries of the row pi2)
     for (slong jj = 0; jj < mat->c; jj++)
     {
+        if (nmod_poly_is_zero(MAT(pi2, jj)))
+            continue;
         const slong len = MAT(pi2, jj)->length + exp;
         nmod_poly_fit_length(MAT(pi1, jj), len);
         if (len > MAT(pi1, jj)->length)
@@ -91,12 +94,14 @@ static void _atomic_solve_pivot_collision_rowwise_inv(nmod_poly_mat_t mat, nmod_
             _nmod_vec_zero(MAT(pi1, jj)->coeffs + MAT(pi1, jj)->length, len - MAT(pi1, jj)->length);
             _nmod_poly_set_length(MAT(pi1, jj), len);
         }
-        _addmul_precomp(MAT(pi1, jj)->coeffs+exp, MAT(pi2, jj)->coeffs, MAT(pi2, jj)->length, cst, cst_pr, MAT(pi1, jj)->mod);
+        _addmul_precomp(MAT(pi1, jj)->coeffs+exp, MAT(pi2, jj)->coeffs, MAT(pi2, jj)->length, cst, cst_pr, mod);
         _nmod_poly_normalise(MAT(pi1, jj));
     }
     // update the row pi1 of other
     if (other) for (slong jj = 0; jj < other->c; jj++)
     {
+        if (nmod_poly_is_zero(OTHER(pi2, jj)))
+            continue;
         const slong len = OTHER(pi2, jj)->length + exp;
         nmod_poly_fit_length(OTHER(pi1, jj), len);
         if (len > OTHER(pi1, jj)->length)
@@ -104,7 +109,7 @@ static void _atomic_solve_pivot_collision_rowwise_inv(nmod_poly_mat_t mat, nmod_
             _nmod_vec_zero(OTHER(pi1, jj)->coeffs + OTHER(pi1, jj)->length, len - OTHER(pi1, jj)->length);
             _nmod_poly_set_length(OTHER(pi1, jj), len);
         }
-        _addmul_precomp(OTHER(pi1, jj)->coeffs+exp, OTHER(pi2, jj)->coeffs, OTHER(pi2, jj)->length, cst, cst_pr, OTHER(pi1, jj)->mod);
+        _addmul_precomp(OTHER(pi1, jj)->coeffs+exp, OTHER(pi2, jj)->coeffs, OTHER(pi2, jj)->length, cst, cst_pr, mod);
         _nmod_poly_normalise(OTHER(pi1, jj));
     }
 }
@@ -253,8 +258,6 @@ slong _nmod_poly_mat_weak_popov_iter_submat_rowbyrow(nmod_poly_mat_t mat,
     // -> cache of inverses of pivot leading coefficients, indexed by row of
     // submat: lc_inv[i] is the inverse of lc_val[i] (lc_val[i] == 0 means no
     // cached value); always checked against the current coefficient
-    // (one allocation for both, so that the heap is used as before the cache
-    // was introduced)
     slong * pivot_row = flint_malloc(cdim * sizeof(slong) + 2 * rdim * sizeof(ulong));
     ulong * lc_val = (ulong *) (pivot_row + cdim);
     ulong * lc_inv = lc_val + rdim;

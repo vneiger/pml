@@ -218,7 +218,7 @@ slong nmod_poly_mat_kernel_via_approx(nmod_poly_mat_t ker,
         /* could use: const slong r = nmod_mat_rank(coeff0);                */
         /* but let's call more directly its core computation                */
         /* (this uses pivind as temporary of length m for row permutation)  */
-        const slong r = nmod_mat_lu(pivind, coeff0, 1);
+        const slong r = nmod_mat_lu(pivind, coeff0, 0);
         nmod_mat_clear(coeff0);
         if (r == m)
             return 0;

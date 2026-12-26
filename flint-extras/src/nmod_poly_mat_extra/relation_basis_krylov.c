@@ -10,7 +10,6 @@
     <https://www.gnu.org/licenses/>.
 */
 
-#include <flint/ulong_extras.h>
 #include <flint/nmod.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_poly.h>
@@ -86,9 +85,10 @@ nmod_poly_mat_mpade_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F,
 {
     slong m = F->r, n = F->c, i, j, D, nb, off;
     slong * sizes;
-    nn_ptr eig, tmp;
+    nn_ptr eig;
     nmod_mat_t V;
     nmod_t mod;
+    nmod_poly_t mon, g;
 
     if (P->r != m || P->c != m)
         flint_throw(FLINT_ERROR, "nmod_poly_mat_mpade_basis_krylov: P must be F->r x F->r\n");
@@ -106,6 +106,8 @@ nmod_poly_mat_mpade_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F,
     sizes = flint_malloc((n + 1) * sizeof(slong));
     eig = _nmod_vec_init(n + 1);
     nmod_mat_init(V, m, D, mod.n);
+    nmod_poly_init_mod(mon, mod);
+    nmod_poly_init_mod(g, mod);
 
     nb = 0;
     off = 0;
@@ -114,24 +116,29 @@ nmod_poly_mat_mpade_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F,
         if (orders[j] == 0)
             continue;
 
+        NMOD_RED(eig[nb], pts[j], mod);
+
+        /* mon = (x - pts[j])^orders[j] */
+        nmod_poly_zero(mon);
+        nmod_poly_set_coeff_ui(mon, 1, 1);
+        nmod_poly_set_coeff_ui(mon, 0, nmod_neg(eig[nb], mod));
+        nmod_poly_pow(mon, mon, orders[j]);
+
+        /* coefficients of f(x + pts[j]) mod x^orders[j] */
         for (i = 0; i < m; i++)
         {
             const nmod_poly_struct * f = nmod_poly_mat_entry(F, i, j);
-            slong len = f->length;
 
-            if (len == 0)
-                continue;
-
-            /* coefficients of f(x + pts[j]) mod x^orders[j] */
-            tmp = _nmod_vec_init(len);
-            _nmod_vec_set(tmp, f->coeffs, len);
-            _nmod_poly_taylor_shift(tmp, n_mod2_preinv(pts[j], mod.n, mod.ninv), len, mod);
-            _nmod_vec_set(nmod_mat_entry_ptr(V, i, off), tmp,
-                          FLINT_MIN(len, orders[j]));
-            _nmod_vec_clear(tmp);
+            if (eig[nb] == 0)
+                nmod_poly_set_trunc(g, f, orders[j]);
+            else
+            {
+                nmod_poly_rem(g, f, mon);
+                nmod_poly_taylor_shift(g, g, eig[nb]);
+            }
+            _nmod_vec_set(nmod_mat_entry_ptr(V, i, off), g->coeffs, g->length);
         }
 
-        eig[nb] = pts[j];
         sizes[nb++] = orders[j];
         off += orders[j];
     }
@@ -141,6 +148,8 @@ nmod_poly_mat_mpade_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F,
         flint_throw(FLINT_ERROR, "nmod_poly_mat_mpade_basis_krylov: unexpected failure\n");
 
     nmod_mat_clear(V);
+    nmod_poly_clear(mon);
+    nmod_poly_clear(g);
     _nmod_vec_clear(eig);
     flint_free(sizes);
 }
