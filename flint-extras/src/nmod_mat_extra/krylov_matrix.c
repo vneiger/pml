@@ -55,11 +55,9 @@ _nmod_mat_krylov_matrix(nmod_mat_t K, slong * rows, slong * exps,
 
     if (D > 0)
     {
-        /* dense and mosaic companion kinds: one batch per exponent;
-           other kinds: row by row from the source row, without copies */
-        if (op->kind == _NMOD_MAT_KRYLOV_DENSE
-                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
-                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY)
+        /* one batch per exponent, or row by row from the source row,
+           without copies */
+        if (_nmod_mat_krylov_op_batch(op))
         {
             nmod_mat_t S, O;
             slong c, u, * act;
@@ -158,7 +156,10 @@ nmod_mat_krylov_matrix_jordan(nmod_mat_t K, const nmod_mat_t V,
     _nmod_mat_krylov_op_init_jordan(op, eig, sizes, nblocks, V->mod);
 
     if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_matrix_jordan: incompatible dimensions\n");
+    }
 
     beta = flint_malloc((V->r + 1) * sizeof(slong));
     _nmod_mat_krylov_degrees(beta, V->r, degrees, V->c, 0);
@@ -178,7 +179,10 @@ nmod_mat_krylov_matrix_mosaic_companion(nmod_mat_t K, const nmod_mat_t V,
     _nmod_mat_krylov_op_init_mosaic_companion(op, Mtop, sizes, nchains, perm);
 
     if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_matrix_mosaic_companion: incompatible dimensions\n");
+    }
 
     beta = flint_malloc((V->r + 1) * sizeof(slong));
     _nmod_mat_krylov_degrees(beta, V->r, degrees, V->c, 0);

@@ -76,7 +76,7 @@ _nmod_mat_mulmat_staircase_mpoly(nmod_mat_mulmat_t Q, slong * lexp,
         slong * lpos, nmod_mat_t N, const nmod_mpoly_struct * G, slong len,
         const _nmod_mat_multi_krylov_order_t O, const nmod_mpoly_ctx_t ctx)
 {
-    slong r = O->nvars, m = O->m, D, j, i, t, x;
+    slong r = O->nvars, m = O->m, j, i, t, x;
     slong * e;
     ulong * lc;
     int ret;
@@ -93,16 +93,10 @@ _nmod_mat_mulmat_staircase_mpoly(nmod_mat_mulmat_t Q, slong * lexp,
 
     if (ret == 1)
     {
-        D = Q->D;
-        _nmod_mat_multi_krylov_table_init(T, r);
-        for (t = 0; t < D; t++)
-        {
-            x = _nmod_mat_multi_krylov_table_insert(T, Q->exp + t * r, Q->pos[t]);
-            T->row[x] = t;
-        }
+        _nmod_mat_mulmat_basis_table(T, Q);
 
         nmod_mat_clear(N);
-        nmod_mat_init(N, len, D, mod.n);
+        nmod_mat_init(N, len, Q->D, mod.n);
         for (j = 0; j < len && ret == 1; j++)
         {
             ulong c = nmod_neg(nmod_inv(lc[j], mod), mod);

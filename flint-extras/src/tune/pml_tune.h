@@ -29,9 +29,10 @@
  * In the tuning build (-DPML_TUNE_BUILD, library objects in build/tunelib),
  * every TU is compiled with -DNAME=_pml_tune_NAME and with src/tune/vars.h,
  * so NAME reads a variable that the tuners change between timings. Hence a
- * registered knob may only appear in ordinary expressions: not in #if, an
- * array size, a case label or a static initializer (the tuning build does
- * not compile otherwise). */
+ * registered knob may only appear in ordinary expressions: not in the size of
+ * a static array, a case label or a static initializer (the tuning build does
+ * not compile otherwise), and not in #if either, where the tuning build
+ * compiles but takes it as 0, as any identifier that is not a macro. */
 
 #ifndef PML_TUNE_H
 #define PML_TUNE_H
@@ -106,13 +107,14 @@ int pml_knob_is_tuned(pml_knob_srcptr knob);
  * seed 2, at its maximum; otherwise each knob independently at its minimum,
  * its maximum, or a random value in its range (log-uniform for wide
  * positive ranges). Deterministic in the seed. Also done at program start
- * when the environment variable PML_TUNE_SEED is set (make check-tune).
+ * when the environment variable PML_TUNE_SEED is set (make check-tune);
+ * pml_tune_main goes back to the build values.
  * With verbose, prints the values to stderr. */
 void pml_tune_randomize_knobs(ulong seed, int verbose);
 
 /* Writes the knobs of `module` marked as tuned (all of them with dump_all)
  * to `path`, as #define overrides with a provenance comment. Returns 0 on
- * success. */
+ * success; otherwise a former file at `path` is left as it was. */
 int pml_tune_write_params(const char * module, const char * path,
                           const char * tune_time, int dump_all);
 
@@ -162,9 +164,9 @@ pml_tune_timing_struct;
  * rounds and until `budget` seconds are spent. A call of at least
  * budget / 2 runs twice in all: its warm-up counts as a timing, then one
  * round. A call of at least PML_TUNE_ONCE seconds runs once, and a second
- * time only if another function is within 5% of the fastest and so is it. t[i] receives the minimum time per call and the page faults per
- * call (getrusage), which flag timings that depend on how the allocator
- * returns memory. */
+ * time only if another function is within 5% of the fastest and so is it. t[i]
+ * receives the minimum time per call and the page faults per call (getrusage),
+ * which flag timings that depend on how the allocator returns memory. */
 #define PML_TUNE_ONCE 2.0
 void pml_tune_time_interleaved(pml_tune_timing_struct * t, slong k,
                                const pml_tune_fn * fns, void * const * args,
@@ -174,8 +176,8 @@ void pml_tune_time(pml_tune_timing_struct * t, pml_tune_fn fn, void * arg,
 
 /* the largest prime below 2^bits */
 ulong pml_tune_prime(int bits);
-/* a prime c 2^k + 1 below 2^50 with k as large as possible (k = 44 if it
- * exists), of the size of the primes of fft_small */
+/* a 50-bit prime with 2^44 dividing p - 1, of the size of the primes of
+ * fft_small */
 ulong pml_tune_fft_prime(void);
 
 /* one line of the CSV log (printf format, no newline), if any */

@@ -59,23 +59,6 @@ _solve_relations(nmod_mat_t R, const nmod_mat_t T, const nmod_mat_t B)
     flint_free(Q);
 }
 
-typedef struct
-{
-    const _nmod_mat_multi_krylov_order_struct * O;
-    const slong * exp, * pos;
-}
-_ref_sort_struct;
-
-static int
-_ref_cmp(const void * x, const void * y, void * data)
-{
-    const _ref_sort_struct * c = data;
-    slong a = *(const slong *) x, b = *(const slong *) y, r = c->O->nvars;
-
-    return _nmod_mat_multi_krylov_order_cmp(c->O, c->exp + a * r, c->pos[a],
-                                            c->exp + b * r, c->pos[b]);
-}
-
 void
 _nmod_mat_multi_krylov_naive(nmod_mat_multi_krylov_t res,
         const nmod_mat_t F, const _nmod_mat_krylov_op_struct * ops,
@@ -86,7 +69,6 @@ _nmod_mat_multi_krylov_naive(nmod_mat_multi_krylov_t res,
     char * indep;
     nmod_mat_t K, Ks, Kc, Tm;
     _nmod_mat_multi_krylov_table_t T;
-    _ref_sort_struct sc;
 
 #if FLINT_WANT_ASSERT
     for (k = 0; k < r; k++)
@@ -184,10 +166,7 @@ _nmod_mat_multi_krylov_naive(nmod_mat_multi_krylov_t res,
     perm = flint_malloc((N + 1) * sizeof(slong));
     for (x = 0; x < N; x++)
         perm[x] = x;
-    sc.O = O;
-    sc.exp = T->exp;
-    sc.pos = T->pos;
-    flint_sort(perm, N, sizeof(slong), _ref_cmp, &sc);
+    _nmod_mat_multi_krylov_sort(perm, N, T->exp, T->pos, O);
 
     nmod_mat_init(Ks, N, D, F->mod.n);
     for (a = 0; a < N; a++)
@@ -283,7 +262,6 @@ _nmod_mat_multi_krylov_doubling(nmod_mat_multi_krylov_t res,
     slong * E, * I, * E2, * I2, * perm, * src, * e;
     char * indep;
     nmod_mat_t Bc, Mg, Mc, Nw, P;
-    _ref_sort_struct sc;
 
 #if FLINT_WANT_ASSERT
     for (k = 0; k < r; k++)
@@ -308,10 +286,7 @@ _nmod_mat_multi_krylov_doubling(nmod_mat_multi_krylov_t res,
         I2[a] = a;
         perm[a] = a;
     }
-    sc.O = O;
-    sc.exp = E2;
-    sc.pos = I2;
-    flint_sort(perm, m, sizeof(slong), _ref_cmp, &sc);
+    _nmod_mat_multi_krylov_sort(perm, m, E2, I2, O);
     nmod_mat_init(Mg, m, D, p);
     for (a = 0; a < m; a++)
         if (D > 0)

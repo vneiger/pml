@@ -17,6 +17,7 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_inverse.h"
+#include "window_test_utils.h"
 
 /* checks that X has length at most order and that X * A and A * X are the
  * identity modulo x^order (zero if order == 0) */
@@ -80,10 +81,12 @@ TEST_FUNCTION_START(nmod_poly_mat_inv_series, state)
         const slong rk0 = (n_randint(state, 3) == 0) ? -1 : (n_randint(state, 4) == 0 ? (slong) n_randint(state, m + 1) : m);
         const slong cutoff = (slong) n_randint(state, 12) - 1;
 
-        nmod_poly_mat_t A, X, Y, Z;
+        nmod_poly_mat_t A, X, Y, Z, whole;
         nmod_poly_mat_init(A, m, m, prime);
         nmod_poly_mat_init(X, m, m, prime);
-        nmod_poly_mat_init(Y, m, m, prime);
+        /* Y is a window: aliasing must work for matrices which do not own
+         * their entries */
+        _window_test_init(Y, whole, m, m, prime, 1);
         nmod_poly_mat_init(Z, m, m, prime);
         _invtest_rand(A, len, rk0, state);
 
@@ -138,14 +141,14 @@ TEST_FUNCTION_START(nmod_poly_mat_inv_series, state)
             result = result && nmod_poly_mat_equal(X, Y);
         }
 
-        if (!result)
+        if (!result || !_window_test_unchanged(Y, whole))
             TEST_FUNCTION_FAIL("prime = %wu, m = %wd, len = %wd, order = %wd, rk0 = %wd, cutoff = %wd\n",
                                prime, m, len, order, rk0, cutoff);
 
         nmod_mat_clear(inv0);
         nmod_poly_mat_clear(A);
         nmod_poly_mat_clear(X);
-        nmod_poly_mat_clear(Y);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(Z);
     }
 

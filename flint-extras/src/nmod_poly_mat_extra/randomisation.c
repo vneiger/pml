@@ -70,7 +70,7 @@ void _nmod_poly_mat_rand_popov_row_lower(nmod_poly_mat_t mat,
     for (slong i = 0; i < mat->r; i++)
     {
         // row-wise constraints for row i
-        for (slong j = 0; j < pivind[i]; j++)
+        for (slong j = 0; j <= pivind[i]; j++)
             dvec[j] = pivdeg[i]+shift[pivind[i]]-shift[j];
         for (slong j = pivind[i]+1; j < mat->c; j++)
             dvec[j] = pivdeg[i]+shift[pivind[i]]-shift[j]-1;
@@ -114,7 +114,7 @@ void _nmod_poly_mat_rand_popov_col_upper(nmod_poly_mat_t mat,
     for (slong j = 0; j < mat->c; j++)
     {
         // column-wise constraints for column j
-        for (slong i = 0; i < pivind[j]; i++)
+        for (slong i = 0; i <= pivind[j]; i++)
             dvec[i] = pivdeg[j]+shift[pivind[j]]-shift[i];
         for (slong i = pivind[j]+1; i < mat->r; i++)
             dvec[i] = pivdeg[j]+shift[pivind[j]]-shift[i]-1;

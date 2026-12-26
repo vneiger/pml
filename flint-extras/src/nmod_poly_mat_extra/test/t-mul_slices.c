@@ -18,20 +18,21 @@
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_extra/impl.h"
 #include "slices_test_utils.h"
+#include "window_test_utils.h"
 
 /* one product by slices of length d, of the columns of pmat2 (rows == 0,
  * with the length bound len) or of the rows of pmat1 (rows == 1), against
  * nmod_poly_mat_mul; alias = 1 (resp. 2): res aliases pmat1 (resp. pmat2),
- * which requires the dimensions to allow it; the operands must be left
- * unchanged */
+ * which requires the dimensions to allow it; res is a window of a larger
+ * matrix; the operands must be left unchanged */
 static int
 _mul_slices_check(const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2,
                   slong len, slong d, int rows, int alias, flint_rand_t state)
 {
-    nmod_poly_mat_t res, res_true, copy1, copy2;
+    nmod_poly_mat_t res, whole, res_true, copy1, copy2;
     int result;
 
-    nmod_poly_mat_init(res, pmat1->r, pmat2->c, pmat1->modulus);
+    _window_test_init(res, whole, pmat1->r, pmat2->c, pmat1->modulus, 1);
     nmod_poly_mat_init(res_true, pmat1->r, pmat2->c, pmat1->modulus);
     nmod_poly_mat_init_set(copy1, pmat1);
     nmod_poly_mat_init_set(copy2, pmat2);
@@ -61,13 +62,14 @@ _mul_slices_check(const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2,
         _nmod_poly_mat_mul_slices_columns(res, copy1, copy2, len, d);
 
     result = nmod_poly_mat_equal(res, res_true)
+             && _window_test_unchanged(res, whole)
              && nmod_poly_mat_equal(copy1, pmat1)
              && nmod_poly_mat_equal(copy2, pmat2);
 
     nmod_poly_mat_clear(copy2);
     nmod_poly_mat_clear(copy1);
     nmod_poly_mat_clear(res_true);
-    nmod_poly_mat_clear(res);
+    nmod_poly_mat_clear(whole);
 
     return result;
 }
@@ -238,8 +240,8 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_slices, state)
                 nsliced++;
 
             {
-                nmod_poly_mat_t res, res_true, copy1, copy2;
-                nmod_poly_mat_init(res, m, n, prime);
+                nmod_poly_mat_t res, whole, res_true, copy1, copy2;
+                _window_test_init(res, whole, m, n, prime, 1);
                 nmod_poly_mat_init(res_true, m, n, prime);
                 nmod_poly_mat_init_set(copy1, pmat1);
                 nmod_poly_mat_init_set(copy2, pmat2);
@@ -260,6 +262,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_slices, state)
                     nmod_poly_mat_multiply(res, copy1, copy2);
 
                 if (!nmod_poly_mat_equal(res, res_true)
+                    || !_window_test_unchanged(res, whole)
                     || !nmod_poly_mat_equal(copy1, pmat1)
                     || !nmod_poly_mat_equal(copy2, pmat2))
                     TEST_FUNCTION_FAIL(
@@ -270,16 +273,16 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_slices, state)
                 nmod_poly_mat_clear(copy2);
                 nmod_poly_mat_clear(copy1);
                 nmod_poly_mat_clear(res_true);
-                nmod_poly_mat_clear(res);
+                nmod_poly_mat_clear(whole);
             }
 
             nmod_poly_mat_clear(pmat1);
             nmod_poly_mat_clear(pmat2);
         }
 
-#ifndef PML_TUNE_BUILD
-        /* a property of the default rule: in make check-tune the knobs of
-           the rule take other values */
+#if !defined(PML_TUNE_BUILD) && !defined(NMOD_POLY_MAT_EXTRA_TUNE_PARAMS_H)
+        /* a property of the default rule: in make check-tune, and after make
+           tune (tune/params.h), the knobs of the rule take other values */
         if (4 * nsliced < ntests)
             TEST_FUNCTION_FAIL("multiply: only %wd shapes out of %wd go by slices\n",
                                nsliced, ntests);

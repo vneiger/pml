@@ -13,6 +13,12 @@
 #ifndef __MACHINE_VECTORS__H
 #define __MACHINE_VECTORS__H
 
+/* Programs which include this header, or nmod32_vec.h, must be compiled with
+ * the instruction set flags that PML was built with (-march=..., see _CFLAGS in
+ * the Makefile). In particular, on x86 with a FLINT which has fft_small, it does
+ * not compile without the flags for AVX2 and FMA. The other headers of PML do
+ * not need this. */
+
 #include <flint/flint.h>
 
 #include "pml.h"
@@ -88,40 +94,33 @@ FLINT_FORCE_INLINE void vec4d_store_unaligned_nn_ptr(nn_ptr dest, vec4d a)
 
 #if PML_HAVE_AVX2
 
+/* Not used, hence commented out. The first four have names which FLINT gives to
+ * its own functions for ARM. */
+
 /* reduce_to_pm1n(a, n, ninv): return a mod n in (-n,n) */
-FLINT_FORCE_INLINE vec2d vec2d_reduce_to_pm1no(vec2d a, vec2d n, vec2d ninv)
-{
-    return _mm_fnmadd_pd(_mm_round_pd(_mm_mul_pd(a, ninv), 4), n, a);
-}
+// FLINT_FORCE_INLINE vec2d vec2d_reduce_to_pm1no(vec2d a, vec2d n, vec2d ninv)
+// {
+//     return _mm_fnmadd_pd(_mm_round_pd(_mm_mul_pd(a, ninv), 4), n, a);
+// }
 
 /* reduce_pm1no_to_0n(a, n): return a mod n in [0,n) assuming a in (-n,n) */
-FLINT_FORCE_INLINE vec2d vec2d_reduce_pm1no_to_0n(vec2d a, vec2d n)
-{
-    return _mm_blendv_pd(a, _mm_add_pd(a, n), a);
-}
+// FLINT_FORCE_INLINE vec2d vec2d_reduce_pm1no_to_0n(vec2d a, vec2d n)
+// {
+//     return _mm_blendv_pd(a, _mm_add_pd(a, n), a);
+// }
 
 /* reduce_to_0n(a, n, ninv): return a mod n in [0,n) */
-FLINT_FORCE_INLINE vec2d vec2d_reduce_to_0n(vec2d a, vec2d n, vec2d ninv)
-{
-    return vec2d_reduce_pm1no_to_0n(vec2d_reduce_to_pm1no(a, n, ninv), n);
-}
+// FLINT_FORCE_INLINE vec2d vec2d_reduce_to_0n(vec2d a, vec2d n, vec2d ninv)
+// {
+//     return vec2d_reduce_pm1no_to_0n(vec2d_reduce_to_pm1no(a, n, ninv), n);
+// }
 
-FLINT_FORCE_INLINE vec2d vec2d_set_d2(double a1, double a0)
-{
-    return _mm_set_pd(a0, a1);
-}
+// FLINT_FORCE_INLINE vec2d vec2d_set_d2(double a1, double a0)
+// {
+//     return _mm_set_pd(a0, a1);
+// }
 
-#define vec4n_bit_shift_right_45(a) vec4n_bit_shift_right((a), 45)
-
-
-// avx2 horizontal sum  (already in FLINT)
-FLINT_FORCE_INLINE ulong _mm256_hsum(__m256i a) {
-    __m256i a_hi = _mm256_shuffle_epi32(a, 14);  // 14 == 0b00001110
-    __m256i sum_lo = _mm256_add_epi64(a, a_hi);
-    __m128i sum_hi = _mm256_extracti128_si256(sum_lo, 1);
-    __m128i sum = _mm_add_epi64(_mm256_castsi256_si128(sum_lo), sum_hi);
-    return (ulong) _mm_cvtsi128_si64(sum);
-}
+// #define vec4n_bit_shift_right_45(a) vec4n_bit_shift_right((a), 45)
 
 #endif /* PML_HAVE_AVX2 */
 

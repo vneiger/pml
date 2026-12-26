@@ -34,12 +34,6 @@ void _nmod_poly_mat_rotate_rows_downward(nmod_poly_mat_t mat, slong * vec, slong
             vec[i] = tmp_vec;
         }
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-        nmod_poly_struct * tmp_mat = mat->rows[j];
-        for (slong ii = j; ii > i; ii--)
-            mat->rows[ii] = mat->rows[ii-1];
-        mat->rows[i] = tmp_mat;
-#else
         nmod_poly_struct * tmp_row = flint_malloc(mat->c * sizeof(nmod_poly_struct));
         for (slong jj = 0; jj < mat->c; jj++)
             tmp_row[jj] = *nmod_poly_mat_entry(mat, j, jj);
@@ -49,7 +43,6 @@ void _nmod_poly_mat_rotate_rows_downward(nmod_poly_mat_t mat, slong * vec, slong
         for (slong jj = 0; jj < mat->c; jj++)
             *nmod_poly_mat_entry(mat, i, jj) = tmp_row[jj];
         flint_free(tmp_row);
-#endif
     }
 }
 
@@ -65,12 +58,6 @@ void _nmod_poly_mat_rotate_rows_upward(nmod_poly_mat_t mat, slong * vec, slong i
             vec[j] = tmp_vec;
         }
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-        nmod_poly_struct * tmp_mat = mat->rows[i];
-        for (slong ii = i; ii < j; ii++)
-            mat->rows[ii] = mat->rows[ii+1];
-        mat->rows[j] = tmp_mat;
-#else
         nmod_poly_struct * tmp_row = flint_malloc(mat->c * sizeof(nmod_poly_struct));
         for (slong jj = 0; jj < mat->c; jj++)
             tmp_row[jj] = *nmod_poly_mat_entry(mat, i, jj);
@@ -80,7 +67,6 @@ void _nmod_poly_mat_rotate_rows_upward(nmod_poly_mat_t mat, slong * vec, slong i
         for (slong jj = 0; jj < mat->c; jj++)
             *nmod_poly_mat_entry(mat, j, jj) = tmp_row[jj];
         flint_free(tmp_row);
-#endif
     }
 }
 
@@ -308,8 +294,7 @@ void _nmod_poly_mat_evaluate_geometric(nn_ptr vals, const nmod_poly_mat_t pmat, 
                 _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(v, f->coeffs, f->length, G, npts, mod);
             else
             {
-                for (slong t = 0; t < f->length; t++)
-                    scaled[t] = nmod_mul(f->coeffs[t], zpow[t], mod);
+                _nmod_vec_mul(scaled, f->coeffs, zpow, f->length, mod);
                 _nmod_poly_evaluate_geometric_nmod_vec_fast_precomp(v, scaled, f->length, G, npts, mod);
             }
         }
@@ -458,10 +443,6 @@ void nmod_poly_mat_shift_right_trunc(nmod_poly_mat_t res,
    whatever `flint_realloc` returned, which is why this direction does not
    pick the same default kernel as the other one. */
 
-/* Below this many words the pointer tables and their allocation dominate;
-   just run the naive loop. */
-#define _PML_SETFROM_TINY 512
-
 /* Default kernel: the widest one available while the data is small, the
    4-wide one above that.
 
@@ -518,7 +499,7 @@ void _nmod_poly_mat_set_trunc_from_mat_poly(nmod_poly_mat_t pmat,
         return;
     }
 
-    if ((double) r * (double) c * (double) order < (double) _PML_SETFROM_TINY)
+    if ((double) r * (double) c * (double) order < (double) _PML_CONV_TINY)
     {
         for (slong k = 0; k < order; k++)
             for (slong i = 0; i < r; i++)

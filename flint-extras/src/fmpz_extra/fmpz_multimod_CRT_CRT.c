@@ -10,7 +10,6 @@
     <https://www.gnu.org/licenses/>.
 */
 
-#include <stdlib.h>
 #include <flint/flint.h>
 #include <flint/ulong_extras.h>
 #include <flint/fmpz.h>
@@ -27,7 +26,7 @@ void fmpz_multimod_CRT_CRT(fmpz_t A, nn_srcptr m, const fmpz_multimod_CRT_t mmod
     nn_ptr precomp_m;
 
     precomp_m = _nmod_vec_init(mmod->num_primes);
-    tmp = (fmpz *) malloc(mmod->num_leaves * sizeof(fmpz));
+    tmp = (fmpz *) flint_malloc(mmod->num_leaves * sizeof(fmpz));
 
     cpt = 0;
     for (i = 0; i < mmod->num_leaves; i++)
@@ -59,6 +58,6 @@ void fmpz_multimod_CRT_CRT(fmpz_t A, nn_srcptr m, const fmpz_multimod_CRT_t mmod
     
     for (i = 0; i < mmod->num_leaves; i++)
         fmpz_clear(tmp + i);
-    free(tmp);
+    flint_free(tmp);
     _nmod_vec_clear(precomp_m);
 }

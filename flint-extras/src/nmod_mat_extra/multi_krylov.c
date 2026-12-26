@@ -11,6 +11,8 @@
 */
 
 #include <string.h>
+#include <flint/long_extras.h>
+#include <flint/mpn_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
@@ -190,15 +192,6 @@ _tdeg(const slong * e, slong r)
     return d;
 }
 
-static slong
-_npar(const slong * e, slong r)
-{
-    slong k, c = 0;
-    for (k = 0; k < r; k++)
-        c += (e[k] > 0);
-    return c;
-}
-
 /* whether all the divisors X^e / X_k of the entry x are in the basis */
 static int
 _parents_in_basis(_nmod_mat_multi_krylov_table_t T, slong x)
@@ -221,7 +214,8 @@ _parents_in_basis(_nmod_mat_multi_krylov_table_t T, slong x)
     Rows of the monomials list[0..n) in the rows 0..n-1 of X, from the
     basis rows Bm (level 0) or from earlier rows of X; the products are
     done in S and O, by batches of at most S->r rows; workspace: lev, var,
-    src, tmpl (n entries), avail (n entries), cnt (r entries).
+    src, tmpl (n entries), avail (n bitmasks of the r variables, of nw =
+    ceil(r / FLINT_BITS) words each), cnt (r entries).
 */
 static void
 _gen_rows(nmod_mat_t X, const slong * list, slong n,
@@ -231,14 +225,16 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
         slong * tmpl, ulong * avail, slong * cnt,
         _nmod_mat_multi_krylov_stats_struct * st)
 {
-    slong r = T->nvars, D = F->c, a, k, u, y, lv, maxlev = 0;
+    slong r = T->nvars, nw = (r + FLINT_BITS - 1) / FLINT_BITS;
+    slong D = F->c, a, k, u, y, lv, maxlev = 0;
 
     for (a = 0; a < n; a++)
     {
         slong x = list[a], bl = WORD_MAX;
         const slong * e = T->exp + x * r;
+        ulong * w = avail + a * nw;
 
-        avail[a] = 0;
+        flint_mpn_zero(w, nw);
         lev[a] = -1;
 
         if (_tdeg(e, r) == 0)
@@ -256,10 +252,10 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
                 continue;
             y = _nmod_mat_multi_krylov_table_parent(T, x, k);
             if (y >= 0 && T->state[y] == ST_BASIS)
-                avail[a] |= (UWORD(1) << k);
+                w[k / FLINT_BITS] |= UWORD(1) << (k % FLINT_BITS);
         }
 
-        if (avail[a] != 0)
+        if (!flint_mpn_zero_p(w, nw))
         {
             lev[a] = 0;
             continue;
@@ -281,10 +277,10 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
             if (pl < bl)
             {
                 bl = pl;
-                avail[a] = 0;
+                flint_mpn_zero(w, nw);
             }
             if (pl == bl)
-                avail[a] |= (UWORD(1) << k);
+                w[k / FLINT_BITS] |= UWORD(1) << (k % FLINT_BITS);
         }
 
         FLINT_ASSERT(bl < WORD_MAX);
@@ -300,16 +296,17 @@ _gen_rows(nmod_mat_t X, const slong * list, slong n,
         for (a = 0; a < n; a++)
             if (lev[a] == lv)
                 for (k = 0; k < r; k++)
-                    cnt[k] += (avail[a] >> k) & 1;
+                    cnt[k] += (avail[a * nw + k / FLINT_BITS] >> (k % FLINT_BITS)) & 1;
 
         for (a = 0; a < n; a++)
         {
+            const ulong * w = avail + a * nw;
             slong bk = -1, bc = -1;
 
             if (lev[a] != lv)
                 continue;
             for (k = 0; k < r; k++)
-                if (((avail[a] >> k) & 1) && cnt[k] > bc)
+                if (((w[k / FLINT_BITS] >> (k % FLINT_BITS)) & 1) && cnt[k] > bc)
                 {
                     bc = cnt[k];
                     bk = k;
@@ -372,7 +369,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
         slong chunk, int spec, _nmod_mat_multi_krylov_stats_struct * st)
 {
     slong r = O->nvars, m = F->r, D = F->c, i, k, a, j, n, cap, nb, nlmc;
-    slong ne, ng;
+    slong ne, ng, nw = (r + FLINT_BITS - 1) / FLINT_BITS;
     slong * lm = NULL, nlm = 0, lmalloc = 0;
     slong * C, * lev, * var, * src, * tmpl, * bx, * bpos, * e, * e2, * cnt;
     ulong * avail;
@@ -387,7 +384,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     _nmod_mat_multi_krylov_heap_t H, SH;
     _nmod_mat_multi_krylov_stats_struct st0;
 
-    FLINT_ASSERT(r >= 1 && r < FLINT_BITS && O->m == m);
+    FLINT_ASSERT(r >= 1 && O->m == m);
 #if FLINT_WANT_ASSERT
     for (k = 0; k < r; k++)
         FLINT_ASSERT(ops[k].D == D && ops[k].mod.n == F->mod.n);
@@ -432,7 +429,9 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
     var = lev + cap;
     src = var + cap;
     tmpl = src + cap;
-    avail = flint_malloc(cap * sizeof(ulong));
+    /* bitmasks of _gen_rows, nw words per row: for the rows of a chunk,
+       then for those of the full-rank step */
+    avail = flint_malloc(chunk * nw * sizeof(ulong));
     bx = flint_malloc((D + 1) * sizeof(slong));
     e = flint_malloc(3 * (r + 1) * sizeof(slong));
     e2 = e + r + 1;
@@ -631,7 +630,8 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
                 e[k]++;
                 c = _nmod_mat_multi_krylov_table_insert(T, e, posx);
                 T->cnt[c]++;
-                if (T->cnt[c] == _npar(e, r) && T->state[c] == ST_UNSEEN)
+                if (T->cnt[c] == _nmod_mat_multi_krylov_nparents(e, r)
+                        && T->state[c] == ST_UNSEEN)
                 {
                     T->state[c] = ST_READY;
                     _nmod_mat_multi_krylov_heap_push(H, c, T, O);
@@ -667,6 +667,7 @@ _nmod_mat_multi_krylov_iter(nmod_mat_multi_krylov_t res,
             nmod_mat_t Xl;
 
             st->rows += n;
+            avail = flint_realloc(avail, n * nw * sizeof(ulong));
             _rows_fit(&Rrows, Rrows.len + n);
             _rows_window(Xl, &Rrows, Rrows.len, Rrows.len + n, mod);
             _gen_rows(Xl, C, n, T, ops, F, Bm, S, Ow, lev, var, src, tmpl,
@@ -764,10 +765,10 @@ void
 _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
         module_ordering_t mord, const slong * shift, slong m)
 {
-    slong i;
+    slong i, k;
 
-    if (nvars < 1 || nvars >= FLINT_BITS)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+    if (nvars < 1)
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     if (ord != ORD_LEX && ord != ORD_DEGLEX && ord != ORD_DEGREVLEX)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: unknown monomial order\n");
     if (mord != MOD_ORD_TOP && mord != MOD_ORD_POT)
@@ -776,82 +777,44 @@ _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
     if (mord == MOD_ORD_POT && shift != NULL)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: no shift with POT\n");
     if (shift != NULL)
-        for (i = 0; i < m * nvars; i++)
-            if (shift[i] < 0)
-                flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: negative shift entry\n");
-}
+        for (i = 0; i < m; i++)
+        {
+            /* the order adds the row s_i to exponents, and sums the entries */
+            slong s = 0;
 
-static void
-_multi_krylov_public(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
-        const nmod_mat_struct * M, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift, int relations)
-{
-    slong k, D = F->c, m = F->r;
-    int commute;
-    _nmod_mat_krylov_op_struct * ops;
-    _nmod_mat_multi_krylov_order_t O;
-
-    _nmod_mat_multi_krylov_check_order(nvars, ord, mord, shift, m);
-    for (k = 0; k < nvars; k++)
-        if (M[k].r != D || M[k].c != D)
-            flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: incompatible dimensions\n");
-
-    ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
-    for (k = 0; k < nvars; k++)
-        _nmod_mat_krylov_op_init_dense(ops + k, M + k);
-    _nmod_mat_multi_krylov_order_init(O, ord, nvars, m, mord, shift);
-
-    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, relations,
-            _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
-
-    _nmod_mat_multi_krylov_order_clear(O);
-    for (k = 0; k < nvars; k++)
-        _nmod_mat_krylov_op_clear(ops + k);
-    flint_free(ops);
-
-    if (!commute)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
-}
-
-void
-nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
-        const nmod_mat_struct * M, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift)
-{
-    _multi_krylov_public(res, F, M, nvars, ord, mord, shift, 0);
-}
-
-void
-nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
-        const nmod_mat_struct * M, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift)
-{
-    _multi_krylov_public(res, F, M, nvars, ord, mord, shift, 1);
+            for (k = 0; k < nvars; k++)
+            {
+                if (shift[i * nvars + k] < 0)
+                    flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: negative shift entry\n");
+                if (z_add_checked(&s, s, shift[i * nvars + k]) || s > WORD_MAX / 2)
+                    flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the sum of the "
+                                "entries of a row of the shift is too large\n");
+            }
+        }
 }
 
 /*
-    Kernel, and the multiplication matrices Q of the quotient if Q is not
-    NULL, for the operators ops, which are cleared before Q is written (Q
-    can be the input to which ops and F refer). Q is obtained by the border
-    recurrence from the reduced Groebner basis in compact form (the minimal
-    monomials are the minimal generators of a module of finite
-    codimension, and R their normal forms on the basis): its cost, O(c D)
-    per monomial of the border for c chains, is negligible compared with
-    the kernel. Returns the value of _nmod_mat_multi_krylov_iter: if 0
-    (the operators do not commute), res and Q are unchanged.
+    Common end of the public functions (see multi_krylov_impl.h). Q is
+    obtained by the border recurrence from the reduced Groebner basis in
+    compact form (the minimal monomials are the minimal generators of a
+    module of finite codimension, and R their normal forms on the basis):
+    its cost, O(c D) per monomial of the border for c chains, is negligible
+    compared with the kernel.
 */
-static int
-_multi_krylov_kernel_ops(nmod_mat_multi_krylov_t res,
-        nmod_mat_mulmat_t Q, const nmod_mat_t F,
+int
+_nmod_mat_multi_krylov_ops(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_struct * Q, const nmod_mat_t F,
         _nmod_mat_krylov_op_struct * ops, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift)
+        module_ordering_t mord, const slong * shift, int relations)
 {
     slong k;
     int st, commute;
     _nmod_mat_multi_krylov_order_t O;
 
+    FLINT_ASSERT(Q == NULL || relations);
+
     _nmod_mat_multi_krylov_order_init(O, ord, nvars, F->r, mord, shift);
-    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
+    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, relations,
             _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
 
     for (k = 0; k < nvars; k++)
@@ -872,11 +835,12 @@ _multi_krylov_kernel_ops(nmod_mat_multi_krylov_t res,
     return commute;
 }
 
-void
-nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
-        nmod_mat_mulmat_t Q, const nmod_mat_t F,
+/* basis or kernel (relations), and Q if not NULL, for dense matrices */
+static void
+_multi_krylov_dense(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_struct * Q, const nmod_mat_t F,
         const nmod_mat_struct * M, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift)
+        module_ordering_t mord, const slong * shift, int relations)
 {
     slong k, D = F->c;
     int commute;
@@ -890,11 +854,37 @@ nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
     ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_init_dense(ops + k, M + k);
-    commute = _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    commute = _nmod_mat_multi_krylov_ops(res, Q, F, ops, nvars, ord, mord,
+            shift, relations);
     flint_free(ops);
 
     if (!commute)
         flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: the matrices do not commute\n");
+}
+
+void
+nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
+        const nmod_mat_struct * M, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    _multi_krylov_dense(res, NULL, F, M, nvars, ord, mord, shift, 0);
+}
+
+void
+nmod_mat_multi_krylov_kernel(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
+        const nmod_mat_struct * M, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    _multi_krylov_dense(res, NULL, F, M, nvars, ord, mord, shift, 1);
+}
+
+void
+nmod_mat_multi_krylov_kernel_border(nmod_mat_multi_krylov_t res,
+        nmod_mat_mulmat_t Q, const nmod_mat_t F,
+        const nmod_mat_struct * M, slong nvars, ordering_t ord,
+        module_ordering_t mord, const slong * shift)
+{
+    _multi_krylov_dense(res, Q, F, M, nvars, ord, mord, shift, 1);
 }
 
 /*
@@ -926,7 +916,8 @@ nmod_mat_multi_krylov_kernel_mosaic_companion(nmod_mat_multi_krylov_t res,
         _nmod_mat_krylov_op_init_mosaic_companion(ops + k, Mtop + k,
                 (sizes == NULL) ? NULL : sizes + k * D, nchains[k],
                 (perm == NULL) ? NULL : perm + k * D);
-    commute = _multi_krylov_kernel_ops(res, Q, F, ops, nvars, ord, mord, shift);
+    commute = _nmod_mat_multi_krylov_ops(res, Q, F, ops, nvars, ord, mord,
+            shift, 1);
     flint_free(ops);
 
     if (!commute)

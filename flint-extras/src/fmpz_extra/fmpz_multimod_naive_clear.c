@@ -27,7 +27,10 @@ void fmpz_multimod_naive_clear(fmpz_multimod_naive_t mmod)
     
     for (i = 0; i < mmod->num_primes; i++)
     {
-        flint_free(mmod->powers_of_two[i]);
+        if (mmod->small_moduli)
+            flint_aligned_free(mmod->powers_of_two[i]);
+        else
+            flint_free(mmod->powers_of_two[i]);
     }
     
     flint_free(mmod->powers_of_two);

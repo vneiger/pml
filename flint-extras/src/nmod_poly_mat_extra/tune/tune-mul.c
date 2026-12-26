@@ -41,7 +41,8 @@
  *    the one closest to the current value, so that a column the grid says
  *    nothing about keeps its build value. The descent also starts from the
  *    default rows of the other families of machines (PML_FAMILY_DEFAULT in
- *    impl.h), and the best of the results is kept.
+ *    impl.h). After each descent, the columns whose build value does as well
+ *    go back to it. The best of the results is kept.
  * 3. The new row is kept if it is at least 0.5% faster on the grid
  *    (geometric mean), and not slower on points outside the grid (other
  *    dimensions and lengths, within its sizes), timed wherever the two rows
@@ -782,6 +783,22 @@ static double _tm_fit(const _tm_table_struct * T, slong * row, const slong * bui
         if (!changed)
             break;
     }
+
+    /* back to the build value where this loses nothing: a column that no
+       timing decides, when the descent started from the defaults of another
+       family, or one that the later moves of other columns made useless */
+    for (c = 0; c < T->ncols; c++)
+        if (row[c] != build[c])
+        {
+            const slong keep = row[c];
+            double loss;
+            row[c] = build[c];
+            loss = _tm_loss(T, row, modn, pts, n, NULL);
+            if (loss <= cur + 1e-9)
+                cur = loss;
+            else
+                row[c] = keep;
+        }
     return cur;
 }
 

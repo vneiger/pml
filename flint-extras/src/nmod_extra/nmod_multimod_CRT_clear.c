@@ -18,7 +18,7 @@
 void nmod_multimod_CRT_clear(nmod_multimod_CRT_t C)
 {
 #if PML_HAVE_AVX2
-    if (C->p >= (1L << 50)) // large modulus
+    if (C->p >= (UWORD(1) << 50)) // large modulus
 #endif  /* PML_HAVE_AVX2 */
         if (C->num_primes > 1)
             _nmod_vec_clear(C->data);

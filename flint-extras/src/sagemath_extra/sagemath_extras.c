@@ -15,9 +15,9 @@
 void slongvec_print_sagemath(const slong * shift, slong length)
 {
     printf("[");
-    for (slong i = 0; i < length - 1; i++)
-        printf("%ld,", shift[i]);
-    printf("%ld]\n", shift[length - 1]);
+    for (slong i = 0; i < length; i++)
+        flint_printf((i + 1 < length) ? "%wd," : "%wd", shift[i]);
+    printf("]\n");
 }
 
 void nmod_mat_print_sagemath(const nmod_mat_t mat)
@@ -30,9 +30,9 @@ void nmod_mat_print_sagemath(const nmod_mat_t mat)
         for (slong j = 0; j < cdim; j++)
         {
             if (j != cdim - 1)
-                printf("%ld, ",  nmod_mat_get_entry(mat, i, j));
+                flint_printf("%wu, ",  nmod_mat_get_entry(mat, i, j));
             else
-                printf("%ld",  nmod_mat_get_entry(mat, i, j));
+                flint_printf("%wu",  nmod_mat_get_entry(mat, i, j));
 
         }
         if (i != rdim -1)

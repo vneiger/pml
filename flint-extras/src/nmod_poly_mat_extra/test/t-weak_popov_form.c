@@ -16,6 +16,7 @@
 #include <flint/profiler.h>
 
 #include "nmod_poly_mat_forms.h"
+#include "nmod_poly_mat_io.h"
 #include "nmod_poly_mat_utils.h"
 
 #include "testing_collection.h"
@@ -298,6 +299,7 @@ int core_test_weak_popov_form(const nmod_poly_mat_t mat, const slong * shift, in
 
     // verification of weak Popov form, verification of row rank profile
     int verif_form, verif_pivind, verif_rrp;
+    int res; // conjunction of all verifications
 
     { // Mulders and Storjohann's iterative algorithm, row by row
         nmod_poly_mat_set(wpf, mat);
@@ -330,6 +332,7 @@ int core_test_weak_popov_form(const nmod_poly_mat_t mat, const slong * shift, in
             printf("weak Popov form -- Mulders-Storjohann -- pivot index failure.\n");
         if (! verif_rrp)
             printf("weak Popov form -- Mulders-Storjohann -- rank profile failure.\n");
+        res = verif_form && verif_pivind && verif_rrp;
         timeit_stop(timer);
         if (time)
             flint_printf("-- time (verif-wpf+pivind+rrp): %wd ms\n", timer->wall);
@@ -359,8 +362,27 @@ int core_test_weak_popov_form(const nmod_poly_mat_t mat, const slong * shift, in
             printf("weak Popov form -- Mulders-Storjohann -- form failure.\n");
         if (! verif_pivind)
             printf("weak Popov form -- Mulders-Storjohann -- pivot index failure.\n");
+        res = res && verif_form && verif_pivind;
         if (time)
             flint_printf("-- time (verif-ord-wpf+pivind): %wd ms\n", timer->wall);
+
+        // same result with the function which does both steps
+        nmod_poly_mat_t wpf2, tsf2;
+        nmod_poly_mat_init_set(wpf2, mat);
+        nmod_poly_mat_init(tsf2, mat->r, mat->r, mat->modulus);
+        nmod_poly_mat_one(tsf2);
+        slong rk2 = nmod_poly_mat_ordered_weak_popov_iter(wpf2, shift, tsf2, pivind, rrp, ROW_LOWER);
+        if (rk2 != rk || !nmod_poly_mat_equal(wpf2, wpf)
+#ifndef NOTRANS
+            || !nmod_poly_mat_equal(tsf2, tsf)
+#endif
+            || !verify_pivot_index(wpf2, shift, pivind, rk))
+        {
+            printf("weak Popov form -- nmod_poly_mat_ordered_weak_popov_iter -- failure.\n");
+            res = 0;
+        }
+        nmod_poly_mat_clear(wpf2);
+        nmod_poly_mat_clear(tsf2);
     }
 
     nmod_poly_mat_clear(wpf);
@@ -368,7 +390,7 @@ int core_test_weak_popov_form(const nmod_poly_mat_t mat, const slong * shift, in
     flint_free(pivind);
     flint_free(rrp);
 
-    return verif_form && verif_rrp;
+    return res;
 }
 
 //** Test against the whole testing collection */
@@ -717,7 +739,8 @@ static int test_upper_weak_popov_zero_rows(flint_rand_t state)
 /* Mulders-Storjohann iteration on a submatrix
  * mat[rstart:rstart+rdim, cstart:cstart+cdim] with rstart, cstart > 0 (all
  * other callers use 0, 0): the transformations act on whole rows of mat and
- * on rows rstart:rstart+rdim of tsf; pivind is relative to the submatrix */
+ * on rows rstart:rstart+rdim of tsf; pivind is relative to the submatrix.
+ * Also the determinant, the row rank profile and the early exit. */
 static int test_weak_popov_iter_submat(flint_rand_t state)
 {
     int res = 1;
@@ -761,7 +784,8 @@ static int test_weak_popov_iter_submat(flint_rand_t state)
 
         nmod_poly_mat_set(wpf, mat);
         nmod_poly_mat_one(tsf);
-        slong rk = _nmod_poly_mat_weak_popov_iter_submat_rowbyrow(wpf, shift, tsf, NULL, pivind, rrp,
+        slong det = -1;
+        slong rk = _nmod_poly_mat_weak_popov_iter_submat_rowbyrow(wpf, shift, tsf, &det, pivind, rrp,
                                                                   rstart, cstart, rdim, cdim, rdim, orient);
 
         /* wpf = tsf * mat, rows outside rstart:rstart+rdim unchanged */
@@ -788,6 +812,16 @@ static int test_weak_popov_iter_submat(flint_rand_t state)
         if (res && rk != nmod_poly_mat_rank(sub))
             res = 0;
         nmod_poly_mat_window_clear(sub);
+
+        /* row rank profile: the rows which increase the rank */
+        for (slong i = 0, k = 0; res && i < rdim; i++)
+        {
+            nmod_poly_mat_window_init(sub, mat, rstart, cstart, rstart + i + 1, cstart + cdim);
+            if (nmod_poly_mat_rank(sub) > k)
+                res = (k < rk && rrp[k++] == i);
+            nmod_poly_mat_window_clear(sub);
+        }
+
         for (slong i = rstart + rk; res && i < rstart + rdim; i++)
             for (slong j = cstart; j < cstart + cdim; j++)
                 if (!nmod_poly_is_zero(nmod_poly_mat_entry(wpf, i, j)))
@@ -804,9 +838,45 @@ static int test_weak_popov_iter_submat(flint_rand_t state)
         }
         if (res)
         {
+            /* det has been multiplied by the determinant (1 or -1) */
+            nmod_poly_t dt;
+            nmod_poly_init(dt, prime);
             nmod_poly_mat_window_init(tblock, tsf, rstart, rstart, rstart + rdim, rstart + rdim);
-            res = nmod_poly_mat_is_unimodular(tblock);
+            nmod_poly_mat_det(dt, tblock);
+            res = (dt->length == 1 && dt->coeffs[0] == ((det == -1) ? 1 : prime - 1));
             nmod_poly_mat_window_clear(tblock);
+            nmod_poly_clear(dt);
+        }
+
+        /* early exit after zr zero rows: these are at the bottom of the
+         * submatrix, and the first rk1 = -rk2 rows are in weak Popov form;
+         * the input rows considered are the rk1 + zr first ones, the last
+         * of which is not in the row rank profile */
+        if (res)
+        {
+            const slong zr = 1 + n_randint(state, rdim);
+            nmod_poly_mat_set(tmp, mat);
+            slong rk2 = _nmod_poly_mat_weak_popov_iter_submat_rowbyrow(tmp, shift, NULL, NULL, pivind, NULL,
+                                                                       rstart, cstart, rdim, cdim, zr, orient);
+            if (rdim - rk < zr)
+                res = (rk2 == rk && nmod_poly_mat_equal(tmp, wpf));
+            else
+            {
+                const slong rk1 = -rk2;
+                res = (rk1 >= 0 && rk1 <= rk
+                       && (rk1 == 0 || rrp[rk1 - 1] < rk1 + zr - 1)
+                       && (rk1 == rk || rrp[rk1] > rk1 + zr - 1));
+                for (slong i = rstart + rdim - zr; res && i < rstart + rdim; i++)
+                    for (slong j = cstart; j < cstart + cdim; j++)
+                        if (!nmod_poly_is_zero(nmod_poly_mat_entry(tmp, i, j)))
+                            res = 0;
+                if (res)
+                {
+                    nmod_poly_mat_window_init(top, tmp, rstart, cstart, rstart + rk1, cstart + cdim);
+                    res = nmod_poly_mat_is_weak_popov(top, shift, orient);
+                    nmod_poly_mat_window_clear(top);
+                }
+            }
         }
 
         if (!res)

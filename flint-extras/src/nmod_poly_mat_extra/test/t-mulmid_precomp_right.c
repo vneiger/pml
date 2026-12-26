@@ -16,9 +16,24 @@
 #include <flint/test_helpers.h>
 
 #include "nmod_poly_mat_multiply.h"
+#include "mul_test_utils.h"
+#include "window_test_utils.h"
+
+/* one product by the stored transforms (for _mul_test_largest_random) */
+static void _precomp_right_window(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, slong len1,
+                                  const nmod_poly_mat_t pmat2, slong len2,
+                                  slong nlo, slong nhi, ulong membytes)
+{
+    nmod_poly_mat_mulmid_precomp_right_t pre;
+    (void) len2; (void) membytes;
+    _nmod_poly_mat_mulmid_precomp_right_init(pre, pmat2, len1, nlo, nhi, 1);
+    nmod_poly_mat_mulmid_precomp_right(res, pmat1, pre, nhi);
+    nmod_poly_mat_mulmid_precomp_right_clear(pre);
+}
 
 TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
 {
+    const slong nthreads_save = flint_get_num_threads();
     int i, result = 1;
 
     for (i = 0; i < 300 * flint_test_multiplier(); i++)
@@ -26,9 +41,9 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
         const ulong prime = n_randprime(state, 2 + n_randint(state, 63), 1);
 
         /* dimensions: mostly small, some row vectors, sometimes zero */
-        const slong m = (n_randint(state, 4) == 0) ? 1 : (slong) n_randint(state, 12);
-        const slong k = n_randint(state, 12);
-        const slong n = n_randint(state, 12);
+        slong m = (n_randint(state, 4) == 0) ? 1 : (slong) n_randint(state, 12);
+        slong k = n_randint(state, 12);
+        slong n = n_randint(state, 12);
 
         /* lengths and window: random, the shapes of Dixon's lifting (low
          * product by a long operand, and middle product by a short one of a
@@ -62,9 +77,24 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
                 nlo = len1 - 1;
                 nhi = len1 + len2 - 1;
         }
-        const int method = (int) n_randint(state, 3) - 1;
+        int method = (int) n_randint(state, 3) - 1;
 
-        nmod_poly_mat_t pmat1, pmat2, res, expected;
+        /* sometimes long enough for the stored transforms to be computed
+         * and used by several threads */
+        if (n_randint(state, 30) == 0)
+        {
+            m = 1 + n_randint(state, 3);
+            k = 13 + n_randint(state, 3);
+            n = 13 + n_randint(state, 3);
+            len1 = 2000 + n_randint(state, 200);
+            len2 = 2000 + n_randint(state, 200);
+            nlo = (n_randint(state, 2)) ? 0 : len1 - 1;
+            nhi = nlo + len2;
+            method = 1;
+        }
+        flint_set_num_threads(1 + n_randint(state, 4));
+
+        nmod_poly_mat_t pmat1, pmat2, res, whole, expected;
         nmod_poly_mat_init(pmat2, k, n, prime);
         nmod_poly_mat_randtest(pmat2, state, len2);
 
@@ -85,16 +115,18 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
             const slong hh = FLINT_MIN(h, nhi);
 
             nmod_poly_mat_init(pmat1, m, k, prime);
-            nmod_poly_mat_init(res, m, n, prime);
+            _window_test_init(res, whole, m, n, prime, 1);
             nmod_poly_mat_init(expected, m, n, prime);
             nmod_poly_mat_randtest(pmat1, state, l1);
             nmod_poly_mat_randtest(res, state, 3);
 
-            /* reference: full product, then shift and truncation (not
-             * nmod_poly_mat_mulmid, which the products without stored
-             * transforms call) */
-            _nmod_poly_mat_mulmid_naive(expected, pmat1, nmod_poly_mat_max_length(pmat1),
-                                        pmat2, nmod_poly_mat_max_length(pmat2), nlo, hh);
+            /* reference: full product, then shift and truncation */
+            if (nlo < hh)
+            {
+                nmod_poly_mat_mul(expected, pmat1, pmat2);
+                nmod_poly_mat_shift_right(expected, expected, nlo);
+                nmod_poly_mat_truncate(expected, hh - nlo);
+            }
 
             if (n_randint(state, 4) == 0 && k == n)
             {
@@ -103,7 +135,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
             }
             else
                 nmod_poly_mat_mulmid_precomp_right(res, pmat1, pre, h);
-            result = nmod_poly_mat_equal(res, expected);
+            result = nmod_poly_mat_equal(res, expected) && _window_test_unchanged(res, whole);
 
             if (!result)
                 TEST_FUNCTION_FAIL("prime = %wu, m = %wd, k = %wd, n = %wd, len1 = %wd, len2 = %wd, "
@@ -112,13 +144,18 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
                                    nmod_poly_mat_mulmid_precomp_right_is_fft(pre), l1, h);
 
             nmod_poly_mat_clear(pmat1);
-            nmod_poly_mat_clear(res);
+            nmod_poly_mat_clear(whole);
             nmod_poly_mat_clear(expected);
         }
 
         nmod_poly_mat_mulmid_precomp_right_clear(pre);
         nmod_poly_mat_clear(pmat2);
     }
+
+    flint_set_num_threads(nthreads_save);
+
+    if (!_mul_test_largest_random(_precomp_right_window, state))
+        TEST_FUNCTION_FAIL("bound on the coefficients\n");
 
     TEST_FUNCTION_END(state);
 }

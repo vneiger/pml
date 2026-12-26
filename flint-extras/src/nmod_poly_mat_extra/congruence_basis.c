@@ -619,7 +619,7 @@ _congruence_basis_dac_step(nmod_poly_mat_t P, slong * shift,
 
     if (sum == bound)
     {
-        nmod_poly_mat_swap(P, P1);
+        nmod_poly_mat_swap_entrywise(P, P1);  /* P may be a window */
     }
     else
     {
@@ -897,10 +897,17 @@ _nmod_poly_mat_congruence_basis_method(nmod_poly_mat_t P, slong * rdeg,
                 break;
         if (j == n)
         {
-            slong * orders = flint_malloc(n * sizeof(slong));
+            /* s0: equivalent shift with small entries, as below */
+            slong * orders = flint_malloc((n + m) * sizeof(slong));
+            s0 = orders + n;
             for (j = 0; j < n; j++)
                 orders[j] = nmod_poly_degree(moduli + j);
-            nmod_poly_mat_approximant_basis(P, rdeg, F, orders, shift, form);
+            _nmod_mat_krylov_normalize_shift(s0, shift, m, D);
+            nmod_poly_mat_approximant_basis(P, NULL, F, orders, s0, form);
+            /* pivots on the diagonal; rdeg may alias shift */
+            if (rdeg != NULL)
+                for (i = 0; i < m; i++)
+                    rdeg[i] = (shift ? shift[i] : 0) + nmod_poly_degree(nmod_poly_mat_entry(P, i, i));
             flint_free(orders);
             return;
         }

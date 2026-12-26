@@ -66,7 +66,8 @@ _nmod_poly_mat_window_resize_columns(nmod_poly_mat_t window, slong c)
 
 /** Tests whether `pmat` is a unimodular matrix, that is, a square matrix with
  * determinant being a nonzero constant. Rectangular matrices are accepted as
- * input (and are not unimodular). */
+ * input (and are not unimodular). The modulus must be prime (from dimension 15
+ * on, the determinant is computed by ::nmod_poly_mat_determinant). */
 // deterministic test, slow; and randomized test via evaluation (not reliable for small fields)
 int nmod_poly_mat_is_unimodular(const nmod_poly_mat_t pmat);
 int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_rand_t state);
@@ -230,14 +231,8 @@ nmod_poly_mat_swap_rows(nmod_poly_mat_t mat,
             perm[r] = t;
         }
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-        nmod_poly_struct * tmp = mat->rows[s];
-        mat->rows[s] = mat->rows[r];
-        mat->rows[r] = tmp;
-#else
         for (slong j = 0; j < mat->c; j++)
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, r, j), *nmod_poly_mat_entry(mat, s, j));
-#endif
     }
 }
 
@@ -272,11 +267,7 @@ nmod_poly_mat_swap_columns(nmod_poly_mat_t mat,
         }
 
         for (slong t = 0; t < mat->r; t++)
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-            nmod_poly_swap(mat->rows[t] + r, mat->rows[t] + s);
-#else
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, t, r), *nmod_poly_mat_entry(mat, t, s));
-#endif
     }
 }
 
@@ -299,11 +290,7 @@ nmod_poly_mat_invert_columns(nmod_poly_mat_t mat, slong * perm)
 
     for (slong t = 0; t < mat->r; t++)
         for (slong j = 0; j < mat->c/2; j++)
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-            nmod_poly_swap(mat->rows[t]+j, mat->rows[t]+ mat->c - j - 1);
-#else
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, t, j), *nmod_poly_mat_entry(mat, t, mat->c - j - 1));
-#endif
 }
 
 
@@ -321,15 +308,7 @@ nmod_poly_mat_permute_rows(nmod_poly_mat_t mat,
         _perm_compose(perm_store, perm_store, perm_act, mat->r);
 
     // rows[i] <- rows[perm_act[i]] 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-    nmod_poly_struct ** mat_tmp = flint_malloc(mat->r * sizeof(nmod_poly_struct *));
-    for (slong i = 0; i < mat->r; ++i)
-        mat_tmp[i] = mat->rows[perm_act[i]];
-    for (slong i = 0; i < mat->r; ++i)
-        mat->rows[i] = mat_tmp[i];
-    flint_free(mat_tmp);
-#else
-    nmod_poly_struct * mat_tmp = flint_malloc(mat->r * mat->c * sizeof(nmod_poly_struct));
+    nmod_poly_struct * mat_tmp = (nmod_poly_struct *) flint_malloc(mat->r * mat->c * sizeof(nmod_poly_struct));
     for (slong i = 0; i < mat->r; ++i)
         for (slong j = 0; j < mat->c; ++j)
             mat_tmp[i * mat->c + j] = *nmod_poly_mat_entry(mat, perm_act[i], j);
@@ -337,7 +316,6 @@ nmod_poly_mat_permute_rows(nmod_poly_mat_t mat,
         for (slong j = 0; j < mat->c; ++j)
             *nmod_poly_mat_entry(mat, i, j) = mat_tmp[i * mat->c + j];
     flint_free(mat_tmp);
-#endif
 }
 
 /** Permute columns of a polynomial matrix `mat` according to `perm_act`, and
@@ -355,7 +333,7 @@ nmod_poly_mat_permute_columns(nmod_poly_mat_t mat,
 
 
     // simulate columns[j] <- columns[perm_act[j]]
-    nmod_poly_struct * row_tmp = flint_malloc(mat->c * sizeof(nmod_poly_struct));
+    nmod_poly_struct * row_tmp = (nmod_poly_struct *) flint_malloc(mat->c * sizeof(nmod_poly_struct));
     for (slong i = 0; i < mat->r; i++)
     {
         for (slong j = 0; j < mat->c; j++)

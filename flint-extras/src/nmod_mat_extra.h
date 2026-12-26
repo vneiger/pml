@@ -701,7 +701,10 @@ slong nmod_mat_krylov_kernel_diag_companion(nmod_mat_t R,
  * On ties, the larger position is the larger monomial (as the ROW_LOWER
  * pivots of @ref MatrixForms). For `r = 1`, TOP with shift `s` gives the
  * priority `(s_i + e, i)` of @ref KrylovMatrices, and POT the Hermite-type
- * shift.
+ * shift. Size of the integers: an exception is raised if the sum of the
+ * entries of some `s_i` exceeds `WORD_MAX / 2`, and the total degrees of the
+ * input polynomials, if any, are assumed to be at most `WORD_MAX / 2`; then no
+ * overflow occurs.
  *
  * <b>Output.</b> The monomial basis is the set of monomials whose row is not
  * a linear combination of the rows of the smaller monomials; it is closed
@@ -788,10 +791,10 @@ void nmod_mat_multi_krylov_clear(nmod_mat_multi_krylov_t res);
  * M[nvars-1]` and the `m x D` matrix `F`, for the order given by `ord`,
  * `mord` and `shift`, and stores them in `res` (`R` is set to `0 x 0`), with
  * the modulus of `F`. The `M[k]` must have the modulus of `F`. An
- * exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a
- * matrix `M[k]` is not `D x D`, if a shift entry is negative, if a shift
- * is given with `mord == MOD_ORD_POT`, or if the matrices are found not to
- * commute (see @ref MultiKrylov). */
+ * exception is raised if `nvars < 1`, if a matrix `M[k]` is not `D x D`,
+ * if a shift entry is negative, if a shift is given with `mord ==
+ * MOD_ORD_POT`, or if the matrices are found not to commute (see @ref
+ * MultiKrylov). */
 void nmod_mat_multi_krylov_basis(nmod_mat_multi_krylov_t res,
                                  const nmod_mat_t F,
                                  const nmod_mat_struct * M,
@@ -1109,6 +1112,13 @@ void nmod_mat_multi_krylov_kernel_mulmat(nmod_mat_multi_krylov_t res,
  * `I_d` stored row by row (`m = 1`), they form the ideal of the
  * polynomials `p` such that `p(N[0], ..., N[r-1]) = 0`, and the rows `B`
  * are the matrices `N^e` for the monomials `X^e` of the basis.
+ *
+ * \warning Memory for the Kronecker products: about `2 D^2 = 2 d^4` words
+ * are allocated at once, even if the rank (the number of monomials of the
+ * basis) is much smaller than `D`; without enough memory, this stops the
+ * program (FLINT's "Unable to allocate memory"). For 64-bit words, this is
+ * about 1.6 GB for `d = 100` and 10 GB for `d = 160`, although on most
+ * systems only the part needed for the actual rank is then really used.
  */
 //@{
 

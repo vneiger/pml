@@ -210,13 +210,13 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM, slong, 0, WORD_MAX, PML_KNOB_MACHI
 
 /* middle product by coefficient matrices (impl.h) */
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K, slong, 0, 1024, PML_KNOB_MACHINE,
-         "mulmid by coefficient matrices: largest inner dimension")
+         "mulmid by coefficient matrices: if (len1 n)^2 <= this times min(m, k)")
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_BITS, slong, 0, 64, PML_KNOB_MACHINE,
          "modulus bits up to which the small-modulus values apply")
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_K_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
-         "mulmid by coefficient matrices: largest inner dimension, large moduli")
+         "same, large moduli")
 PML_KNOB(NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE, slong, 0, 1024, PML_KNOB_MACHINE,
-         "mulmid by coefficient matrices: largest length, large moduli")
+         "mulmid by coefficient matrices, large moduli: largest len1 n")
 
 /* middle products with a short left operand (impl.h), tried after the
    coefficient matrices above, and in part by kind of modulus as the table */
@@ -358,7 +358,7 @@ PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_DEPTH_COUNT, slong, 0, 64, PML_KNOB_MACHINE,
 PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_RATIO, slong, 1, 64, PML_KNOB_MACHINE,
          "slices only if lenlong >= RATIO lenshort")
 PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_DIM, slong, 1, 512, PML_KNOB_MACHINE,
-         "smallest dimension of the sliced side")
+         "smallest dimension of the short operand (the one not sliced)")
 PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_THIN, slong, 0, 64, PML_KNOB_MACHINE,
          "slices only if k >= THIN n")
 PML_KNOB(NMOD_POLY_MAT_MUL_SLICES_LEN, slong, 1, 1024, PML_KNOB_MACHINE,
@@ -382,7 +382,7 @@ PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS, slong, 1, 1024, PML_KNOB_MACHINE,
 PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_LEN_ROWS_LARGE, slong, 1, 1024, PML_KNOB_MACHINE,
          "same, large moduli")
 PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_DIM, slong, 1, 512, PML_KNOB_MACHINE,
-         "mulmid: smallest dimension of the sliced side")
+         "mulmid: smallest dimension of the short operand (the one not sliced)")
 PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_THIN, slong, 0, 64, PML_KNOB_MACHINE,
          "mulmid: slices only if k >= THIN times the other dimension")
 PML_KNOB(NMOD_POLY_MAT_MULMID_SLICES_MIN_WINDOW, slong, 0, 8192, PML_KNOB_MACHINE,

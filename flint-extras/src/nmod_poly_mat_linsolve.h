@@ -322,10 +322,16 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
  * solutions for all chunks are computed at once (all at precision
  * `prec`).
  *
- * The block size is `e = deg(A)`, or `e = length(B)` if `deg(A) < length(B)
- * <= 2 deg(A)` (then `B` is not split), where `A` and `B` are first
- * truncated at precision `prec`. For constant `A`, this calls
- * ::nmod_poly_mat_solve_series_dixon.
+ * The block size is `e = max(deg(A), length(B))` if `length(B) <= 2
+ * deg(A)` (then `B` is not split), and otherwise about `sqrt(prec length(B)
+ * n / m)`, at least `deg(A)` and at most `length(B)`, which balances the cost
+ * of the residues with that of the truncated inverse and of the slices
+ * (`A` and `B` are first truncated at precision `prec`). For constant `A`,
+ * this calls ::nmod_poly_mat_solve_series_dixon.
+ *
+ * Memory: the residues take about `nb n m e` words times the number of
+ * chunks of `B`, that is, about `m sqrt(prec length(B) n m)` words for `B`
+ * longer than `2 deg(A)`, and at most about `m max(m, n) prec`.
  *
  * Same conventions as ::nmod_poly_mat_solve_series_dixon (dimensions,
  * aliasing, return value, coefficients used).
@@ -348,7 +354,8 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
  * \todo `B` of large degree: the chunk `B_t` only needs precision `prec - t
  * e`, and the chunks could rather be added to the residues as they are
  * reached (as in Dixon's lifting) than solved for separately; currently,
- * for one row of degree about `m deg(A)`, the residues have about `m` rows.
+ * for one row of degree and precision about `m deg(A)`, the residues have
+ * about `sqrt(m)` rows of length about `sqrt(m) deg(A)`.
  */
 int nmod_poly_mat_solve_series_high_order_lifting(nmod_poly_mat_t X,
                                                   const nmod_poly_mat_t A,

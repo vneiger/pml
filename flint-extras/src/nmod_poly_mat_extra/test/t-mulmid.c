@@ -18,12 +18,14 @@
 #include "nmod_extra.h"   /* for nmod_find_root */
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_extra/impl.h"
+#include "window_test_utils.h"
 
 int test_mat_mulmid(ulong prime, nmod_poly_mat_t pmat1, nmod_poly_mat_t pmat2, slong nlo, slong nhi)
 {
-    nmod_poly_mat_t res_true, res;
+    nmod_poly_mat_t res_true, res, whole;
     nmod_poly_mat_init(res_true, pmat1->r, pmat2->c, prime);
-    nmod_poly_mat_init(res, pmat1->r, pmat2->c, prime);
+    /* the result is a window of a larger matrix, here and below */
+    _window_test_init(res, whole, pmat1->r, pmat2->c, prime, 1);
 
     /* most naive way */
     if (nlo >= nhi)
@@ -38,10 +40,10 @@ int test_mat_mulmid(ulong prime, nmod_poly_mat_t pmat1, nmod_poly_mat_t pmat2, s
     /* mulmid */
     nmod_poly_mat_mulmid(res, pmat1, pmat2, nlo, nhi);
 
-    int check = nmod_poly_mat_equal(res_true, res);
+    int check = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole);
 
     nmod_poly_mat_clear(res_true);
-    nmod_poly_mat_clear(res);
+    nmod_poly_mat_clear(whole);
 
     return check;
 }
@@ -165,7 +167,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
     /* the geometric variant directly, with a memory bound small enough to
        force the grouping of rows and columns, several threads, and
        entries of unequal lengths with zero entries, rows and columns
-       sprinkled in -- what the approximant basis algorithms feed it */
+       sprinkled in -- what the approximant basis algorithms feed it;
+       _nmod_poly_mat_mulmid_geometric, which builds the progression, is
+       called one time in three; primes of at least 16 bits, or the
+       smallest one accepted; the result sometimes aliases an operand */
     {
         const slong nthreads_save = flint_get_num_threads();
 
@@ -176,12 +181,16 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
             const int large = (n_randint(state, 8) == 0);
             const int with_fft = n_randint(state, 2);
             const ulong bits = 16 + n_randint(state, 49);
-            const ulong prime = n_randprime(state, bits, 1);
-            const slong rdim = 1 + n_randint(state, large ? 4 : 20);
+            const int alias = n_randint(state, 6);   /* 1: pmat1, 2: pmat2 */
             const slong idim = 1 + n_randint(state, large ? 4 : 20);
-            const slong cdim = 1 + n_randint(state, large ? 4 : 20);
+            const slong rdim = (alias == 2) ? idim : 1 + (slong) n_randint(state, large ? 4 : 20);
+            const slong cdim = (alias == 1) ? idim : 1 + (slong) n_randint(state, large ? 4 : 20);
             const slong nlo = n_randint(state, large ? 400 : 40);
             const slong nhi = nlo + 1 + n_randint(state, large ? 400 : 40);
+            const ulong prime = n_randint(state, 3)
+                                ? n_randprime(state, bits, 1)
+                                : n_nextprime(10 * nhi - 1, 1);
+            const int with_prog = n_randint(state, 3);
             const int swap = n_randint(state, 2);
             /* one operand fits below nlo+1, the other below nhi */
             const slong lenX = 1 + n_randint(state, nlo + 1);
@@ -194,10 +203,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
 
             flint_set_num_threads(1 + n_randint(state, 4));
 
-            nmod_poly_mat_t pmat1, pmat2, res, res_true;
+            nmod_poly_mat_t pmat1, pmat2, res, whole, res_true;
             nmod_poly_mat_init(pmat1, rdim, idim, prime);
             nmod_poly_mat_init(pmat2, idim, cdim, prime);
-            nmod_poly_mat_init(res, rdim, cdim, prime);
+            _window_test_init(res, whole, rdim, cdim, prime, 1);
             nmod_poly_mat_init(res_true, rdim, cdim, prime);
 
             for (r = 0; r < rdim; r++)
@@ -209,17 +218,27 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                     nmod_poly_randtest(nmod_poly_mat_entry(pmat2, r, c), state,
                                        n_randint(state, len2 + 1));
             if (n_randint(state, 3) == 0)   /* a zero row of pmat1 */
-                for (c = 0; c < idim; c++)
-                    nmod_poly_zero(nmod_poly_mat_entry(pmat1, n_randint(state, rdim), c));
+                for (c = 0, r = n_randint(state, rdim); c < idim; c++)
+                    nmod_poly_zero(nmod_poly_mat_entry(pmat1, r, c));
             if (n_randint(state, 3) == 0)   /* a zero column of pmat2 */
-                for (r = 0; r < idim; r++)
-                    nmod_poly_zero(nmod_poly_mat_entry(pmat2, r, n_randint(state, cdim)));
+                for (r = 0, c = n_randint(state, cdim); r < idim; r++)
+                    nmod_poly_zero(nmod_poly_mat_entry(pmat2, r, c));
             nmod_poly_mat_randtest(res, state, 5);   /* stale data in the output */
 
             nmod_poly_mat_mul(res_true, pmat1, pmat2);
             nmod_poly_mat_shift_right(res_true, res_true, nlo);
             nmod_poly_mat_truncate(res_true, nhi - nlo);
 
+            if (alias == 1)
+                nmod_poly_mat_set(res, pmat1);
+            else if (alias == 2)
+                nmod_poly_mat_set(res, pmat2);
+            const nmod_poly_mat_struct * op1 = (alias == 1) ? res : pmat1;
+            const nmod_poly_mat_struct * op2 = (alias == 2) ? res : pmat2;
+
+            if (!with_prog)
+                _nmod_poly_mat_mulmid_geometric(res, op1, len1, op2, len2, nlo, nhi);
+            else
             {
                 nmod_t mod;
                 nmod_geometric_progression_t G;
@@ -230,24 +249,24 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                 _nmod_geometric_progression_init_function(G, w, nhi, mod, UWORD(3));
                 if (with_fft)
                     _nmod_geometric_progression_init_fft(G, nhi, nhi, 0);
-                _nmod_poly_mat_mulmid_geometric_precomp_bounded(res, pmat1, len1,
-                                                    pmat2, len2, nlo, nhi, G, membytes);
+                _nmod_poly_mat_mulmid_geometric_precomp_bounded(res, op1, len1,
+                                                    op2, len2, nlo, nhi, G, membytes);
                 nmod_geometric_progression_clear(G);
             }
 
-            result = nmod_poly_mat_equal(res_true, res);
+            result = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole);
 
             if (!result)
                 TEST_FUNCTION_FAIL(
                         "geometric: prime = %wu, rdim = %wd, idim = %wd, cdim = %wd\n"
                         "len1 = %wd, len2 = %wd, nlo = %wd, nhi = %wd, "
-                        "membytes = %wu, threads = %wd\n",
+                        "membytes = %wu, with_prog = %d, alias = %d, threads = %wd\n",
                         prime, rdim, idim, cdim, len1, len2, nlo, nhi, membytes,
-                        flint_get_num_threads());
+                        with_prog, alias, flint_get_num_threads());
 
             nmod_poly_mat_clear(pmat1);
             nmod_poly_mat_clear(pmat2);
-            nmod_poly_mat_clear(res);
+            nmod_poly_mat_clear(whole);
             nmod_poly_mat_clear(res_true);
         }
 
@@ -311,10 +330,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
 
             flint_set_num_threads(1 + n_randint(state, 4));
 
-            nmod_poly_mat_t pmat1, pmat2, res, res_true;
+            nmod_poly_mat_t pmat1, pmat2, res, whole, res_true;
             nmod_poly_mat_init(pmat1, rdim, idim, prime);
             nmod_poly_mat_init(pmat2, idim, cdim, prime);
-            nmod_poly_mat_init(res, rdim, cdim, prime);
+            _window_test_init(res, whole, rdim, cdim, prime, 1);
             nmod_poly_mat_init(res_true, rdim, cdim, prime);
 
             for (r = 0; r < rdim; r++)
@@ -358,7 +377,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                     f(res, pmat1, len1, pmat2, len2, nlo, nhi, membytes);
             }
 
-            result = nmod_poly_mat_equal(res_true, res);
+            result = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole);
 
             if (!result)
                 TEST_FUNCTION_FAIL(
@@ -371,7 +390,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
 
             nmod_poly_mat_clear(pmat1);
             nmod_poly_mat_clear(pmat2);
-            nmod_poly_mat_clear(res);
+            nmod_poly_mat_clear(whole);
             nmod_poly_mat_clear(res_true);
         }
 
@@ -425,10 +444,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         while (fun ? !NMOD_POLY_CAN_USE_VANDERMONDE2(prime, npts)
                    : !NMOD_POLY_CAN_USE_VANDERMONDE1(prime, npts));
 
-        nmod_poly_mat_t pmat1, pmat2, res, res_true;
+        nmod_poly_mat_t pmat1, pmat2, res, whole, res_true;
         nmod_poly_mat_init(pmat1, rdim, idim, prime);
         nmod_poly_mat_init(pmat2, idim, cdim, prime);
-        nmod_poly_mat_init(res, rdim, cdim, prime);
+        _window_test_init(res, whole, rdim, cdim, prime, 1);
         nmod_poly_mat_init(res_true, rdim, cdim, prime);
 
         for (r = 0; r < rdim; r++)
@@ -472,7 +491,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                 f(res, pmat1, len1, pmat2, len2, nlo, nhi);
         }
 
-        result = nmod_poly_mat_equal(res_true, res);
+        result = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole);
 
         if (!result)
             TEST_FUNCTION_FAIL(
@@ -482,7 +501,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
 
         nmod_poly_mat_clear(pmat1);
         nmod_poly_mat_clear(pmat2);
-        nmod_poly_mat_clear(res);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(res_true);
     }
 
@@ -507,10 +526,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         const slong nlo = n_randint(state, 60);
         const slong nhi = n_randint(state, 100);
 
-        nmod_poly_mat_t pmat1, pmat2, res, res_true;
+        nmod_poly_mat_t pmat1, pmat2, res, whole, res_true;
         nmod_poly_mat_init(pmat1, rdim, idim, prime);
         nmod_poly_mat_init(pmat2, idim, cdim, prime);
-        nmod_poly_mat_init(res, rdim, cdim, prime);
+        _window_test_init(res, whole, rdim, cdim, prime, 1);
         nmod_poly_mat_init(res_true, rdim, cdim, prime);
         for (slong r = 0; r < rdim; r++)
             for (slong c = 0; c < idim; c++)
@@ -545,7 +564,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         else
             _nmod_poly_mat_mulmid_coeffs(res, pmat1, len1, pmat2, len2, nlo, nhi);
 
-        if (!nmod_poly_mat_equal(res_true, res))
+        if (!nmod_poly_mat_equal(res_true, res) || !_window_test_unchanged(res, whole))
             TEST_FUNCTION_FAIL(
                     "coeffs: prime = %wu, rdim = %wd, idim = %wd, cdim = %wd\n"
                     "len1 = %wd, len2 = %wd, nlo = %wd, nhi = %wd, alias = %d\n",
@@ -553,7 +572,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
 
         nmod_poly_mat_clear(pmat1);
         nmod_poly_mat_clear(pmat2);
-        nmod_poly_mat_clear(res);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(res_true);
     }
 
@@ -602,10 +621,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         const slong nhi = n_randint(state, len1 + len2 + 4);
         slong r, c;
 
-        nmod_poly_mat_t pmat1, pmat2, copy1, copy2, res, res_true;
+        nmod_poly_mat_t pmat1, pmat2, copy1, copy2, res, whole, res_true;
         nmod_poly_mat_init(pmat1, rdim, idim, prime);
         nmod_poly_mat_init(pmat2, idim, cdim, prime);
-        nmod_poly_mat_init(res, rdim, cdim, prime);
+        _window_test_init(res, whole, rdim, cdim, prime, 1);
         nmod_poly_mat_init(res_true, rdim, cdim, prime);
 
         for (r = 0; r < rdim; r++)
@@ -642,7 +661,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         else
             nmod_poly_mat_mulmid(res, pmat1, pmat2, nlo, nhi);
 
-        result = nmod_poly_mat_equal(res_true, res)
+        result = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole)
                  && nmod_poly_mat_equal(pmat1, copy1)
                  && nmod_poly_mat_equal(pmat2, copy2);
 
@@ -656,7 +675,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         nmod_poly_mat_clear(pmat2);
         nmod_poly_mat_clear(copy1);
         nmod_poly_mat_clear(copy2);
-        nmod_poly_mat_clear(res);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(res_true);
     }
 
@@ -716,10 +735,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
                     nhi = lenlong + lenshort + n_randint(state, 5);
             }
 
-            nmod_poly_mat_t pmat1, pmat2, copy1, copy2, res, res_true;
+            nmod_poly_mat_t pmat1, pmat2, copy1, copy2, res, whole, res_true;
             nmod_poly_mat_init(pmat1, rdim, idim, prime);
             nmod_poly_mat_init(pmat2, idim, cdim, prime);
-            nmod_poly_mat_init(res, rdim, cdim, prime);
+            _window_test_init(res, whole, rdim, cdim, prime, 1);
             nmod_poly_mat_init(res_true, rdim, cdim, prime);
             for (r = 0; r < rdim; r++)
                 for (c = 0; c < idim; c++)
@@ -775,7 +794,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
             else
                 nmod_poly_mat_mulmid(res, pmat1, pmat2, nlo, nhi);
 
-            result = nmod_poly_mat_equal(res_true, res)
+            result = nmod_poly_mat_equal(res_true, res) && _window_test_unchanged(res, whole)
                      && nmod_poly_mat_equal(pmat1, copy1)
                      && nmod_poly_mat_equal(pmat2, copy2);
 
@@ -789,13 +808,13 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
             nmod_poly_mat_clear(pmat2);
             nmod_poly_mat_clear(copy1);
             nmod_poly_mat_clear(copy2);
-            nmod_poly_mat_clear(res);
+            nmod_poly_mat_clear(whole);
             nmod_poly_mat_clear(res_true);
         }
 
-#ifndef PML_TUNE_BUILD
-        /* a property of the default rule: in make check-tune the knobs of
-           the rule take other values */
+#if !defined(PML_TUNE_BUILD) && !defined(NMOD_POLY_MAT_EXTRA_TUNE_PARAMS_H)
+        /* a property of the default rule: in make check-tune, and after make
+           tune (tune/params.h), the knobs of the rule take other values */
         if (4 * nsliced < ntests)
             TEST_FUNCTION_FAIL("by slices: only %wd shapes out of %wd go by slices\n",
                                nsliced, ntests);

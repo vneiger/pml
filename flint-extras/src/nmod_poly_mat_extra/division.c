@@ -1512,7 +1512,8 @@ int _nmod_poly_mat_divrem_right(nmod_poly_mat_t Q,
         slong * cdegR = FLINT_ARRAY_ALLOC(FLINT_MAX(n, 1), slong);
         for (slong j = 0; j < n; j++)
             shift[j] = -cdeg[j];
-        _nmod_poly_mat_reduce(Rt, Qt, A, B, shift, ROW_LOWER, method, rem);
+        _nmod_poly_mat_reduce(Rt, (Q != NULL) ? Qt : NULL, A, B, shift,
+                              ROW_LOWER, method, rem);
         nmod_poly_mat_column_degree(cdegR, Rt, NULL);
         ok = 1;
         for (slong j = 0; j < n && ok; j++)
@@ -1593,7 +1594,7 @@ typedef struct
     slong m;
     slong * cdeg;    /* column degrees of B */
     slong N;         /* max(cdeg) */
-    _divrem_sb_struct sb;    /* L^{-1}, linearized B (both methods) */
+    _divrem_sb_struct sb;    /* L^{-1}, and for method 2 the linearized B */
     nmod_poly_mat_t Binv;    /* method 0: inverse of x^{-cdeg} B(1/y) mod y^sigma */
     nmod_poly_mat_mulmid_precomp_right_t preQ;  /* method 0: products by Binv */
     _nmod_poly_mat_sub_mul_wrap_precomp_t preR; /* method 0: remainders */
@@ -1644,6 +1645,12 @@ int _nmod_poly_mat_divrem_precomp_init(nmod_poly_mat_divrem_precomp_t pre,
             method = _nmod_poly_mat_divrem_precomp_choice(m, S, D->N, pre->sigma,
                                                           B->modulus);
         pre->method = method;
+        if (method != 2)
+        {
+            /* the linearized B is only for the schoolbook */
+            nmod_mat_clear(D->sb.Bc);
+            nmod_mat_init(D->sb.Bc, 0, 0, B->modulus);
+        }
     }
 
     if (m > 0 && pre->method == 0)
@@ -1690,17 +1697,6 @@ void nmod_poly_mat_divrem_precomp_clear(nmod_poly_mat_divrem_precomp_t pre)
     pre->data = NULL;
 }
 
-/* R = A - Q B with the stored transforms of B: one wrapped or low product
- * for all columns (no groups; every entry of R has length at most
- * max(cdeg)) */
-static void _divrem_precomp_remainder(nmod_poly_mat_t R,
-                                      const nmod_poly_mat_t A,
-                                      const nmod_poly_mat_t Q,
-                                      const _divrem_precomp_data_struct * D)
-{
-    _nmod_poly_mat_sub_mul_wrap_precomp(R, A, Q, D->preR);
-}
-
 void nmod_poly_mat_divrem_precomp(nmod_poly_mat_t Q,
                                   nmod_poly_mat_t R,
                                   const nmod_poly_mat_t A,
@@ -1737,9 +1733,9 @@ void nmod_poly_mat_divrem_precomp(nmod_poly_mat_t Q,
             nact++;
         }
 
-    if (sig > pre->sigma)
+    if (pre->method == 1 || sig > pre->sigma)
     {
-        /* quotient longer than supported: no precomputation */
+        /* no precomputation, or quotient longer than supported */
         nmod_poly_mat_divrem_right_column_reduced(Q, R, A, pre->B);
         flint_free(buf);
         return;
@@ -1747,14 +1743,6 @@ void nmod_poly_mat_divrem_precomp(nmod_poly_mat_t Q,
 
     nmod_poly_mat_t Qt;
     nmod_poly_mat_init(Qt, k, m, A->modulus);
-
-    if (pre->method == 1)
-    {
-        nmod_poly_mat_clear(Qt);
-        flint_free(buf);
-        nmod_poly_mat_divrem_right_column_reduced(Q, R, A, pre->B);
-        return;
-    }
 
     if (pre->method == 2)
         _divrem_sb_run(Qt, R, A, &D->sb);
@@ -1777,8 +1765,10 @@ void nmod_poly_mat_divrem_precomp(nmod_poly_mat_t Q,
             nmod_poly_mat_clear(At);
             nmod_poly_mat_clear(S);
         }
+        /* one wrapped or low product for all columns (no groups; every entry
+         * of R has length at most max(cdeg)) */
         if (R != NULL)
-            _divrem_precomp_remainder(R, A, Qt, D);
+            _nmod_poly_mat_sub_mul_wrap_precomp(R, A, Qt, D->preR);
     }
 
     if (Q != NULL)

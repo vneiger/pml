@@ -335,11 +335,13 @@ int nmod_poly_mat_divrem_left(nmod_poly_mat_t Q,
  *
  * Rule: the schoolbook if `D sigma <= 224` with `D = sum(cdeg(B)) / m` the
  * average column degree, otherwise none if `m <= 4`, `sigma <= 8` and
- * `max(cdeg(B)) >= 256`, otherwise the series (default thresholds). With IFMA,
- * for `m = 1`, none if `sigma < 256`, or `sigma < 12` for a modulus where the
- * products take a single transform. As in
- * ::nmod_poly_mat_mulmid_precomp_right_init, `B` is not copied: it must not
- * be modified or cleared while the precomputation is in use.
+ * `max(cdeg(B)) >= 256`, otherwise the series (default thresholds). With IFMA
+ * and `m = 1`, this rule applies only if `sigma >= T`, and otherwise there is
+ * no precomputation: `T = 12` if the products take a single transform and
+ * `nmod_poly_divrem` does not accumulate in one word, and `T = 256` in the
+ * other cases. As in ::nmod_poly_mat_mulmid_precomp_right_init, `B` is not
+ * copied: it must not be modified or cleared while the precomputation is in
+ * use.
  */
 //@{
 

@@ -51,7 +51,7 @@ void nmod_multimod_CRT_reduce(nn_ptr *residues, nn_ptr input, ulong nb, nmod_mul
                         vec4d thi = vec4n_convert_limited_vec4d(vec4n_bit_shift_right(t, 32));
                         vec4d_store_unaligned_nn_ptr(res + i, vec4d_addmod(tlo,
                                                                            vec4d_reduce_pm1no_to_0n(
-                                                                               vec4d_mulmod(thi, vec4d_set_d(1L << 32), n4, ninv4),
+                                                                               vec4d_mulmod(thi, vec4d_set_d(UWORD(1) << 32), n4, ninv4),
                                                                                n4),
                                                                            n4));
                     }
@@ -64,7 +64,7 @@ void nmod_multimod_CRT_reduce(nn_ptr *residues, nn_ptr input, ulong nb, nmod_mul
                 vec1d thi = (vec1d) (t >> 32);
                 res[i] = vec1d_addmod(tlo,
                                       vec1d_reduce_pm1no_to_0n(
-                                          vec1d_mulmod(thi, (vec1d)(1L << 32), n, ninv),
+                                          vec1d_mulmod(thi, (vec1d) (UWORD(1) << 32), n, ninv),
                                           n),
                                           n);
             }

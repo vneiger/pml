@@ -861,7 +861,10 @@ nmod_mat_krylov_basis_jordan(nmod_mat_t B, slong * rows, slong * exps,
     _nmod_mat_krylov_op_init_jordan(op, eig, sizes, nblocks, V->mod);
 
     if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_jordan: incompatible dimensions\n");
+    }
 
     r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
                                        NULL, NULL, V, op, shift, degrees, 0);
@@ -882,7 +885,10 @@ nmod_mat_krylov_basis_mosaic_companion(nmod_mat_t B, slong * rows,
     _nmod_mat_krylov_op_init_mosaic_companion(op, Mtop, sizes, nchains, perm);
 
     if (op->D != V->c)
+    {
+        _nmod_mat_krylov_op_clear(op);
         flint_throw(FLINT_ERROR, "nmod_mat_krylov_basis_mosaic_companion: incompatible dimensions\n");
+    }
 
     r = _nmod_mat_krylov_basis_iter_lu(B, rows, exps, NULL, NULL, NULL, NULL,
                                        NULL, NULL, V, op, shift, degrees, 0);

@@ -20,6 +20,7 @@
 #include "nmod_poly_mat_arith.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_extra/impl.h"
+#include "window_test_utils.h"
 
 /* p F[:,b] = 0 mod x^orders[b] for every row p of P */
 /* TODO make general available interface for testing approximants with different orders? */
@@ -200,7 +201,7 @@ TEST_FUNCTION_START(nmod_poly_mat_approximant_basis, state)
     {
         slong m, n, dmax, D;
         ulong p;
-        nmod_poly_mat_t F, P, Q, Pe, Fe;
+        nmod_poly_mat_t F, P, Q, Pe, Fe, wholeF, wholeP, wholeQ;
         slong * orders, * shift, * rdeg, * rdeg_ref, * sh;
         int shift_kind, use_krylov_ref, ok = 1;
         _nmod_poly_mat_relation_basis_dac_params_t prm;
@@ -252,10 +253,11 @@ TEST_FUNCTION_START(nmod_poly_mat_approximant_basis, state)
                 shift[i] = (m - 1 - i) * (D + 1); /* reverse Hermite */
         }
 
-        nmod_poly_mat_init(F, m, n, p);
+        /* input and outputs: sometimes windows of larger matrices */
+        _window_test_init(F, wholeF, m, n, p, n_randint(state, 3) == 0);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(Q, wholeQ, m, m, p, n_randint(state, 3) == 0);
         nmod_poly_mat_init(Fe, m, n, p);
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(Q, m, m, p);
         nmod_poly_mat_init(Pe, m, m, p);
         nmod_poly_mat_randtest(F, state, dmax + 1 + n_randint(state, 5));
         if (m > 1 && n > 1 && n_randint(state, 4) == 0)
@@ -364,16 +366,54 @@ TEST_FUNCTION_START(nmod_poly_mat_approximant_basis, state)
         if (ok && !_ab_check_popov_step(F, orders, shift, use_krylov_ref ? Q : NULL))
             TEST_FUNCTION_FAIL("Popov step: m = %wd, n = %wd, D = %wd, p = %wu\n", m, n, D, p);
 
-        nmod_poly_mat_clear(F);
+        if (!_window_test_unchanged(F, wholeF) || !_window_test_unchanged(P, wholeP)
+            || !_window_test_unchanged(Q, wholeQ))
+            TEST_FUNCTION_FAIL("entries outside of a window: m = %wd, n = %wd, D = %wd, p = %wu\n", m, n, D, p);
+
+        nmod_poly_mat_clear(wholeF);
         nmod_poly_mat_clear(Fe);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(Q);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeQ);
         nmod_poly_mat_clear(Pe);
         flint_free(orders);
         flint_free(shift);
         flint_free(rdeg);
         flint_free(rdeg_ref);
         flint_free(sh);
+    }
+
+    /* The second basis of the form POPOV, in the general interface with its
+     * default parameters: F is a tall matrix of small degree and the orders are
+     * much larger, so that m - n rows of the basis are in the kernel of F and
+     * have small degree, while the n other rows have large degree; then the
+     * first basis is far from Popov, and its normalization by simple
+     * transformations is estimated to be too expensive. */
+    for (slong iter = 0; iter < 5 * flint_test_multiplier(); iter++)
+    {
+        const slong m = 3 + n_randint(state, 4);
+        const slong n = 2 + n_randint(state, FLINT_MIN(m - 2, 2));
+        const slong d = 400 + n_randint(state, 100);
+        const ulong p = n_randprime(state, 20 + n_randint(state, 45), 1);
+        slong orders[3], shift[6], rdeg[6], rdeg_ref[6];
+
+        nmod_poly_mat_t F, P, wholeP;
+        nmod_poly_mat_init(F, m, n, p);
+        nmod_poly_mat_rand(F, state, 5 + n_randint(state, 30));
+        _window_test_init(P, wholeP, m, m, p, iter % 2);
+        for (slong b = 0; b < n; b++)
+            orders[b] = d;
+        for (slong i = 0; i < m; i++)
+            shift[i] = rdeg_ref[i] = 0;
+
+        nmod_poly_mat_pmbasis(P, rdeg_ref, F, d);
+        nmod_poly_mat_approximant_basis(P, rdeg, F, orders, shift, POPOV);
+
+        if (!_ab_check(P, rdeg, F, orders, shift, rdeg_ref)
+            || !nmod_poly_mat_is_popov(P, shift, ROW_LOWER) || !_window_test_unchanged(P, wholeP))
+            TEST_FUNCTION_FAIL("second basis: m = %wd, n = %wd, d = %wd, p = %wu\n", m, n, d, p);
+
+        nmod_poly_mat_clear(F);
+        nmod_poly_mat_clear(wholeP);
     }
 
     TEST_FUNCTION_END(state);

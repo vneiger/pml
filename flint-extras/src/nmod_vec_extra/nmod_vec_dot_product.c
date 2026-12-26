@@ -1,3 +1,17 @@
+/*
+    Copyright (C) 2023 Éric Schost
+    Copyright (C) 2024 Vincent Neiger
+    Copyright (C) 2025 Gilles Villard
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
 #include <flint/longlong.h>
 #include <flint/nmod.h>
 #include <flint/nmod_vec.h>
@@ -167,157 +181,3 @@ ulong nmod_vec_dot_product_unbalanced(nn_srcptr v1, nn_srcptr v2, ulong len, ulo
         return _nmod_vec_dot_product_1(v1, v2, len, mod);
     return UWORD(0);
 }
-
-
-
-
-/*------------------------------------------------------------*/
-/* EXPERIMENTAL */
-/*------------------------------------------------------------*/
-
-#define DOT_SPLITXX_BITS 26
-#define DOT_SPLITXX_MASK 0x3FFFFFF // (1L << DOT_SPLITXX_BITS) - 1
-
-#define __ll_lowhi_partsXX(tlo,thi,t)     \
-      thi = (unsigned int) ((t) >> DOT_SPLITXX_BITS);           \
-      tlo = ((unsigned int)(t)) & DOT_SPLITXX_MASK;
-
-// TODO benchmark more, integrate, give precise conditions for when this works
-// (or better, really do a hand-made avx512 version...)
-// --> if splitting at 26, each product is 52, can allow at most 12 additional bits,
-// i.e. not more than xxx terms (this depends on the size of the high part since
-// they are not balanced... could make sense to balance them to allow more terms,
-// but do this only if this really is interesting in terms of speed)
-ulong _nmod_vec_dot_product_split26(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod)
-{
-    unsigned int v1hi, v1lo, v2hi, v2lo;
-    ulong ulo = UWORD(0);
-    ulong umi = UWORD(0);
-    ulong uhi = UWORD(0);
-    for (ulong i = 0; i < len; i++)
-    {
-        __ll_lowhi_partsXX(v1lo, v1hi, v1[i]);
-        __ll_lowhi_partsXX(v2lo, v2hi, v2[i]);
-        ulo += (ulong)v1lo * v2lo;
-        umi += (ulong)v1lo * v2hi + (ulong)v1hi * v2lo;
-        uhi += (ulong)v1hi * v2hi;
-    }
-
-    // result: ulo + 2**26 umi + 2**52 uhi
-    // hi = (umi >> 38) + (uhi >> 12)  ||  lo = (umi << 26) + (uhi << 52) + ulo
-    add_ssaaaa(uhi, ulo, (umi>>38), (umi<<26), (uhi>>12), ((uhi<<52)+ulo));
-    ulong res;
-    NMOD2_RED2(res, uhi, ulo, mod);
-    return res;
-}
-
-#if PML_HAVE_AVX2
-
-ulong _nmod_vec_dot_product_split26_avx(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod)
-{
-    const vec4n low_bits = vec4n_set_n(DOT_SPLITXX_MASK);
-    ulong i = 0;
-    vec4n dp_vlo = vec4n_zero();
-    vec4n dp_vmi = vec4n_zero();
-    vec4n dp_vhi = vec4n_zero();
-    for ( ; i+3 < len; i+=4)
-    {
-        vec4n v1hi = vec4n_load_unaligned(v1+i);
-        vec4n v1lo = vec4n_bit_and(v1hi, low_bits);
-        v1hi = vec4n_bit_shift_right(v1hi, DOT_SPLITXX_BITS);
-        vec4n v2hi = vec4n_load_unaligned(v2+i);
-        vec4n v2lo = vec4n_bit_and(v2hi, low_bits);
-        v2hi = vec4n_bit_shift_right(v2hi, DOT_SPLITXX_BITS);
-
-        dp_vlo = vec4n_add(dp_vlo, vec4n_mul(v1lo, v2lo));
-        dp_vmi = vec4n_add(dp_vmi, vec4n_mul(v1lo, v2hi));
-        dp_vmi = vec4n_add(dp_vmi, vec4n_mul(v1hi, v2lo));
-        dp_vhi = vec4n_add(dp_vhi, vec4n_mul(v1hi, v2hi));
-    }
-
-    ulong dp_lo = vec4n_horizontal_sum(dp_vlo);
-    ulong dp_mi = vec4n_horizontal_sum(dp_vmi);
-    ulong dp_hi = vec4n_horizontal_sum(dp_vhi);
-
-    for ( ; i < len; i++)
-    {
-        unsigned int v1hi, v1lo, v2hi, v2lo;
-        __ll_lowhi_partsXX(v1lo, v1hi, v1[i]);
-        __ll_lowhi_partsXX(v2lo, v2hi, v2[i]);
-        dp_lo += (ulong)v1lo * v2lo;
-        dp_mi += (ulong)v1lo * v2hi + (ulong)v1hi * v2lo;
-        dp_hi += (ulong)v1hi * v2hi;
-    }
-
-    // result: ulo + 2**26 umi + 2**52 uhi
-    // hi = (umi >> 38) + (uhi >> 12)  ||  lo = (umi << 26) + (uhi << 52) + ulo
-    add_ssaaaa(dp_hi, dp_lo, (dp_mi>>38), (dp_mi<<26), (dp_hi>>12), ((dp_hi<<52)+dp_lo));
-    ulong res;
-    NMOD2_RED2(res, dp_hi, dp_lo, mod);
-    return res;
-}
-
-#endif  /* PML_HAVE_AVX2 */
-
-
-#if PML_HAVE_AVX512
-
-ulong _nmod_vec_dot_product_ifma256(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod)
-{
-    ulong i = 0;
-    vec4n dp_vlo = vec4n_zero();
-    vec4n dp_vhi = vec4n_zero();
-    for ( ; i+3 < len; i+=4)
-    {
-        __m256i v1i = vec4n_load_unaligned(v1+i);
-        __m256i v2i = vec4n_load_unaligned(v2+i);
-        dp_vlo = _mm256_madd52lo_epu64(dp_vlo, v1i, v2i);
-        dp_vhi = _mm256_madd52hi_epu64(dp_vhi, v1i, v2i);
-    }
-
-    ulong dp_lo = vec4n_horizontal_sum(dp_vlo);
-    ulong dp_hi = vec4n_horizontal_sum(dp_vhi);
-
-    add_ssaaaa(dp_hi, dp_lo, 0, (dp_hi<<52), (dp_hi>>12), dp_lo);
-    for ( ; i < len; i++)
-    {
-        ulong s0, s1;
-        umul_ppmm(s1, s0, v1[i], v2[i]);
-        add_ssaaaa(dp_hi, dp_lo, dp_hi, dp_lo, s1, s0);
-    }
-
-    ulong res;
-    NMOD2_RED2(res, dp_hi, dp_lo, mod);
-    return res;
-}
-
-ulong _nmod_vec_dot_product_ifma512(nn_srcptr v1, nn_srcptr v2, ulong len, nmod_t mod)
-{
-    ulong i = 0;
-    __m512i dp_vlo = _mm512_setzero_si512();
-    __m512i dp_vhi = _mm512_setzero_si512();
-    for ( ; i+7 < len; i+=8)
-    {
-        __m512i v1i = _mm512_loadu_si512(v1+i);
-        __m512i v2i = _mm512_loadu_si512(v2+i);
-        dp_vlo = _mm512_madd52lo_epu64(dp_vlo, v1i, v2i);
-        dp_vhi = _mm512_madd52hi_epu64(dp_vhi, v1i, v2i);
-    }
-
-    ulong dp_lo = _mm512_reduce_add_epi64(dp_vlo);
-    ulong dp_hi = _mm512_reduce_add_epi64(dp_vhi);
-
-    add_ssaaaa(dp_hi, dp_lo, 0, (dp_hi<<52), (dp_hi>>12), dp_lo);
-    for ( ; i < len; i++)
-    {
-        ulong s0, s1;
-        umul_ppmm(s1, s0, v1[i], v2[i]);
-        add_ssaaaa(dp_hi, dp_lo, dp_hi, dp_lo, s1, s0);
-    }
-
-    ulong res;
-    NMOD2_RED2(res, dp_hi, dp_lo, mod);
-    return res;
-}
-
-#endif  /* PML_HAVE_AVX512 */

@@ -226,6 +226,11 @@ TEST_FUNCTION_START(nmod_poly_mat_popov_from_weak_popov, state)
             nmod_poly_mat_window_init(W, B, r0, 0, r0 + k, m);
             nmod_poly_mat_one(T);
             nmod_poly_mat_popov_from_weak_popov(W, shift, T, NULL, orient);
+            nmod_poly_mat_window_clear(W);
+            nmod_poly_mat_window_init(W, B0, r0, 0, r0 + k, m);
+            nmod_poly_mat_mul(TP, T, W);
+            if (!nmod_poly_mat_equal(TP, Q))
+                ok = 0;
             for (slong i = 0; i < k && ok; i++)
                 for (slong j = 0; j < m; j++)
                     if (!nmod_poly_equal(nmod_poly_mat_entry(B, r0 + i, j), nmod_poly_mat_entry(Q, i, j)))

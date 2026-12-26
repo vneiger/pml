@@ -19,18 +19,18 @@
     families, degeneracies, random primes and orders, dense operators,
     comparison of results, the sort keys of the oracle, the structural
     certificate; matrices which do not commute, with what the tests on
-    them need (expected exceptions, copy and shape of a result); and from
-    t-krylov_basis.c, random Jordan descriptions.
+    them need (copy and shape of a result, and the expected exceptions of
+    exception_test_utils.h); and from t-krylov_basis.c, random Jordan
+    descriptions.
 */
 
-#include <setjmp.h>
-#include <stdarg.h>
 #include <string.h>
 #include <flint/ulong_extras.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include <flint/mpoly.h>
 #include "nmod_mat_extra/multi_krylov_impl.h"
+#include "exception_test_utils.h"
 
 /* ------------------------------------------------------------------ */
 /* inputs (families of the prototype)                                 */
@@ -241,8 +241,11 @@ _mkt_degenerate(nmod_mat_struct * M, nmod_mat_t F, slong r, flint_rand_t st)
     slong m = F->r, D = F->c, j;
 
     if (m > 0 && n_randint(st, 2))
+    {
+        slong i = n_randint(st, m);
         for (j = 0; j < D; j++)
-            nmod_mat_entry(F, n_randint(st, m), j) = 0;
+            nmod_mat_entry(F, i, j) = 0;
+    }
     if (m > 2 && n_randint(st, 2))
     {
         ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);
@@ -352,6 +355,107 @@ _mkt_rand_order(ordering_t * ord, module_ordering_t * mord, slong ** shift,
         for (i = 0; i < m * r; i++)
             (*shift)[i] = n_randint(st, 4);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* many variables                                                     */
+/* ------------------------------------------------------------------ */
+
+/* a number of variables around one or two words: FLINT_BITS - 1,
+   FLINT_BITS, FLINT_BITS + 1, or 100 to 130 */
+static slong
+_mkt_many_nvars(flint_rand_t st)
+{
+    switch (n_randint(st, 4))
+    {
+        case 0: return FLINT_BITS - 1;
+        case 1: return FLINT_BITS;
+        case 2: return FLINT_BITS + 1;
+        default: return 100 + n_randint(st, 31);
+    }
+}
+
+/* s increasing indices in [0, r) (s <= r), uniform, the last one set to
+   r - 1 half of the time */
+static void
+_mkt_rand_indices(slong * idx, slong s, slong r, flint_rand_t st)
+{
+    slong k, t;
+
+    for (k = 0, t = 0; t < s; k++)
+        if ((slong) n_randint(st, r - k) < s - t)
+            idx[t++] = k;
+    if (n_randint(st, 2))
+        idx[s - 1] = r - 1;
+}
+
+/*
+    The output expected for r = O->nvars variables from small, the output
+    with relations for s = small->nvars variables, when the variable t of
+    small is X_idx[t] (idx increasing) and the other variables X_j act as
+    c[j] I (row of X_j b: c[j] times the row of b), the shift being zero at
+    them: the basis of small (exponents embedded), and as minimal
+    monomials those of small and the X_j eps_i for eps_i in the basis, with
+    relation c[j] eps_i, sorted for O.
+*/
+static void
+_mkt_embed(nmod_mat_multi_krylov_t res, const nmod_mat_multi_krylov_t small,
+        const slong * idx, const ulong * c, const _nmod_mat_multi_krylov_order_t O)
+{
+    slong r = O->nvars, s = small->nvars, nb = small->rank, nl = small->nlm;
+    slong t, j, k, l, n0 = 0;
+    char * act = flint_calloc(r + 1, 1);
+
+    for (k = 0; k < s; k++)
+        act[idx[k]] = 1;
+    for (t = 0; t < nb; t++)
+    {
+        for (k = 0; k < s && small->bexp[t * s + k] == 0; k++)
+            ;
+        n0 += (k == s);
+    }
+
+    _nmod_mat_multi_krylov_fit(res, small->B->mod.n, r, small->m, small->D, nb,
+                               nl + (r - s) * n0, 1);
+    for (t = 0; t < nb; t++)
+    {
+        for (l = 0; l < r; l++)
+            res->bexp[t * r + l] = 0;
+        for (k = 0; k < s; k++)
+            res->bexp[t * r + idx[k]] = small->bexp[t * s + k];
+        res->bpos[t] = small->bpos[t];
+    }
+    nmod_mat_set(res->B, small->B);
+
+    for (j = 0; j < res->nlm; j++)
+        for (l = 0; l < r; l++)
+            res->lexp[j * r + l] = 0;
+    for (j = 0; j < nl; j++)
+    {
+        for (k = 0; k < s; k++)
+            res->lexp[j * r + idx[k]] = small->lexp[j * s + k];
+        res->lpos[j] = small->lpos[j];
+        for (t = 0; t < nb; t++)
+            nmod_mat_entry(res->R, j, t) = nmod_mat_entry(small->R, j, t);
+    }
+    for (t = 0, j = nl; t < nb; t++)
+    {
+        for (k = 0; k < s && small->bexp[t * s + k] == 0; k++)
+            ;
+        if (k < s)
+            continue;
+        for (l = 0; l < r; l++)
+            if (!act[l])
+            {
+                res->lexp[j * r + l] = 1;
+                res->lpos[j] = small->bpos[t];
+                nmod_mat_entry(res->R, j, t) = c[l];
+                j++;
+            }
+    }
+
+    _nmod_mat_multi_krylov_sort_lm(res, O);
+    flint_free(act);
 }
 
 /* ------------------------------------------------------------------ */
@@ -556,54 +660,6 @@ _mkt_verify(const nmod_mat_multi_krylov_t res, const _nmod_mat_multi_krylov_orde
 /* ------------------------------------------------------------------ */
 /* matrices which do not commute                                      */
 /* ------------------------------------------------------------------ */
-
-/*
-    Expected exceptions: flint_throw calls the handler installed by
-    flint_set_throw, which may jump back with longjmp (see FLINT's
-    documentation of flint_set_throw). _mkt_throw does so when armed by
-    _MKT_CATCH, recording the kind and the message of the exception, and
-    otherwise prints the message and aborts, as the default handler does;
-    it is installed by the tests which expect exceptions (FLINT cannot
-    restore its default handler).
-*/
-static jmp_buf _mkt_env;
-static int _mkt_armed = 0;
-static flint_err_t _mkt_exc;
-static char _mkt_msg[256];
-
-static void
-_mkt_throw(flint_err_t exc, const char * msg, va_list ap)
-{
-    if (!_mkt_armed)
-    {
-        flint_printf("FLINT exception:\n    ");
-        flint_vprintf(msg, ap);
-        va_end(ap);
-        flint_abort();
-    }
-    _mkt_armed = 0;
-    _mkt_exc = exc;
-    flint_vsnprintf(_mkt_msg, sizeof(_mkt_msg), msg, ap);
-    va_end(ap);
-    longjmp(_mkt_env, 1);
-}
-
-/* runs the statement stmt; thrown is set to 1 if it raised an exception,
-   to 0 otherwise */
-#define _MKT_CATCH(thrown, stmt)                \
-    do                                          \
-    {                                           \
-        _mkt_armed = 1;                         \
-        if (setjmp(_mkt_env) == 0)              \
-        {                                       \
-            stmt;                               \
-            _mkt_armed = 0;                     \
-            (thrown) = 0;                       \
-        }                                       \
-        else                                    \
-            (thrown) = 1;                       \
-    }                                           \
-    while (0)
 
 /* whether the exception caught is that of matrices which do not commute */
 static int

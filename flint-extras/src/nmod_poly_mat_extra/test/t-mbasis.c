@@ -13,6 +13,7 @@
 #include <flint/test_helpers.h>
 
 #include "nmod_poly_mat_approximant.h"
+#include "nmod_poly_mat_forms.h"   /* row degree */
 #include "nmod_poly_mat_io.h"
 
 #include "testing_collection.h"
@@ -33,6 +34,13 @@ int core_test_mbasis(nmod_poly_mat_t mat, slong order, slong * shift)
 
     nmod_poly_mat_init(appbas, rdim, rdim, mat->modulus);
     nmod_poly_mat_mbasis(appbas, cshift, mat, order);
+
+    /* the output shift is the shifted row degree of the output basis */
+    slong rdeg[rdim];
+    nmod_poly_mat_row_degree(rdeg, appbas, shift);
+    for (slong i = 0; i < rdim; i++)
+        if (cshift[i] != rdeg[i])
+            res = 0;
 
     /* testing correctness of nmod_poly_mat_mbasis */
     if (!nmod_poly_mat_is_approximant_basis(appbas, mat, order, shift, ROW_LOWER))

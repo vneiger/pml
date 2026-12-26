@@ -15,7 +15,7 @@
  * rule, compared with nmod_poly_mat_divrem_right_column_reduced; column
  * reduced divisors with random column degrees (zero ones included) or
  * Popov-like (identity column leading matrix); quotients shorter than the
- * bound, and longer ones (no precomputation used); Q only, R only, R
+ * bound, and longer ones (no precomputation used); Q only, R only, Q or R
  * aliasing A; divisors which are not column reduced are rejected. */
 
 #include <flint/test_helpers.h>
@@ -92,6 +92,11 @@ TEST_FUNCTION_START(nmod_poly_mat_divrem_precomp, state)
             nmod_poly_mat_init_set(T, A);
             nmod_poly_mat_divrem_precomp(Q, T, T, pre);
             if (!nmod_poly_mat_equal(T, R2) || !nmod_poly_mat_equal(Q, Q2))
+                res = 0;
+            /* Q aliasing A */
+            nmod_poly_mat_set(T, A);
+            nmod_poly_mat_divrem_precomp(T, R, T, pre);
+            if (!nmod_poly_mat_equal(T, Q2) || !nmod_poly_mat_equal(R, R2))
                 res = 0;
 
             if (!res)

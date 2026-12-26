@@ -30,12 +30,14 @@ extern "C" {
     V_i M^e for 0 <= e <= beta_i, sorted by increasing (s_i + e, i). The pair
     (i, e) designates the row V_i M^e.
 
-    The multiplication matrix M is described by an "operator": either a
-    dense matrix, or a Jordan matrix given by the eigenvalues and sizes of
-    its blocks. The Jordan block b, of size D_b and eigenvalue x_b, is
-    x_b I + Z with Z the upper shift matrix (ones on the superdiagonal), so
-    that on the row vector v of length D_b, (v (x_b I + Z))_c = x_b v_c +
-    v_{c-1} (with v_{-1} = 0).
+    The multiplication matrix M is described by an "operator", of one of
+    the kinds below: a dense matrix, or a structured one.
+
+    Jordan kinds: a Jordan matrix given by the eigenvalues and sizes of its
+    blocks. The Jordan block b, of size D_b and eigenvalue x_b, is x_b I + Z
+    with Z the upper shift matrix (ones on the superdiagonal), so that on
+    the row vector v of length D_b, (v (x_b I + Z))_c = x_b v_c + v_{c-1}
+    (with v_{-1} = 0).
 
     Mosaic companion kind: the D positions are split into t chains;
     chain b has d_b >= 1 positions, from its bottom to its top, listed as
@@ -434,12 +436,12 @@ slong _nmod_mat_row_rank_profile(char * indep, nmod_mat_t X);
     r x c matrix in a new block raw, to be freed by
     _nmod_mat_krylov_work_clear(W, raw); the windows of W keep W's stride.
       - Alignment: the rows of W, and of any window of its rows, start on
-        64 bytes (raw has rows of s entries, s a multiple of 8 larger than
-        c + 7, and W starts at the column which puts its first entry on 64
-        bytes). Products whose rows (chunk, sources, products) would share
-        one offset modulo 64, set by the address of a block, were measured
-        up to 1.24 times slower (dense operator with powers of M, 30 bits,
-        Cascade Lake).
+        64 bytes (with w words in 64 bytes, raw has rows of s >= c + w
+        entries, s a multiple of w, and W starts at the column which puts
+        its first entry on 64 bytes). Products whose rows (chunk, sources,
+        products) would share one offset modulo 64, set by the address of a
+        block, were measured up to 1.24 times slower (dense operator with
+        powers of M, 30 bits, Cascade Lake).
       - No zeroing: the callers write each entry before reading it, so the
         memset of calloc on a block reused from the heap is saved (1 to 2
         percent). FLINT has no initialization of an nmod_mat without

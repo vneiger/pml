@@ -114,7 +114,7 @@ int main(int argc, char ** argv)
     flint_rand_set_seed(state, time(NULL), time(NULL)+129384125L);
 
     // bench functions
-    const slong nfuns = 2;
+    const slong nfuns = 3;
     typedef void (*timefun) (time_args, flint_rand_t);
     const timefun funs[] = {
         time_nmod_poly_xgcd,               // 0

@@ -19,6 +19,7 @@
 #include "nmod_poly_mat_inverse.h"
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"
+#include "impl.h"  /* for _nmod_poly_mat_solve_series_basecase_inv0 */
 
 /*------------------------------------------------------------*/
 /* thresholds                                                 */
@@ -54,23 +55,10 @@ slong _nmod_poly_mat_inv_series_short_length(slong m)
 /* truncated inverse: basecase                                */
 /*------------------------------------------------------------*/
 
-/* Writing A = sum_i A_i x^i and X = A^{-1} mod x^order = sum_k X_k x^k, the
- * identity X A = I gives X_0 = A_0^{-1} and, for k >= 1,
- *     X_k = sum_{1 <= i <= min(k,d)} X_{k-i} * Ahat_i,
- * where Ahat_i = - A_i * X_0 and d = min(deg(A), order-1).
- *
- * The X_k are stored in a single m x (order*m) constant matrix
- * W = [X_0 | X_1 | ... | X_{order-1}], and the Ahat_i are stored in
- * reverse order in the (d*m) x m constant matrix Ahat = [Ahat_d; ...; Ahat_1].
- * With k' = min(k,d), the sum above is then the product of two windows:
- * [X_{k-k'} | ... | X_{k-1}] (columns (k-k')*m to k*m-1 of W) times
- * [Ahat_{k'}; ...; Ahat_1] (the last k'*m rows of Ahat).
- *
- * \todo memory consumption: W is a full copy of the output (order*m*m
- * coefficients), so that the peak memory is twice the size of the output.
- * Only the last d blocks of W are read at each step: a ring buffer of (d+1)*m
- * columns, whose blocks are copied into imat as they are computed, would
- * halve the peak memory for long orders. */
+/* X = A^{-1} mod x^order is the power series solution of X A = I, computed by
+ * the basecase of nmod_poly_mat_solve_series (solve_series.c): each
+ * coefficient of X is obtained from the previous deg(A) ones by one product of
+ * constant matrices. */
 void _nmod_poly_mat_inv_series_basecase(nmod_poly_mat_t imat,
                                         const nmod_poly_mat_t pmat,
                                         const nmod_mat_t inv0,
@@ -84,70 +72,10 @@ void _nmod_poly_mat_inv_series_basecase(nmod_poly_mat_t imat,
         return;
     }
 
-    /* number of useful nonconstant coefficients of pmat */
-    const slong d = FLINT_MIN(nmod_poly_mat_max_length(pmat), order) - 1;
-
-    if (d <= 0)
-    {
-        /* imat = inv0 (constant) */
-        nmod_poly_mat_zero(imat);
-        for (slong i = 0; i < m; i++)
-            for (slong j = 0; j < m; j++)
-                nmod_poly_set_coeff_ui(nmod_poly_mat_entry(imat, i, j), 0,
-                                       nmod_mat_entry(inv0, i, j));
-        return;
-    }
-
-    /* Ahat = - [A_d; ...; A_1] * inv0, of dimensions (d*m) x m */
-    nmod_mat_t Ahat, tmp;
-    nmod_mat_init(Ahat, d * m, m, pmat->modulus);
-    nmod_mat_init(tmp, d * m, m, pmat->modulus);
-    for (slong i = 0; i < m; i++)
-        for (slong j = 0; j < m; j++)
-        {
-            const nmod_poly_struct * a = nmod_poly_mat_entry(pmat, i, j);
-            const slong len = FLINT_MIN(a->length, d + 1);
-            for (slong k = 1; k < len; k++)
-                nmod_mat_entry(tmp, (d-k)*m + i, j) = a->coeffs[k];
-        }
-    nmod_mat_mul(Ahat, tmp, inv0);
-    nmod_mat_neg(Ahat, Ahat);
-    nmod_mat_clear(tmp);
-
-    /* W = [X_0 | X_1 | ... | X_{order-1}] */
-    nmod_mat_t W;
-    nmod_mat_init(W, m, order * m, pmat->modulus);
-    for (slong i = 0; i < m; i++)
-        for (slong j = 0; j < m; j++)
-            nmod_mat_entry(W, i, j) = nmod_mat_entry(inv0, i, j);
-
-    nmod_mat_t Xwin, Awin, Ywin;
-    for (slong k = 1; k < order; k++)
-    {
-        const slong kk = FLINT_MIN(k, d);
-        nmod_mat_window_init(Xwin, W, 0, (k-kk)*m, m, k*m);
-        nmod_mat_window_init(Awin, Ahat, (d-kk)*m, 0, d*m, m);
-        nmod_mat_window_init(Ywin, W, 0, k*m, m, (k+1)*m);
-        nmod_mat_mul(Ywin, Xwin, Awin);
-        nmod_mat_window_clear(Ywin);
-        nmod_mat_window_clear(Awin);
-        nmod_mat_window_clear(Xwin);
-    }
-
-    /* copy W into imat */
-    for (slong i = 0; i < m; i++)
-        for (slong j = 0; j < m; j++)
-        {
-            nmod_poly_struct * x = nmod_poly_mat_entry(imat, i, j);
-            nmod_poly_fit_length(x, order);
-            for (slong k = 0; k < order; k++)
-                x->coeffs[k] = nmod_mat_entry(W, i, k*m + j);
-            _nmod_poly_set_length(x, order);
-            _nmod_poly_normalise(x);
-        }
-
-    nmod_mat_clear(W);
-    nmod_mat_clear(Ahat);
+    if (order == 1 || nmod_poly_mat_max_length(pmat) <= 1)
+        nmod_poly_mat_set_nmod_mat(imat, inv0);
+    else
+        _nmod_poly_mat_solve_series_basecase_inv0(imat, pmat, NULL, inv0, order, -1);
 }
 
 /*------------------------------------------------------------*/

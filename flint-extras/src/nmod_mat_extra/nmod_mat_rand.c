@@ -26,6 +26,23 @@ static int _slong_comparator(const void * a, const void * b)
         return 1;
 }
 
+/* Pivot indices of a random echelon form of `mat` with `rank` nonzero rows:
+ * the first `rank` entries of a random permutation of the columns, sorted.
+ * Throws if this rank is not possible. The output is freed by the caller. */
+static slong * _rand_pivots(const nmod_mat_t mat,
+                            flint_rand_t state,
+                            slong rank)
+{
+    if (rank < 0 || rank > mat->r || rank > mat->c)
+        flint_throw(FLINT_ERROR, "nmod_mat_rand: impossible rank %wd "
+                    "(dimensions %wd and %wd)\n", rank, mat->r, mat->c);
+
+    slong * pivots = _perm_init(mat->c);
+    _perm_randtest(pivots, mat->c, state);
+    qsort(pivots, rank, sizeof(slong), _slong_comparator);
+    return pivots;
+}
+
 // random dense with specified rank
 void nmod_mat_randrank_dense(nmod_mat_t mat,
                              flint_rand_t state,
@@ -43,24 +60,7 @@ void nmod_mat_rand_lref(nmod_mat_t mat,
                         slong rank,
                         int unit)
 {
-    // check given rank is acceptable
-    if (rank < 0 || rank > mat->r || rank > mat->c)
-    {
-        flint_printf("Exception (nmod_mat_rand_lref). Impossible rank.\n");
-        flint_abort();
-    }
-
-    // there will be rank nonzero rows, we need to fix their respective pivot
-    // indices: take a random permutation of length mat->c and keep the first
-    // rank entries as pivots
-    slong * pivots = (slong *) flint_malloc(rank * sizeof(slong));
-    slong * tmp = _perm_init(mat->c);
-    _perm_randtest(tmp, mat->c, state);
-    for (slong i = 0; i < rank; i++)
-        pivots[i] = tmp[i];
-    _perm_clear(tmp);
-    qsort(pivots, rank, sizeof(slong), _slong_comparator);
-
+    slong * pivots = _rand_pivots(mat, state, rank);
     slong i, j;
 
     // fill nonzero rows
@@ -82,7 +82,7 @@ void nmod_mat_rand_lref(nmod_mat_t mat,
         for (j = 0; j < mat->c; j++)
             nmod_mat_entry(mat, i, j) = UWORD(0);
 
-    flint_free(pivots);
+    _perm_clear(pivots);
 }
 
 // random upper row echelon form
@@ -91,24 +91,7 @@ void nmod_mat_rand_uref(nmod_mat_t mat,
                         slong rank,
                         int unit)
 {
-    // check given rank is acceptable
-    if (rank < 0 || rank > mat->r || rank > mat->c)
-    {
-        flint_printf("Exception (nmod_mat_rand_uref). Impossible rank.\n");
-        flint_abort();
-    }
-
-    // there will be rank nonzero rows, we need to fix their respective pivot
-    // indices: take a random permutation of length mat->c and keep the first
-    // rank entries as pivots
-    slong * pivots = (slong *) flint_malloc(rank * sizeof(slong));
-    slong * tmp = _perm_init(mat->c);
-    _perm_randtest(tmp, mat->c, state);
-    for (slong i = 0; i < rank; i++)
-        pivots[i] = tmp[i];
-    _perm_clear(tmp);
-    qsort(pivots, rank, sizeof(slong), _slong_comparator);
-
+    slong * pivots = _rand_pivots(mat, state, rank);
     slong i, j;
 
     // fill nonzero rows
@@ -131,7 +114,7 @@ void nmod_mat_rand_uref(nmod_mat_t mat,
         for (j = 0; j < mat->c; j++)
             nmod_mat_entry(mat, i, j) = UWORD(0);
 
-    flint_free(pivots);
+    _perm_clear(pivots);
 }
 
 // random lower reduced row echelon form
@@ -139,24 +122,7 @@ void nmod_mat_rand_lrref(nmod_mat_t mat,
                          flint_rand_t state,
                          slong rank)
 {
-    // check given rank is acceptable
-    if (rank < 0 || rank > mat->r || rank > mat->c)
-    {
-        flint_printf("Exception (nmod_mat_rand_lrref). Impossible rank.\n");
-        flint_abort();
-    }
-
-    // there will be rank nonzero rows, we need to fix their respective pivot
-    // indices: take a random permutation of length mat->c and keep the first
-    // rank entries as pivots
-    slong * pivots = (slong *) flint_malloc(rank * sizeof(slong));
-    slong * tmp = _perm_init(mat->c);
-    _perm_randtest(tmp, mat->c, state);
-    for (slong i = 0; i < rank; i++)
-        pivots[i] = tmp[i];
-    _perm_clear(tmp);
-    qsort(pivots, rank, sizeof(slong), _slong_comparator);
-
+    slong * pivots = _rand_pivots(mat, state, rank);
     slong i, j;
 
     // fill nonzero rows
@@ -179,7 +145,7 @@ void nmod_mat_rand_lrref(nmod_mat_t mat,
         for (j = 0; j < mat->c; j++)
             nmod_mat_entry(mat, i, j) = UWORD(0);
 
-    flint_free(pivots);
+    _perm_clear(pivots);
 }
 
 // random upper reduced row echelon form
@@ -187,24 +153,7 @@ void nmod_mat_rand_urref(nmod_mat_t mat,
                          flint_rand_t state,
                          slong rank)
 {
-    // check given rank is acceptable
-    if (rank < 0 || rank > mat->r || rank > mat->c)
-    {
-        flint_printf("Exception (nmod_mat_rand_urref). Impossible rank.\n");
-        flint_abort();
-    }
-
-    // there will be rank nonzero rows, we need to fix their respective pivot
-    // indices: take a random permutation of length mat->c and keep the first
-    // rank entries as pivots
-    slong * pivots = (slong *) flint_malloc(rank * sizeof(slong));
-    slong * tmp = _perm_init(mat->c);
-    _perm_randtest(tmp, mat->c, state);
-    for (slong i = 0; i < rank; i++)
-        pivots[i] = tmp[i];
-    _perm_clear(tmp);
-    qsort(pivots, rank, sizeof(slong), _slong_comparator);
-
+    slong * pivots = _rand_pivots(mat, state, rank);
     slong i, j;
 
     // fill nonzero rows
@@ -227,7 +176,7 @@ void nmod_mat_rand_urref(nmod_mat_t mat,
         for (j = 0; j < mat->c; j++)
             nmod_mat_entry(mat, i, j) = UWORD(0);
 
-    flint_free(pivots);
+    _perm_clear(pivots);
 }
 
 /* -*- mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */

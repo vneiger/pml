@@ -30,6 +30,7 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_interpolant.h"
+#include "window_test_utils.h"
 
 
 
@@ -54,14 +55,16 @@ static int core_test_pmintbasis_geometric_auto(slong m, slong n, slong d, ulong 
 
     ulong * pts = flint_malloc(FLINT_MAX(d, 1) * sizeof(ulong));
 
-    nmod_poly_mat_t intbas_auto, intbas_gen;
-    nmod_poly_mat_init(intbas_auto, m, m, p);
+    /* the output is sometimes a window of a larger matrix */
+    nmod_poly_mat_t intbas_auto, intbas_gen, whole;
+    _window_test_init(intbas_auto, whole, m, m, p, n_randint(state, 3) == 0);
     nmod_poly_mat_init(intbas_gen, m, m, p);
 
     nmod_poly_mat_pmintbasis_geometric_auto(intbas_auto, shift_auto, pts, E, d);
     nmod_poly_mat_pmintbasis(intbas_gen, shift_gen, pts, E, d);
 
-    int res = nmod_poly_mat_equal(intbas_auto, intbas_gen);
+    int res = nmod_poly_mat_equal(intbas_auto, intbas_gen)
+              && _window_test_unchanged(intbas_auto, whole);
     for (slong i = 0; i < m; i++)
         if (shift_auto[i] != shift_gen[i])
             res = 0;
@@ -71,7 +74,7 @@ static int core_test_pmintbasis_geometric_auto(slong m, slong n, slong d, ulong 
     if (res && !nmod_poly_mat_is_interpolant_basis(intbas_auto, pts, E, d, shift0, ROW_LOWER))
         res = 0;
 
-    nmod_poly_mat_clear(intbas_auto);
+    nmod_poly_mat_clear(whole);
     nmod_poly_mat_clear(intbas_gen);
     free_array(E, d);
     flint_free(pts);
@@ -131,6 +134,36 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric_auto, state)
 
         if (!result)
             TEST_FUNCTION_FAIL("m = %wd, n = %wd, d = %wd, p = %wu\n", m, n, d, p);
+    }
+
+    /* matrices without column: no condition, hence the identity, for any
+       modulus */
+    for (i = 0; i < 10; i++)
+    {
+        const ulong p = n_randprime(state, 2 + i, 1);
+        const slong m = 1 + n_randint(state, 10);
+        const slong d = 1 + n_randint(state, 20);
+        nmod_mat_struct * E = flint_malloc(d * sizeof(nmod_mat_struct));
+        for (slong k = 0; k < d; k++)
+            nmod_mat_init(E + k, m, 0, p);
+        slong * shift = flint_malloc(m * sizeof(slong));
+        for (slong k = 0; k < m; k++)
+            shift[k] = k * k;
+        nmod_poly_mat_t out;
+        nmod_poly_mat_init(out, m, m, p);
+
+        nmod_poly_mat_pmintbasis_geometric_auto(out, shift, NULL, E, d);
+        result = nmod_poly_mat_is_one(out);
+        for (slong k = 0; k < m; k++)
+            result = result && (shift[k] == k * k);
+        if (!result)
+            TEST_FUNCTION_FAIL("no column: m = %wd, d = %wd, p = %wu\n", m, d, p);
+
+        nmod_poly_mat_clear(out);
+        flint_free(shift);
+        for (slong k = 0; k < d; k++)
+            nmod_mat_clear(E + k);
+        flint_free(E);
     }
 
     TEST_FUNCTION_END(state);

@@ -11,6 +11,8 @@
     <https://www.gnu.org/licenses/>.
 */
 
+#include <math.h>  /* for sqrt */
+
 #include <flint/flint.h>
 #include <flint/nmod.h>
 #include <flint/nmod_mat.h>
@@ -380,9 +382,18 @@ int nmod_poly_mat_solve_series_high_order_lifting(nmod_poly_mat_t X,
 
     /* block size e >= deg(A); the rows of B are split into nc chunks of e
      * coefficients, B = sum_t x^(t e) B_t, stacked into a matrix with R =
-     * nc n rows; nb blocks of e coefficients of the solution */
+     * nc n rows; nb blocks of e coefficients of the solution. For B longer
+     * than 2 deg(A), the residues cost about nb nc n m^(omega-1) M(e) and
+     * take nb nc n m e words, and the truncated inverse and the slices cost
+     * about m^omega M(e) log(nb): e is about sqrt(prec lenB n / m), which
+     * balances the two, and at most lenB */
     const slong lenB = nmod_poly_mat_max_length(B);
-    const slong e = (lenB <= 2 * dA) ? FLINT_MAX(dA, lenB) : dA;
+    slong e = FLINT_MAX(dA, lenB);
+    if (lenB > 2 * dA)
+    {
+        const double eb = sqrt((double) prec * (double) lenB * (double) n / (double) m);
+        e = FLINT_MAX(dA, (slong) FLINT_MIN(eb, (double) lenB));
+    }
     const slong nc = FLINT_MAX(1, (lenB + e - 1) / e);
     const slong R = nc * n;
     const slong nb = (prec + e - 1) / e;

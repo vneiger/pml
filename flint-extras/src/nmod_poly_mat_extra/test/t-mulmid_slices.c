@@ -18,6 +18,7 @@
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_extra/impl.h"
 #include "slices_test_utils.h"
+#include "window_test_utils.h"
 
 static const char * _mulmid_slices_names[4] = {
     "slices_columns", "slices_rows", "mul_slices_columns", "mul_slices_rows" };
@@ -25,8 +26,8 @@ static const char * _mulmid_slices_names[4] = {
 /* one middle product by slices of length d, by the routine fun (in the
  * order of _mulmid_slices_names), against the product by nmod_poly_mat_mul
  * followed by a shift and a truncation; alias = 1 (resp. 2): res aliases
- * pmat1 (resp. pmat2), which requires the dimensions to allow it; the
- * operands must be left unchanged */
+ * pmat1 (resp. pmat2), which requires the dimensions to allow it; res is a
+ * window of a larger matrix; the operands must be left unchanged */
 static int
 _mulmid_slices_check(const nmod_poly_mat_t pmat1, slong len1,
                      const nmod_poly_mat_t pmat2, slong len2,
@@ -35,7 +36,7 @@ _mulmid_slices_check(const nmod_poly_mat_t pmat1, slong len1,
 {
     void (* f)(nmod_poly_mat_t, const nmod_poly_mat_t, slong,
                const nmod_poly_mat_t, slong, slong, slong, slong);
-    nmod_poly_mat_t res, res_true, copy1, copy2;
+    nmod_poly_mat_t res, whole, res_true, copy1, copy2;
     int result;
 
     switch (fun)
@@ -46,7 +47,7 @@ _mulmid_slices_check(const nmod_poly_mat_t pmat1, slong len1,
         default: f = _nmod_poly_mat_mulmid_mul_slices_rows;
     }
 
-    nmod_poly_mat_init(res, pmat1->r, pmat2->c, pmat1->modulus);
+    _window_test_init(res, whole, pmat1->r, pmat2->c, pmat1->modulus, 1);
     nmod_poly_mat_init(res_true, pmat1->r, pmat2->c, pmat1->modulus);
     nmod_poly_mat_init_set(copy1, pmat1);
     nmod_poly_mat_init_set(copy2, pmat2);
@@ -73,13 +74,14 @@ _mulmid_slices_check(const nmod_poly_mat_t pmat1, slong len1,
         f(res, copy1, len1, copy2, len2, nlo, nhi, d);
 
     result = nmod_poly_mat_equal(res, res_true)
+             && _window_test_unchanged(res, whole)
              && nmod_poly_mat_equal(copy1, pmat1)
              && nmod_poly_mat_equal(copy2, pmat2);
 
     nmod_poly_mat_clear(copy2);
     nmod_poly_mat_clear(copy1);
     nmod_poly_mat_clear(res_true);
-    nmod_poly_mat_clear(res);
+    nmod_poly_mat_clear(whole);
 
     return result;
 }

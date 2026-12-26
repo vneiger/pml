@@ -33,8 +33,9 @@
  * so that K^{-1} A K is block companion, and det(x I - A) = det(P) with
  *     P[l, i] = x^(delta_i) [l == i] - sum_j Z[j*k + l, i] x^j.
  * Indeed, x I - K^{-1} A K is equivalent to diag(I_(n-k), P) by unimodular
- * column operations, and both determinants are monic (P is column reduced
- * with column degrees delta_i and leading column matrix the identity).
+ * row and column operations, and both determinants are monic (P is column
+ * reduced with column degrees delta_i and leading column matrix the
+ * identity).
  *
  * Since K = [[I_k, X], [0, Y]] with Y of dimension n-k, K is invertible if
  * and only if Y is, and then Z = [G_t - X Y^{-1} G_b ; Y^{-1} G_b] where G =
