@@ -33,7 +33,7 @@
 # include <stdio.h>
 # include <stdlib.h>
 # include <time.h>
-static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
+static double _now(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
 # define TIMING_DECL double _t0 = _now(), _t1; double _tB = 0, _tA = 0, _tP = 0, _tC = 0;
 # define TIMING_MARK(acc) do { _t1 = _now(); acc += _t1 - _t0; _t0 = _t1; } while (0)
 # define TIMING_PRINT flint_fprintf(stderr, "  [sd_fft_direct] tr=%d np=%wu depth=%wu ztrunc=%wu T=%wu NRG=%wd NCG=%wd | B fft %.3f, A fft %.3f, pointwise %.3f, ifft+crt %.3f\n", tr->on, np, P->depth, ztrunc, T, NRG, NCG, _tB, _tA, _tP, _tC)
@@ -55,7 +55,7 @@ static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
            dimension), so that np primes are used with
            prod(primes) >= k * min(lenA, lenB) * p^2. For a 64-bit p and
            the 50-bit FFT primes this means 3 primes unless
-           k * min(lenA, lenB) exceeds 2^22, in which case 4; smaller p
+           k * min(lenA, lenB) exceeds 2334150, in which case 4; smaller p
            may need only 1 or 2. When p is itself an FFT prime of at most
            50 bits with enough 2-adicity, a single transform modulo p is
            used instead (no CRT at all).
@@ -77,7 +77,7 @@ static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
     close to the arithmetic peak rather than bandwidth bound.
 
     Each of the four steps is a loop over independent tasks and is run
-    over the FLINT thread pool (see _sd_fft_direct_run).
+    over the FLINT thread pool (see _sd_fft_run in impl.h).
 
     Memory: (m*k + k*n + m*n) transforms of np * ztrunc doubles when it
     fits the budget (see NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_MEM_FLOOR), otherwise
@@ -135,7 +135,7 @@ static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
    prime suffices.
 
    The transforms are taken from the retained fft_small scratch buffer
-   for any request within that bound (see _sd_fft_direct_alloc), so a
+   for any request within that bound (see _sd_fft_buffer_alloc in impl.h), so a
    thread that has performed one large product keeps a working set of
    the order of a small multiple of the operands it was given.
 */
@@ -145,63 +145,6 @@ static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
    register-blocked kernel (8 columns of B, i.e. 8 * k tiles): kept within the
    L1 cache, these tiles are reused from L1 for all the rows of A. */
 #define NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_TILE_BUDGET (UWORD(1) << 15)
-
-/*
-    Allocation of the transform storage, up to the budget above. Freshly
-    mapped memory of that size page-faults on first touch, which costs a
-    sizeable fraction of a single product, so the storage is taken from
-    the scratch buffer of the fft_small context, as FLINT's fused
-    multiplication drivers do. That buffer is thread local and retained
-    across calls, so a sequence of products of similar sizes -- what the
-    polynomial matrix algorithms of PML do -- pays the page faults once
-    rather than once per product. It is exclusive to us here: none of the
-    fft_small entry points called below uses it.
-
-    The grouping keeps the request within the budget except when even one
-    row of A against one column of B exceeds it; that degenerate case is
-    served by an ordinary allocation rather than by growing the retained
-    buffer beyond the budget for the rest of the thread's life.
-
-    (Asking for transparent huge pages on the buffer was measured slower:
-    the madvise call, once per product, costs more than the page walks it
-    saves.)
-*/
-static double * _sd_fft_direct_alloc(mpn_ctx_struct * R, ulong nbytes, ulong budget)
-{
-    if (nbytes <= budget)
-        return (double *) mpn_ctx_fit_buffer(R, nbytes);
-    return flint_aligned_alloc(FLINT_FFT_SMALL_ALIGNMENT,
-                               n_round_up(nbytes, FLINT_FFT_SMALL_ALIGNMENT));
-}
-
-static void _sd_fft_direct_free(double * buf, ulong nbytes, ulong budget)
-{
-    if (nbytes > budget)
-        flint_aligned_free(buf);
-}
-
-/*
-    Multiply each of the np transforms of X by the plan's normalization
-    factor, in place, restricted to the ztrunc points read by the inverse
-    transform. Forward transforms have entries in (-4n, 4n) and m is
-    reduced to (-n/2, n/2], so the products are in (-2n^2, 2n^2) and the
-    results in (-n, n) (see the range documentation of mulmod in
-    machine_vectors.h).
-*/
-static void _op_scale_by_m(fft_small_op_t X, const fft_small_plan_t P)
-{
-    ulong pi, t;
-    for (pi = 0; pi < P->np; pi++)
-    {
-        const sd_fft_ctx_struct * Q = P->ffts + P->offset + pi;
-        vec8d n = vec8d_set_d(Q->p);
-        vec8d ninv = vec8d_set_d(Q->pinv);
-        vec8d m = vec8d_set_d(vec1d_reduce_0n_to_pmhn((slong) P->m[pi], Q->p));
-        double * x = X->data + pi * P->stride;
-        for (t = 0; t < P->ztrunc; t += 8)
-            vec8d_store(x + t, vec8d_mulmod(vec8d_load(x + t), m, n, ninv));
-    }
-}
 
 /*
     Pointwise dot products on one tile of one prime: for 0 <= c < NC,
@@ -389,7 +332,7 @@ static int _transform_entry(const _tiles_struct * R, ulong o, fft_small_op_t X,
         _sd_fft_tr_ifft_tr_shift(X, t, pol, tr, mod, P);
 
     if (scale)
-        _op_scale_by_m(X, P);
+        _sd_fft_scale_by_m(X, P);
     _tiles_scatter(R, o, X, P);
     return 1;
 }
@@ -426,6 +369,8 @@ static inline int _entry_A_nonzero(const nmod_poly_struct * pol,
 */
 typedef struct
 {
+    _sd_fft_tasks_struct tasks;     /* per worker; first member, for _sd_fft_run */
+
     /* shared, read only */
     const fft_small_plan_struct * P;
     const _tiles_struct * At;
@@ -460,8 +405,6 @@ typedef struct
     const double ** bfull;
     const double * const ** bfullcol;
     double ** zptr;
-    slong start;
-    slong stop;
 }
 _sd_fft_direct_worker_struct;
 
@@ -473,7 +416,7 @@ static void _worker_fft_B(void * varg)
     _sd_fft_direct_worker_struct * W = (_sd_fft_direct_worker_struct *) varg;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         const nmod_poly_struct * b =
             nmod_poly_mat_entry(W->B, o % W->k, W->h + o / W->k);
@@ -490,7 +433,7 @@ static void _worker_fft_A(void * varg)
     _sd_fft_direct_worker_struct * W = (_sd_fft_direct_worker_struct *) varg;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         const nmod_poly_struct * a = nmod_poly_mat_entry(W->A, W->g + o / W->k, o % W->k);
         if (_entry_A_nonzero(a, W->tr))
@@ -515,7 +458,7 @@ static void _worker_pointwise(void * varg)
     const ulong T = W->T, ntiles = W->ntiles;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         const ulong pi = (ulong) o / ntiles;
         const ulong ti = (ulong) o % ntiles;
@@ -575,7 +518,7 @@ static void _worker_ifft(void * varg)
     const slong cs = W->cstride, nc = W->ncols;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         /* the block is ncols wide but strided by cstride */
         const slong oo = (o / nc) * cs + o % nc;
@@ -606,29 +549,11 @@ static void _worker_ifft(void * varg)
     }
 }
 
-/* split [0, ntasks) over the first `nthreads` worker descriptors and run */
-static void _sd_fft_direct_run(void (* func)(void *),
-                            _sd_fft_direct_worker_struct * W, slong nthreads,
-                            thread_pool_handle * handles, slong ntasks)
+/* run func on the tasks [0, ntasks) */
+static void _sd_fft_direct_run(void (* func)(void *), _sd_fft_direct_worker_struct * W,
+                               slong nthreads, thread_pool_handle * handles, slong ntasks)
 {
-    slong i;
-
-    if (ntasks < 1)
-        return;
-
-    nthreads = FLINT_MIN(nthreads, ntasks);
-
-    for (i = 0; i < nthreads; i++)
-    {
-        W[i].start = (i + 0) * ntasks / nthreads;
-        W[i].stop  = (i + 1) * ntasks / nthreads;
-    }
-
-    for (i = nthreads - 1; i > 0; i--)
-        thread_pool_wake(global_thread_pool, handles[i - 1], 0, func, W + i);
-    func(W + 0);
-    for (i = nthreads - 1; i > 0; i--)
-        thread_pool_wait(global_thread_pool, handles[i - 1]);
+    _sd_fft_run(func, W, sizeof(_sd_fft_direct_worker_struct), nthreads, handles, ntasks);
 }
 
 /*
@@ -764,11 +689,10 @@ static void _sd_fft_direct(nmod_poly_mat_t C,
     nmod_t mod;
     nmod_init(&mod, A->modulus);
 
-    /* plan: output window [nlo, nhi) of the product of length zn, or the
-       transposed product when it is shorter (see _sd_fft_mulmid_plan_init);
-       either way at most k * min(lenA, lenB) products of two residues
-       accumulate onto one output coefficient */
-    const ulong zn = (ulong) lenA + lenB - 1;
+    /* plan: output window [nlo, nhi) of the product, or the transposed
+       product when it is shorter (see _sd_fft_mulmid_plan_init); either way
+       at most k * min(lenA, lenB) products of two residues accumulate onto
+       one output coefficient */
     const ulong len_bound = (ulong) k * n_min(lenA, lenB);
     mpn_ctx_struct * R = get_default_mpn_ctx();
     fft_small_plan_t P;
@@ -777,15 +701,11 @@ static void _sd_fft_direct(nmod_poly_mat_t C,
     if (wrap ? !_sd_fft_wrap_plan_init(P, tr, R, k, lenA, lenB, nhi, mod)
              : !_sd_fft_mulmid_plan_init(P, tr, R, lenA, lenB, nlo, nhi, len_bound, mod))
     {
-        /* bound beyond the capacity of the eight primes: needs
-           k * min(lenA, lenB) > 2^(400 - 2*64), which no representable
-           matrix reaches; the wrapped product has no fallback */
-        FLINT_ASSERT(!wrap);
-        if (nlo == 0 && (ulong) nhi == zn)
-            nmod_poly_mat_mul(C, A, B);
-        else
-            _nmod_poly_mat_mulmid_naive(C, A, lenA, B, lenB, nlo, nhi);
-        return;
+        /* never happens: this needs len_bound * 2^(2 bits(p)) larger than
+           the product of the eight primes of fft_small; it is less than
+           2^192, and the product of the first four primes exceeds 2^198 */
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_mul_sd_fft_direct). "
+                    "No plan for the fft_small transforms.\n");
     }
 
     TIMING_DECL
@@ -876,7 +796,7 @@ static void _sd_fft_direct(nmod_poly_mat_t C,
     const ulong nbytes = ((ulong) nthreads * scratchdbls
                           + ((ulong) k * NCG + (ulong) NRG * (k + NCG)) * opdbls)
                          * sizeof(double);
-    double * buf = _sd_fft_direct_alloc(R, nbytes, bbytes);
+    double * buf = _sd_fft_buffer_alloc(R, nbytes, bbytes);
     double * tilebuf = buf + (ulong) nthreads * scratchdbls;
     _tiles_struct Bt = { tilebuf, (ulong) k * NCG, ntiles, T };
     _tiles_struct At = { Bt.data + Bt.nops * opdbls, (ulong) NRG * k, ntiles, T };
@@ -975,7 +895,7 @@ static void _sd_fft_direct(nmod_poly_mat_t C,
     flint_free(zlen);
     flint_free(nzA);
     flint_free(cntA);
-    _sd_fft_direct_free(buf, nbytes, bbytes);
+    _sd_fft_buffer_free(buf, nbytes, bbytes);
     flint_give_back_threads(handles, nworkers);
     fft_small_plan_clear(P);
 }
@@ -1190,7 +1110,7 @@ static void * _precomp_right_init(const nmod_poly_mat_t B, slong lenA, slong len
 
     const ulong scratchdbls = fft_small_op_sizeof_data(S->P) / sizeof(double);
     const ulong nbytes = (ulong) nthreads * scratchdbls * sizeof(double);
-    double * buf = _sd_fft_direct_alloc(R, nbytes, NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_MEM_FLOOR);
+    double * buf = _sd_fft_buffer_alloc(R, nbytes, NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_MEM_FLOOR);
     _sd_fft_direct_worker_struct * W =
         _workers_init(nthreads, buf, scratchdbls, S->P, S->tr, NULL, &S->Bt, NULL,
                       NULL, B, NULL, S->mod, k, n, n, T, S->Bt.ntiles,
@@ -1207,7 +1127,7 @@ static void * _precomp_right_init(const nmod_poly_mat_t B, slong lenA, slong len
     _sd_fft_direct_run(_worker_fft_B, W, nthreads, handles, n * k);
 
     _workers_clear(W, nthreads);
-    _sd_fft_direct_free(buf, nbytes, NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_MEM_FLOOR);
+    _sd_fft_buffer_free(buf, nbytes, NMOD_POLY_MAT_MUL_SD_FFT_DIRECT_MEM_FLOOR);
     flint_give_back_threads(handles, nworkers);
 
     return S;
@@ -1288,7 +1208,7 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
 
     const ulong nbytes = ((ulong) nthreads * scratchdbls
                           + (ulong) NRG * (k + n) * opdbls) * sizeof(double);
-    double * buf = _sd_fft_direct_alloc(R, nbytes, bbytes);
+    double * buf = _sd_fft_buffer_alloc(R, nbytes, bbytes);
     double * tilebuf = buf + (ulong) nthreads * scratchdbls;
     _tiles_struct At = { tilebuf, (ulong) NRG * k, ntiles, T };
     _tiles_struct Ct = { At.data + At.nops * opdbls, (ulong) NRG * n, ntiles, T };
@@ -1356,7 +1276,7 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
     flint_free(zlen);
     flint_free(nzA);
     flint_free(cntA);
-    _sd_fft_direct_free(buf, nbytes, bbytes);
+    _sd_fft_buffer_free(buf, nbytes, bbytes);
     flint_give_back_threads(handles, nworkers);
 }
 

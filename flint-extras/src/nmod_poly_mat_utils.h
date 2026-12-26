@@ -231,14 +231,8 @@ nmod_poly_mat_swap_rows(nmod_poly_mat_t mat,
             perm[r] = t;
         }
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-        nmod_poly_struct * tmp = mat->rows[s];
-        mat->rows[s] = mat->rows[r];
-        mat->rows[r] = tmp;
-#else
         for (slong j = 0; j < mat->c; j++)
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, r, j), *nmod_poly_mat_entry(mat, s, j));
-#endif
     }
 }
 
@@ -273,11 +267,7 @@ nmod_poly_mat_swap_columns(nmod_poly_mat_t mat,
         }
 
         for (slong t = 0; t < mat->r; t++)
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-            nmod_poly_swap(mat->rows[t] + r, mat->rows[t] + s);
-#else
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, t, r), *nmod_poly_mat_entry(mat, t, s));
-#endif
     }
 }
 
@@ -300,11 +290,7 @@ nmod_poly_mat_invert_columns(nmod_poly_mat_t mat, slong * perm)
 
     for (slong t = 0; t < mat->r; t++)
         for (slong j = 0; j < mat->c/2; j++)
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-            nmod_poly_swap(mat->rows[t]+j, mat->rows[t]+ mat->c - j - 1);
-#else
             FLINT_SWAP(nmod_poly_struct, *nmod_poly_mat_entry(mat, t, j), *nmod_poly_mat_entry(mat, t, mat->c - j - 1));
-#endif
 }
 
 
@@ -322,14 +308,6 @@ nmod_poly_mat_permute_rows(nmod_poly_mat_t mat,
         _perm_compose(perm_store, perm_store, perm_act, mat->r);
 
     // rows[i] <- rows[perm_act[i]] 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-    nmod_poly_struct ** mat_tmp = flint_malloc(mat->r * sizeof(nmod_poly_struct *));
-    for (slong i = 0; i < mat->r; ++i)
-        mat_tmp[i] = mat->rows[perm_act[i]];
-    for (slong i = 0; i < mat->r; ++i)
-        mat->rows[i] = mat_tmp[i];
-    flint_free(mat_tmp);
-#else
     nmod_poly_struct * mat_tmp = (nmod_poly_struct *) flint_malloc(mat->r * mat->c * sizeof(nmod_poly_struct));
     for (slong i = 0; i < mat->r; ++i)
         for (slong j = 0; j < mat->c; ++j)
@@ -338,7 +316,6 @@ nmod_poly_mat_permute_rows(nmod_poly_mat_t mat,
         for (slong j = 0; j < mat->c; ++j)
             *nmod_poly_mat_entry(mat, i, j) = mat_tmp[i * mat->c + j];
     flint_free(mat_tmp);
-#endif
 }
 
 /** Permute columns of a polynomial matrix `mat` according to `perm_act`, and

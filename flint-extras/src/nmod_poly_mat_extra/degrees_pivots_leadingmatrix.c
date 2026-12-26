@@ -21,12 +21,22 @@
 /*        row degree - column degree - degree matrix          */
 /*------------------------------------------------------------*/
 
-ulong nmod_poly_mat_row_degree(slong *rdeg, const nmod_poly_mat_t mat, const slong *shift)
+/* Row (resp. column) degree, where the zero rows (resp. columns) are given the
+ * value min(shift) - 1 + zero; here min(shift) is 0 if there is no shift, or if
+ * mat has no column (resp. no row). Returns the number of nonzero rows (resp.
+ * columns).
+ *
+ * With a shift, the degree is written under a condition on max. If it is
+ * written unconditionally, gcc 13 with AVX-512 keeps max in a vector register
+ * and d in a general one: the inner loop is then twice slower. */
+static ulong _row_degree(slong * rdeg, const nmod_poly_mat_t mat, const slong * shift, slong zero)
 {
+    slong max, d;
+    ulong nnz = 0;  /* number of nonzero rows */
+    slong min_shift = 0;
+
     if (shift == NULL)
     {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero rows */
         for (slong i = 0; i < mat->r; i++)
         {
             max = -1;
@@ -37,88 +47,118 @@ ulong nmod_poly_mat_row_degree(slong *rdeg, const nmod_poly_mat_t mat, const slo
                     max = d;
             }
             if (max >= 0)
+            {
                 nnz += 1;
-            rdeg[i] = max;
+                rdeg[i] = max;
+            }
+            else
+                rdeg[i] = zero - 1;
         }
         return nnz;
     }
-    else
+
+    /* find minimum of shift */
+    if (mat->c > 0)
+        min_shift = shift[0];
+    for (slong j = 0; j < mat->c; j++)
+        if (shift[j] < min_shift)
+            min_shift = shift[j];
+
+    for (slong i = 0; i < mat->r; i++)
     {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero rows */
-        slong min_shift = (mat->c > 0) ? shift[0] : 0;
-
-        /* find minimum of shift */
-        for (slong j = 0; j < mat->c; ++j)
-            if (shift[j] < min_shift)
-                min_shift = shift[j];
-
-        for (slong i = 0; i < mat->r; i++)
+        max = min_shift - 1;
+        for (slong j = 0; j < mat->c; j++)
         {
-            max = min_shift - 1; /* zero rows will have this as rdeg */
-            for (slong j = 0; j < mat->c; j++)
+            d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[j];
+            /* if new maximum at a nonzero entry, update */
+            if (shift[j] <= d && max < d)
+                max = d;
+        }
+        if (max >= min_shift)
+        {
+            nnz += 1;
+            rdeg[i] = max;
+        }
+        else
+            rdeg[i] = min_shift - 1 + zero;
+    }
+    return nnz;
+}
+
+static ulong _column_degree(slong * cdeg, const nmod_poly_mat_t mat, const slong * shift, slong zero)
+{
+    slong max, d;
+    ulong nnz = 0;  /* number of nonzero columns */
+    slong min_shift = 0;
+
+    if (shift == NULL)
+    {
+        for (slong j = 0; j < mat->c; j++)
+        {
+            max = -1;
+            for (slong i = 0; i < mat->r; i++)
             {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[j];
-                /* if new maximum at a nonzero entry, update */
-                if (shift[j] <= d && max < d)
+                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
+                if (max < d)
                     max = d;
             }
-            if (max >= min_shift)
+            if (max >= 0)
+            {
                 nnz += 1;
-            rdeg[i] = max;
+                cdeg[j] = max;
+            }
+            else
+                cdeg[j] = zero - 1;
         }
         return nnz;
     }
+
+    /* find minimum of shift */
+    if (mat->r > 0)
+        min_shift = shift[0];
+    for (slong i = 0; i < mat->r; i++)
+        if (shift[i] < min_shift)
+            min_shift = shift[i];
+
+    for (slong j = 0; j < mat->c; j++)
+    {
+        max = min_shift - 1;
+        for (slong i = 0; i < mat->r; i++)
+        {
+            d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[i];
+            /* if new maximum at a nonzero entry, update */
+            if (shift[i] <= d && max < d)
+                max = d;
+        }
+        if (max >= min_shift)
+        {
+            nnz += 1;
+            cdeg[j] = max;
+        }
+        else
+            cdeg[j] = min_shift - 1 + zero;
+    }
+    return nnz;
+}
+
+ulong nmod_poly_mat_row_degree(slong *rdeg, const nmod_poly_mat_t mat, const slong *shift)
+{
+    return _row_degree(rdeg, mat, shift, 0);
 }
 
 ulong nmod_poly_mat_column_degree(slong *cdeg, const nmod_poly_mat_t mat, const slong *shift)
 {
-    if (shift == NULL)
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero columns */
-        for (slong j = 0; j < mat->c; j++)
-        {
-            max = -1;
-            for (slong i = 0; i < mat->r; i++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
-                if (max < d)
-                    max = d;
-            }
-            if (max >= 0)
-                nnz += 1;
-            cdeg[j] = max;
-        }
-        return nnz;
-    }
-    else
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero columns */
-        slong min_shift = (mat->r > 0) ? shift[0] : 0;
+    return _column_degree(cdeg, mat, shift, 0);
+}
 
-        /* find minimum of shift */
-        for (slong i = 0; i < mat->r; ++i)
-            if (shift[i] < min_shift)
-                min_shift = shift[i];
+ulong nmod_poly_mat_row_degree_zero(slong *rdeg, const nmod_poly_mat_t mat, const slong *shift)
+{
+    return _row_degree(rdeg, mat, shift, 1);
+}
 
-        for (slong j = 0; j < mat->c; j++)
-        {
-            max = min_shift - 1;
-            for (slong i = 0; i < mat->r; i++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[i];
-                /* if new maximum at a nonzero entry, update */
-                if (shift[i] <= d && max < d)
-                    max = d;
-            }
-            if (max >= min_shift)
-                nnz += 1;
-            cdeg[j] = max;
-        }
-        return nnz;
-    }
+ulong nmod_poly_mat_column_degree_zero(slong *cdeg, const nmod_poly_mat_t mat, const slong *shift)
+{
+    return _column_degree(cdeg, mat, shift, 1);
 }
 
 ulong nmod_poly_mat_row_degree_sum(slong * sum, const nmod_poly_mat_t mat, const slong * shift)
@@ -141,122 +181,6 @@ ulong nmod_poly_mat_column_degree_sum(slong * sum, const nmod_poly_mat_t mat, co
         *sum += cdeg[j];
     flint_free(cdeg);
     return nnz;
-}
-
-ulong nmod_poly_mat_row_degree_zero(slong *rdeg, const nmod_poly_mat_t mat, const slong *shift)
-{
-    if (shift == NULL)
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero rows */
-        for (slong i = 0; i < mat->r; i++)
-        {
-            max = -1;
-            for (slong j = 0; j < mat->c; j++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
-                if (max < d)
-                    max = d;
-            }
-            if (max >= 0)
-            {
-                nnz += 1;
-                rdeg[i] = max;
-            }
-            else
-                rdeg[i] = 0;
-        }
-        return nnz;
-    }
-    else
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero rows */
-        slong min_shift = (mat->c > 0) ? shift[0] : 0;
-
-        /* find minimum of shift */
-        for (slong j = 0; j < mat->c; ++j)
-            if (shift[j] < min_shift)
-                min_shift = shift[j];
-
-        for (slong i = 0; i < mat->r; i++)
-        {
-            max = min_shift - 1; /* zero rows will have this as rdeg */
-            for (slong j = 0; j < mat->c; j++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[j];
-                /* if new maximum at a nonzero entry, update */
-                if (shift[j] <= d && max < d)
-                    max = d;
-            }
-            if (max >= min_shift)
-            {
-                nnz += 1;
-                rdeg[i] = max;
-            }
-            else
-                rdeg[i] = min_shift;
-        }
-        return nnz;
-    }
-}
-
-ulong nmod_poly_mat_column_degree_zero(slong *cdeg, const nmod_poly_mat_t mat, const slong *shift)
-{
-    if (shift == NULL)
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero columns */
-        for (slong j = 0; j < mat->c; j++)
-        {
-            max = -1;
-            for (slong i = 0; i < mat->r; i++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j));
-                if (max < d)
-                    max = d;
-            }
-            if (max >= 0)
-            {
-                nnz += 1;
-                cdeg[j] = max;
-            }
-            else
-                cdeg[j] = 0;
-        }
-        return nnz;
-    }
-    else
-    {
-        slong max, d;
-        ulong nnz = 0;  /* number of nonzero columns */
-        slong min_shift = (mat->r > 0) ? shift[0] : 0;
-
-        /* find minimum of shift */
-        for (slong i = 0; i < mat->r; ++i)
-            if (shift[i] < min_shift)
-                min_shift = shift[i];
-
-        for (slong j = 0; j < mat->c; j++)
-        {
-            max = min_shift - 1;
-            for (slong i = 0; i < mat->r; i++)
-            {
-                d = nmod_poly_degree(nmod_poly_mat_entry(mat, i, j)) + shift[i];
-                /* if new maximum at a nonzero entry, update */
-                if (shift[i] <= d && max < d)
-                    max = d;
-            }
-            if (max >= min_shift)
-            {
-                nnz += 1;
-                cdeg[j] = max;
-            }
-            else
-                cdeg[j] = min_shift;
-        }
-        return nnz;
-    }
 }
 
 

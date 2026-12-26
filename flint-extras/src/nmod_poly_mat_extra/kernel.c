@@ -26,6 +26,27 @@
 #include "impl.h"    /* for _slong_comparator, views */
 #include "nmod_mat_extra/krylov_impl.h"  /* for _nmod_mat_krylov_normalize_shift */
 
+/* ker holds in its first nullity rows a left kernel basis of a matrix whose
+ * rows were reversed: reverses these rows, their entries in shift, and the
+ * columns, and updates the pivot indices pivind accordingly */
+static void _kernel_mirror(nmod_poly_mat_t ker, slong * pivind, slong * shift, slong nullity)
+{
+    const slong m = ker->c;
+
+    nmod_poly_mat_t kernz;
+    nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, m);
+    nmod_poly_mat_invert_rows(kernz, shift);
+    nmod_poly_mat_invert_columns(kernz, NULL);
+    nmod_poly_mat_window_clear(kernz);
+
+    for (slong i = 0; i < (nullity + 1) / 2; i++)
+    {
+        const slong p = pivind[i];
+        pivind[i] = m - 1 - pivind[nullity - 1 - i];
+        pivind[nullity - 1 - i] = m - 1 - p;
+    }
+}
+
 slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
                            slong * pivind,
                            slong * shift,
@@ -110,19 +131,7 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
         nmod_poly_mat_init_set(mat_i, pmat);
         nmod_poly_mat_invert_rows(mat_i, _shift);
         nullity = nmod_poly_mat_kernel_zls_approx(ker, _pivind, _shift, mat_i);
-        nmod_poly_mat_t kernz;
-        nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, ker->c);
-        nmod_poly_mat_invert_rows(kernz, _shift);
-        nmod_poly_mat_invert_columns(kernz, NULL);
-        for (slong i = 0; i < nullity/2; i++)
-        {
-            slong tmp = ker->c - 1 - _pivind[i];
-            _pivind[i] = ker->c - 1 - _pivind[nullity - 1 - i];
-            _pivind[nullity - 1 - i] = tmp;
-        }
-        if (nullity % 2)
-            _pivind[nullity/2] = ker->c - 1 - _pivind[nullity/2];
-        nmod_poly_mat_window_clear(kernz);
+        _kernel_mirror(ker, _pivind, _shift, nullity);
         nmod_poly_mat_clear(mat_i);
     }
 
@@ -135,22 +144,8 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
         nmod_poly_mat_init(ker_it, ker->c, ker->r, ker->modulus);
         nmod_poly_mat_transpose(mat_it, pmat);
         nmod_poly_mat_invert_rows(mat_it, _shift);
-        
         nullity = nmod_poly_mat_kernel_zls_approx(ker_it, _pivind, _shift, mat_it);
-        nmod_poly_mat_t kernz;
-        nmod_poly_mat_window_init(kernz, ker_it, 0, 0, nullity, ker_it->c);
-        nmod_poly_mat_invert_rows(kernz, _shift);
-        nmod_poly_mat_invert_columns(kernz, NULL);
-        for (slong i = 0; i < nullity/2; i++)
-        {
-            slong tmp = ker_it->c - 1 - _pivind[i];
-            _pivind[i] = ker_it->c - 1 - _pivind[nullity - 1 - i];
-            _pivind[nullity - 1 - i] = tmp;
-        }
-        if (nullity % 2)
-            _pivind[nullity/2] = ker_it->c - 1 - _pivind[nullity/2];
-        nmod_poly_mat_window_clear(kernz);
-
+        _kernel_mirror(ker_it, _pivind, _shift, nullity);
         nmod_poly_mat_transpose(ker, ker_it);
         nmod_poly_mat_clear(ker_it);
         nmod_poly_mat_clear(mat_it);

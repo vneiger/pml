@@ -21,7 +21,7 @@
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"
 #include "nmod_mat_poly.h"
-#include "impl.h"                 /* for PML_NMOD_MAT_MUL_IFMA, views */
+#include "impl.h"                 /* for views and the rules with thresholds */
 
 /*------------------------------------------------------------*/
 /* naive: multiply, truncate, shift                           */
@@ -414,7 +414,7 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
     /*
         2026-11 A short left operand and few columns: products of
         coefficient matrices (_nmod_poly_mat_mulmid_coeffs), whose cost is
-        about len1 constant matrix products k x k x (n (nhi - nlo)) for pmat1 
+        about len1 constant matrix products k x k x (n (nhi - nlo)) for pmat1
         of size k x k and pmat2 with n columns.
 
         Rule (impl.h) measured on Zen 4, Ice Lake, Cascade Lake and Apple
@@ -422,7 +422,8 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
         len1 coefficients): time of the rule over the best routine 1.01 to 1.06
         on average at 30 and 50 bits with K = 64, and 1.01 to 1.02 at 60 bits
         with K_LARGE = 16 and MAX_LARGE = 32 (K = 64 there: 1.07 to 1.11); the
-        switch at 52 bits is where FLINT's SIMD kernels for nmod_mat_mul stop
+        switch at 52 bits is where FLINT's SIMD kernels for nmod_mat_mul stop,
+        except for few rows
         (sandbox: K = 64 still best at 52 bits, the other rule at 56).
     */
     {
@@ -628,13 +629,11 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
 #else /* PML_HAVE_MACHINE_VECTORS */
 
     /* TODO rough thresholds, not finely tuned */
-#if (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR >= 6)
     if (NMOD_POLY_CAN_USE_GEOMETRIC(modn, nhi)
         && ((m >= 8 && n >= 2) || (m >= 2 && n >= 8))
         && (len1 <= nlo+1 || len2 <= nlo+1)
         && n_is_prime(modn))
         return _PML_MULMID_GEOMETRIC;
-#endif
     return _PML_MULMID_NAIVE;
 #endif /* PML_HAVE_MACHINE_VECTORS */
 }
@@ -673,7 +672,7 @@ static inline void _mulmid_routine(nmod_poly_mat_t res,
         case _PML_MULMID_SD_FFT_DIRECT:
             _nmod_poly_mat_mulmid_sd_fft_direct(res, pmat1, len1, pmat2, len2, nlo, nhi);
             return;
-#elif (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR >= 6)
+#else
         case _PML_MULMID_GEOMETRIC:
             _nmod_poly_mat_mulmid_geometric(res, pmat1, len1, pmat2, len2, nlo, nhi);
             return;

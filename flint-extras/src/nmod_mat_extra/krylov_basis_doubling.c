@@ -201,7 +201,7 @@ _nmod_mat_krylov_basis_doubling(nmod_mat_t B, slong * rows, slong * exps,
         const slong * degrees)
 {
     slong m = V->r, D = V->c, i, a, t, r, maxbeta, cnt, nnew, nmerged;
-    slong * beta, * order, * nsh, * ri, * re, * Q, * mi, * me, * src;
+    slong * beta, * order, * nsh, * ri, * re, * mi, * me, * src;
     char * indep;
     nmod_mat_t X, Cur, New, Mrg;
     _krylov_pow_struct P;
@@ -232,10 +232,9 @@ _nmod_mat_krylov_basis_doubling(nmod_mat_t B, slong * rows, slong * exps,
     for (i = 0; i < m; i++)
         maxbeta = FLINT_MAX(maxbeta, beta[i]);
 
-    ri = flint_malloc((7 * (m + 2 * D) + 1) * sizeof(slong));
+    ri = flint_malloc((5 * (m + 2 * D) + 1) * sizeof(slong));
     re = ri + (m + 2 * D);
-    Q = re + (m + 2 * D);
-    mi = Q + (m + 2 * D);
+    mi = re + (m + 2 * D);
     me = mi + (m + 2 * D);
     src = me + (m + 2 * D);
     indep = flint_malloc(m + 2 * D + 1);
@@ -387,9 +386,6 @@ _nmod_mat_krylov_basis_doubling(nmod_mat_t B, slong * rows, slong * exps,
         rows[t] = ri[t];
         exps[t] = re[t];
     }
-
-    if (ok != NULL)
-        *ok = 1;
 
     for (i = 0; i < m; i++)
         order[i] = 0;

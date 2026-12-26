@@ -133,15 +133,9 @@ extern "C" {
 /** Verifying if a matrix is a minimal interpolant basis.
  *
  * This checks whether the matrix `intbas` is a `shift`-minimal interpolant
- * basis for (`E`,`pts`) for the required form (currently hardcoded to
- * ordered weak Popov, matching this same current limitation in PML's own
- * `nmod_poly_mat_is_approximant_basis`, `nmod_poly_mat_approximant.h`).
- * TO SEE.
- * 
- * The direct interpolant-basis counterpart of that function -- see
- * `verification.c` (this same staging area) for the full derivation of
- * how its two order-truncation-specific pieces (membership, generation)
- * were adapted to points. 
+ * basis for (`E`,`pts`), in ordered weak Popov form. This is the counterpart
+ * for points of ::nmod_poly_mat_is_approximant_basis. The result is exact, no
+ * random choice is involved (see the proof in `verification.c`).
  *
  * \param[in] intbas interpolant basis
  * \param[in] pts the `d` interpolation points
@@ -155,11 +149,9 @@ extern "C" {
  *
  * \return boolean, result of the verification (0 if the dimensions of
  * `intbas` are not the right ones)
- * 
- * This function is safe to call even on a basis built where the distinct-points 
- * precondition is not actually met, because it checks the points it's given, 
- * not the precondition of whatever built them.
- * 
+ *
+ * The points may be repeated: this can be used to check the output of a
+ * function which requires distinct points, even if they are not distinct.
  */
 int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas,
                                        const ulong * pts,
@@ -314,10 +306,9 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
  *
  * Passing `2*d-1` would already suffice; `2*d` is used both for one unit
  * of margin and because `nmod_find_root` then returns 0 exactly when
- * `p <= 2*d+1`, that is, exactly when the precondition below fails --
- * which is why `n_primitive_root_prime`, kept as a commented fallback, 
- * is in fact unreachable. `2*d`also matches the 2*len convention 
- * used by mul_geometric.c and mulmid.c,
+ * `p <= 2*d+1`, that is, exactly when the precondition below fails.
+ * `2*d` also matches the `2*len` convention used by mul_geometric.c and
+ * mulmid.c.
  *
  * Requires a modulus `p > 2*d+1`, and throws otherwise. That this is a
  * condition on `p` at all -- the `r`-explicit version above has none --
@@ -331,10 +322,10 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
  * no column need no `r`, and so never throw, however small the modulus (in
  * the second case, the points in `pts` may then be repeated).
  * 
- * TO SEE. Deliberately not using PML's NMOD_POLY_CAN_USE_GEOMETRIC (modn >=
- * 10*len, nmod_poly_extra.h) here: a mul.c/mulmid.c dispatch
- * heuristic, not a tight bound -- p > 2*d+1 below is exact for ord(rho) >= d. 
- * */ 
+ * Deliberately not using PML's NMOD_POLY_CAN_USE_GEOMETRIC (modn >= 10*len,
+ * nmod_poly_extra.h) here: this is a heuristic for the choice of products in
+ * mul.c and mulmid.c, not a tight bound.
+ */
 void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
                                              slong * shift,
                                              ulong * pts,

@@ -31,7 +31,7 @@
 # include <stdio.h>
 # include <stdlib.h>
 # include <time.h>
-static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
+static double _now(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
 # define TIMING_DECL double _t0 = _now(), _t1; double _tB = 0, _tA = 0, _tP = 0, _tC = 0;
 # define TIMING_MARK(acc) do { _t1 = _now(); acc += _t1 - _t0; _t0 = _t1; } while (0)
 # define TIMING_PRINT flint_fprintf(stderr, "  [geometric] len=%wd NRG=%wd NCG=%wd | eval B %.3f, eval A %.3f, matmul %.3f, interp %.3f\n", len, NRG, NCG, _tB, _tA, _tP, _tC)

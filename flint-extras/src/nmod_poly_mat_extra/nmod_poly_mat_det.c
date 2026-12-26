@@ -67,8 +67,7 @@ slong _nmod_poly_mat_upper_triangularize_iter(nmod_poly_struct * diag, nmod_poly
             udet = -udet;
     }
 
-    // read the diagonal through view rather than mat, since with FLINT < 3.3
-    // the rows of mat have not been permuted
+    // read the diagonal
     _nmod_poly_mat_window_resize_columns(view, n - view->c);
     if (udet != 0 && nmod_poly_is_zero(nmod_poly_mat_entry(view, 0, 0)))
         udet = 0;

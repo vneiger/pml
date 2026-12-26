@@ -427,39 +427,25 @@ _nmod_mat_multi_krylov_sort_lm(nmod_mat_multi_krylov_t res,
         const _nmod_mat_multi_krylov_order_t O)
 {
     slong n = res->nlm, r = res->nvars, a;
-    slong * perm, * E, * I;
-    _sort_ctx_struct c;
-    nmod_mat_t R2;
+    slong * perm, * E;
 
     if (n <= 1)
         return;
 
+    FLINT_ASSERT(res->R->r == n);
+
     perm = flint_malloc(n * sizeof(slong));
     for (a = 0; a < n; a++)
         perm[a] = a;
-    c.O = O;
-    c.exp = res->lexp;
-    c.pos = res->lpos;
-    flint_sort(perm, n, sizeof(slong), _sort_cmp, &c);
+    _nmod_mat_multi_krylov_sort(perm, n, res->lexp, res->lpos, O);
 
     E = flint_malloc(n * r * sizeof(slong));
-    I = flint_malloc(n * sizeof(slong));
-    nmod_mat_init(R2, res->R->r, res->R->c, res->R->mod.n);
     for (a = 0; a < n; a++)
-    {
         memcpy(E + a * r, res->lexp + perm[a] * r, r * sizeof(slong));
-        I[a] = res->lpos[perm[a]];
-        if (res->R->r == n && res->R->c > 0)
-            memcpy(nmod_mat_entry_ptr(R2, a, 0), nmod_mat_entry_ptr(res->R, perm[a], 0),
-                   res->R->c * sizeof(ulong));
-    }
-
     flint_free(res->lexp);
-    flint_free(res->lpos);
     res->lexp = E;
-    res->lpos = I;
-    nmod_mat_swap(res->R, R2);
-    nmod_mat_clear(R2);
+    nmod_mat_permute_rows(res->R, perm, res->lpos);
+
     flint_free(perm);
 }
 

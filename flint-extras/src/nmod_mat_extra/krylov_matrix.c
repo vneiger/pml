@@ -55,11 +55,9 @@ _nmod_mat_krylov_matrix(nmod_mat_t K, slong * rows, slong * exps,
 
     if (D > 0)
     {
-        /* dense and mosaic companion kinds: one batch per exponent;
-           other kinds: row by row from the source row, without copies */
-        if (op->kind == _NMOD_MAT_KRYLOV_DENSE
-                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION
-                || op->kind == _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY)
+        /* one batch per exponent, or row by row from the source row,
+           without copies */
+        if (_nmod_mat_krylov_op_batch(op))
         {
             nmod_mat_t S, O;
             slong c, u, * act;

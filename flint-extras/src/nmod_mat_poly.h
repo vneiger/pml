@@ -782,37 +782,6 @@ void nmod_mat_poly_mbasis_resupdate(nmod_mat_poly_t appbas,
                                     const nmod_mat_poly_t matp,
                                     slong order);
 
-
-
-
-/** Main `mbasis` function which chooses the most efficient variant depending
- * on the parameters (dimensions and order).
- *
- * \todo integrate
- * \todo current choice is not perfectly tuned
- *    - might be wrong for a very small number of columns (but this is not the
- *    best algorithm in that case; one should rely on partial linearization,
- *    not implemented yet)
- *    - might be wrong for large orders (but one should call `pmbasis` in this case)
- *    - might not be right when the shift is far from uniform (todo: perform
- *    some tests; again, this is not the best known algorithm in this case)
- */
-//inline void mbasis(
-//                   nmod_poly_mat_t appbas,
-//                   slong * shift,
-//                   const nmod_mat_poly_t pmat,
-//                   slong order
-//                  )
-//{
-//    if (pmat.NumCols() > pmat.NumRows()/2 + 1)
-//        mbasis_resupdate(appbas, pmat, order, shift);
-//    else
-//        mbasis_rescomp(appbas, pmat, order, shift);
-//    // To understand the threshold (cdim > rdim/2 + 1), see the complexities
-//    // mentioned above for these two variants of mbasis
-//}
-// TODO general version with choice
-
 /** Main `mbasis` function: chooses between @ref nmod_mat_poly_mbasis_rescomp
  * and @ref nmod_mat_poly_mbasis_resupdate depending on the dimensions `m x n`
  * of `matp` and the order.

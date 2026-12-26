@@ -137,6 +137,17 @@ void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
     nmod_geometric_progression_clear(Ge);
 }
 
+/* pts[k] = start * rho^k for 0 <= k < d */
+static void _geometric_points(ulong * pts, ulong start, ulong rho, slong d, nmod_t mod)
+{
+    ulong cur = start;
+    for (slong k = 0; k < d; k++)
+    {
+        pts[k] = cur;
+        cur = nmod_mul(cur, rho, mod);
+    }
+}
+
 /* Same D&C shape as nmod_poly_mat_pmintbasis (interpolant_basis.c), but
    points are rho_start * rho^k (k=0..d-1), rho = r^2, using one shared,
    already-built G (see nmod_poly_mat_pmintbasis_geometric below).
@@ -162,30 +173,16 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
     const slong m = intbas->r;
 
     /* Krylov leaf: replaces the subtree below this node */
-    if (_nmod_poly_mat_krylov_wanted(m, n, n * d, krylov_cutoff))
-    {
-        ulong * pts = (ulong *) flint_malloc(d * sizeof(ulong));
-        ulong cur = rho_start;
-        for (slong k = 0; k < d; k++)
-        {
-            pts[k] = cur;
-            cur = nmod_mul(cur, rho, mod);
-        }
-        _nmod_poly_mat_pmintbasis_krylov_leaf(intbas, shift, pts, E, d);
-        flint_free(pts);
-        return;
-    }
+    const int krylov = _nmod_poly_mat_krylov_wanted(m, n, n * d, krylov_cutoff);
 
-    if (d <= thres)
+    if (krylov || d <= thres)
     {
         ulong * pts = (ulong *) flint_malloc(d * sizeof(ulong));
-        ulong cur = rho_start;
-        for (slong k = 0; k < d; k++)
-        {
-            pts[k] = cur;
-            cur = nmod_mul(cur, rho, mod);
-        }
-        nmod_poly_mat_mintbasis(intbas, shift, pts, E, d);
+        _geometric_points(pts, rho_start, rho, d, mod);
+        if (krylov)
+            _nmod_poly_mat_pmintbasis_krylov_leaf(intbas, shift, pts, E, d);
+        else
+            nmod_poly_mat_mintbasis(intbas, shift, pts, E, d);
         flint_free(pts);
         return;
     }
@@ -236,34 +233,21 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
     const int coeffs = (s == 0)
         && _nmod_poly_mat_evaluate_mul_columns_wanted_geometric(m, n, deg1, intbas->modulus);
     const int windows = (s > 0 || coeffs);
-    if (s > 0)
+    if (windows)
     {
         nmod_mat_init(Rcat, m, n * d2, intbas->modulus);
         for (slong idx = 0; idx < d2; idx++)
             nmod_mat_window_init(R + idx, Rcat, 0, idx * n, m, (idx + 1) * n);
-        _nmod_poly_mat_evaluate_mul_geometric_blocks(R, P1, E + d1, zeta, r, d2, s);
     }
+
+    if (s > 0)
+        _nmod_poly_mat_evaluate_mul_geometric_blocks(R, P1, E + d1, zeta, r, d2, s);
     else if (coeffs)
     {
-        nmod_mat_t Ecat, W;
-        nn_ptr cpts = _nmod_vec_init(FLINT_MAX(n * d2, 1));
-        ulong cur = zeta;
-        nmod_mat_init(Ecat, m, n * d2, intbas->modulus);
-        nmod_mat_init(Rcat, m, n * d2, intbas->modulus);
-        for (slong idx = 0; idx < d2; idx++)
-        {
-            nmod_mat_window_init(W, Ecat, 0, idx * n, m, (idx + 1) * n);
-            nmod_mat_set(W, E + (d1 + idx));
-            nmod_mat_window_clear(W);
-            for (slong j = 0; j < n; j++)
-                cpts[idx * n + j] = cur;
-            cur = nmod_mul(cur, rho, mod);
-        }
-        _nmod_poly_mat_evaluate_mul_columns(Rcat, P1, Ecat, cpts);
-        for (slong idx = 0; idx < d2; idx++)
-            nmod_mat_window_init(R + idx, Rcat, 0, idx * n, m, (idx + 1) * n);
-        nmod_mat_clear(Ecat);
-        _nmod_vec_clear(cpts);
+        ulong * pts = (ulong *) flint_malloc(d2 * sizeof(ulong));
+        _geometric_points(pts, zeta, rho, d2, mod);
+        _nmod_poly_mat_pmintbasis_residual_coeffs(Rcat, P1, pts, E + d1, d2);
+        flint_free(pts);
     }
     else
     {
@@ -332,15 +316,7 @@ void _nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
     nmod_init(&mod, intbas->modulus);
 
     if (pts)
-    {
-        ulong rho = nmod_mul(r, r, mod);
-        ulong cur = 1;
-        for (slong k = 0; k < d; k++)
-        {
-            pts[k] = cur;
-            cur = nmod_mul(cur, rho, mod);
-        }
-    }
+        _geometric_points(pts, 1, nmod_mul(r, r, mod), d, mod);
 
     /* no column: no condition, whatever r */
     if (n == 0)
@@ -391,22 +367,9 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
                                                                                                 intbas->modulus) : 1);
 }
 
-/** Targets the pairwise distinct points case.    
- * 
- * Tries `nmod_find_root` (`nmod_extra.h`) first, rather than going
- * straight to `n_primitive_root_prime`, the algorithm only needs an 
- * element of multiplicative order order at least 2d−1, so that 
- *  rho = r^2 has order at least d and the d points 
- * are distinct; 
- * TO SEE: nmod_find_root(2*d) is documented to return order at least 2d, 
- * which suffices. 
- * 
- * Passing `2*d-1` would already suffice; `2*d` is used both for one unit
- * of margin and because `nmod_find_root` then returns 0 exactly when
- * `p <= 2*d+1`, that is, exactly when the precondition `p > 2*d+1` fails 
- *  (one unit of margin is kept too). 
- * `2*d`also matches the 2*len convention used by mul_geometric.c and mulmid.c.
- * */
+/* Since r = nmod_find_root(2 d) has order at least 2 d, rho = r^2 has order at
+ * least d, and the d points are pairwise distinct (for the choice of 2 d, see
+ * nmod_poly_mat_interpolant.h). */
 void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
                                              slong * shift,
                                              ulong * pts,

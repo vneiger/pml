@@ -104,203 +104,97 @@ int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
     return success;
 }
 
-/** First case: pairwise distinct points.
- *   
- * Mirrors is_approximant basis structure closely (same three checks: shape,
- * shift-reduced form, membership, generation), swapping the two pieces
- * that are genuinely order-truncation-specific for their points-based
- * counterparts. 
- *
- * - Membership: nmod_poly_mat_is_approximant_basis truncates the product
- *   appbas*pmat mod x^order and checks it is zero. Here, intbas is
- *   evaluated at each of the d points and multiplied by the corresponding
- *   evaluation E_k -- not a truncation, a genuine pointwise product), and
- *   each of the d products must be zero.
- *
- * - Generation (does intbas generate the whole interpolant module, not
- *   just a valid sub-basis?): nmod_poly_mat_is_approximant_basis runs two
- *   checks here:
- *     (1) deg(det(appbas)) == sum of diagonal degrees of appbas. 
-           Ported here verbatim below, purely as the same kind of
- *         implementation-bug safety net (an independent nmod_poly_mat_det
- *         call cross-checked against the diagonal-degree sum). 
- *     (2) a Monte Carlo full-rank test on [P(0) | C] (C being the
- *         order-truncated residual coefficient at degree order) -- this is
- *         the test that actually certifies generation. 
- *   For interpolants, check (2)'s role is instead filled directly, with no
- *   Monte Carlo needed and no genericity caveat: since the points are
- *   pairwise distinct, K[x]/(prod_k(x-pts_k)) splits via CRT into
- *   direct_sum_k K[x]/(x-pts_k) = direct_sum_k K (one field per point).
- *   The interpolant module I contains M(x)*K[x]^{1xm} unconditionally
- *   (M(x) = prod_k(x-pts_k) vanishes at every point, so M(x)*e_i is always
- *   an interpolant), and under the CRT splitting, I / (M(x)*K[x]^{1xm})
- *   corresponds exactly to direct_sum_k ker_left(E_k), of K-dimension
- *   sum_k (m - rank(E_k)). Combined with the standard facts
- *   dim_K(K[x]^{1xm}/I) = deg(det(any basis of I)) and
- *   dim_K(K[x]^{1xm}/(M(x)*K[x]^{1xm})) = m*d, a short exact sequence gives,
- *   deg(det(any basis of I)) = sum_k rank(E_k).
- *
- *   So "deg(det(intbas)) == sum_k rank(E_k)" is an exact formula for
- *   the same quantity check (2).
- */
+/* sum over the distinct points v of rank(S_v), where S_v is the horizontal
+ * concatenation of the E[k] such that pts[k] == v (each of them is m x n) */
+static slong _sum_rank_stacked_per_point(const nmod_mat_struct * E,
+                                         const ulong * pts, slong d,
+                                         slong m, slong n, ulong prime)
+{
+    slong sum = 0;
+    for (slong k = 0; k < d; k++)
+    {
+        /* skip the points already seen */
+        slong j = 0;
+        while (pts[j] != pts[k])
+            j++;
+        if (j < k)
+            continue;
 
+        slong mult = 0;
+        for (j = k; j < d; j++)
+            if (pts[j] == pts[k])
+                mult++;
 
-static int nmod_poly_mat_is_interpolant_basis_distinct(const nmod_poly_mat_t intbas,
+        nmod_mat_t stacked, window;
+        nmod_mat_init(stacked, m, n * mult, prime);
+        slong col = 0;
+        for (j = k; j < d; j++)
+            if (pts[j] == pts[k])
+            {
+                nmod_mat_window_init(window, stacked, 0, col, m, col + n);
+                nmod_mat_set(window, E + j);
+                nmod_mat_window_clear(window);
+                col += n;
+            }
+        sum += nmod_mat_rank(stacked);
+        nmod_mat_clear(stacked);
+    }
+    return sum;
+}
+
+/* Proof of the verification. Let K be the field of the coefficients. The
+ * interpolants are the elements of the K[x]-module
+ *     I = { p in K[x]^(1 x m)  |  p(pts[k]) * E[k] = 0 for 0 <= k < d }.
+ * Let v range over the distinct points, and S_v be the horizontal concatenation
+ * of the E[k] such that pts[k] == v. Then I is the kernel of the K-linear map
+ *     f : K[x]^(1 x m) -> prod_v K^(1 x c_v),  p -> (p(v) * S_v)_v,
+ * where c_v is the number of columns of S_v.
+ *
+ * (1) dim(K[x]^(1 x m) / I) = sum_v rank(S_v). This dimension is that of the
+ * image of f. The points v are distinct, hence by Lagrange interpolation
+ * (p(v))_v takes all the values in prod_v K^(1 x m). So the image of f is the
+ * product of the row spaces of the matrices S_v.
+ *
+ * (2) I has a basis of m elements. If P is the m x m matrix whose rows are
+ * these elements, then deg(det(P)) = dim(K[x]^(1 x m) / I). Indeed, the
+ * multiples of prod_v (x - v) are in I, so I is a submodule of rank m of
+ * K[x]^(1 x m), and the second claim follows from the Smith form of P.
+ *
+ * (3) Let B be an m x m nonsingular matrix whose rows are in I. Then B = U P
+ * for some matrix U over K[x], and deg(det(B)) = deg(det(U)) + deg(det(P)).
+ * The rows of B form a basis of I if and only if U is unimodular, that is,
+ * deg(det(U)) = 0. By (1) and (2), this is equivalent to
+ *     deg(det(B)) = sum_v rank(S_v).
+ *
+ * So it is enough to check that intbas is in shifted ordered weak Popov form
+ * (hence nonsingular, and shift-minimal if it is a basis), that its rows are
+ * in I, and that the degree of its determinant is the sum in (3). This is
+ * exact: there is no random choice. */
+int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas,
                                        const ulong * pts,
                                        const nmod_mat_struct * E,
                                        slong d,
                                        const slong * shift,
                                        orientation_t orient)
 {
-    const slong rdim = intbas->r;
-    const slong cdim = (d > 0) ? E[0].c : 0;
+    if (orient != ROW_LOWER && orient != ROW_UPPER)
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_is_interpolant_basis). Requested orientation not implemented.");
+
+    /* check intbas is square with the right dimension */
+    if (intbas->r != intbas->c || (d > 0 && intbas->r != E[0].r))
+        return 0;
+
+    const slong m = intbas->r;
+    const slong n = (d > 0) ? E[0].c : 0;
     const ulong prime = intbas->modulus;
 
     int success = 1;
 
-    /* check intbas is shifted reduced */
+    /* check intbas is in shifted ordered weak Popov form */
     if (!nmod_poly_mat_is_ordered_weak_popov(intbas, shift, orient))
         success = 0;
 
-    /* check rows of intbas are interpolants: intbas(pts[k]) * E_k == 0
-     * for every one of the d points -- E_k is used directly (E + k) */
-    nmod_mat_t Ik, prod;
-    nmod_mat_init(Ik, rdim, rdim, prime);
-    nmod_mat_init(prod, rdim, cdim, prime);
-
-    for (slong k = 0; k < d; k++)
-    {
-        nmod_poly_mat_evaluate_nmod(Ik, intbas, pts[k]);
-        nmod_mat_mul(prod, Ik, E + k);
-        if (!nmod_mat_is_zero(prod))
-            success = 0;
-    }
-
-    /** check generation, test 1 (self-consistency, mirrors PML's own
-     * nmod_poly_mat_is_approximant_basis verbatim): deg(det(intbas)),
-     * must equal D,
-     * the sum of diagonal degrees of intbas (valid since an ordered weak
-     * Popov basis has its row-i pivot exactly on the diagonal). Not a
-     * distinct minimality criterion on its own -- a cheap cross-check 
-     * between two different code paths, catching bugs in either 
-     * nmod_poly_mat_is_ordered_weak_popov or this
-     * diagonal-degree summation, kept purely as the same defense-in-depth
-     * PML's own verifier already pays for. */
-    slong D = 0;
-    for (slong i = 0; i < rdim; i++)
-        D += nmod_poly_degree(nmod_poly_mat_entry(intbas, i, i));
-
-    nmod_poly_t det;
-    nmod_poly_init(det, prime);
-    nmod_poly_mat_det(det, intbas);
-    if (nmod_poly_degree(det) != D)
-        success = 0;
-    nmod_poly_clear(det);
-
-    /* check generation, test 2 (the actual generation/minimality test, see
-     * this file's header comment for the full derivation): D must equal
-     * sum_k rank(E_k), the points-based analogue of PML's own [P(0) | C]
-     * Monte Carlo full-rank test -- here an exact, unconditional formula,
-     * not an approximation. E_k used directly (E + k). */
-    slong target_D = 0;
-    for (slong k = 0; k < d; k++)
-        target_D += nmod_mat_rank(E + k);
-
-    if (D != target_D)
-        success = 0;
-
-    nmod_mat_clear(Ik);
-    nmod_mat_clear(prod);
-
-    return success;
-}
-
-
-/* sum over distinct point values of the rank of the horizontally-stacked
-   E's sharing that value -- see below for the
-   full derivation. Collapses to sum_k rank(E_k) when every point is
-   distinct (every group has multiplicity 1). */
-static slong sum_rank_stacked_per_distinct_point(const nmod_mat_struct * E,
-                                                 const ulong * pts, slong d,
-                                                 slong m, slong n, ulong prime)
-{
-    slong target = 0;
-    for (slong k = 0; k < d; k++)
-    {
-        int first = 1;
-        for (slong j = 0; j < k; j++)
-            if (pts[j] == pts[k]) { first = 0; break; }
-        if (!first)
-            continue;
-
-        slong mult = 0;
-        for (slong j = k; j < d; j++)
-            if (pts[j] == pts[k])
-                mult++;
-
-        nmod_mat_t stacked;
-        nmod_mat_init(stacked, m, n * mult, prime);
-        slong col = 0;
-        for (slong j = k; j < d; j++)
-            if (pts[j] == pts[k])
-            {
-                for (slong i = 0; i < m; i++)
-                    for (slong c = 0; c < n; c++)
-                        nmod_mat_entry(stacked, i, col + c) = nmod_mat_entry(E + j, i, c);
-                col += n;
-            }
-        target += nmod_mat_rank(stacked);
-        nmod_mat_clear(stacked);
-    }
-    return target;
-}
-
-/** Formalizes the exploration of the non-distinct points case.
- *
- * In nmod_poly_mat_is_interpolant_basis_distinct, three checks,
- * only one depends on distinctness:
- *   1. shape (square) -- property of `intbas` alone, untouched.
- *   2. shift-ordered-weak-Popov form -- also a property of `intbas` alone
- *      (nmod_poly_mat_is_ordered_weak_popov, reused verbatim).
- *   3. membership: intbas(pts[k])*E_k == 0 for every k -- evaluate-and-
- *      check per k, independent of whether some k's share a point value.
- *      Untouched.
- *   4. generation: deg(det(intbas)) == sum_k rank(E_k). This is the one
- *      that changes. That formula is derived from K[x]/(prod_k(x-pts_k))
- *      splitting via CRT into direct_sum_k K[x]/(x-pts_k) -- valid only
- *      when the pts_k are pairwise distinct (coprime linear factors). A
- *      repeated point v makes (x-v) appear more than once in the product;
- *      repeated linear factors are not coprime, so that direct-sum
- *      decomposition does not hold, and summing rank(E_k) over every k
- *      independently overcounts whenever two E_k's sharing a point v have
- *      overlapping column space.
- *
- * Generalized formula TO CHECK.
- * Group the k's by their common point value v; for each distinct v,
- * horizontally concatenate (stack as columns) the E_k's sharing that v
- * into one m x (n*mult(v)) matrix, and take that matrix's rank -- not the
- * sum of the individual rank(E_k)'s, which can overcount when those E_k's
- * are not independent. Then
- *     deg(det(intbas)) == sum_{distinct v} rank(stacked E's at v).
- * This collapses to the ordinary sum_k rank(E_k) exactly when every point
- * is distinct (each group has multiplicity 1), so it is a strict
- * generalization of the real verifier's own generation check.
- */
-static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t intbas,
-                                            const ulong * pts,
-                                            const nmod_mat_struct * E,
-                                            slong d,
-                                            const slong * shift,
-                                            orientation_t orient)
-{
-    slong m = intbas->r;
-    slong n = (d > 0) ? E[0].c : 0;
-    ulong prime = intbas->modulus;
-    int success = 1;
-
-    if (!nmod_poly_mat_is_ordered_weak_popov(intbas, shift, orient))
-        success = 0;
-
+    /* check rows of intbas are interpolants: intbas(pts[k]) * E[k] == 0 */
     nmod_mat_t Ik, prod;
     nmod_mat_init(Ik, m, m, prime);
     nmod_mat_init(prod, m, n, prime);
@@ -314,6 +208,8 @@ static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t 
     nmod_mat_clear(Ik);
     nmod_mat_clear(prod);
 
+    /* D = sum of the diagonal degrees; since ordered weak Popov, this must be
+     * deg(det(intbas)) (computing the determinant is only a safety net) */
     slong D = 0;
     for (slong i = 0; i < m; i++)
         D += nmod_poly_degree(nmod_poly_mat_entry(intbas, i, i));
@@ -325,45 +221,11 @@ static int nmod_poly_mat_is_interpolant_basis_nondistinct(const nmod_poly_mat_t 
         success = 0;
     nmod_poly_clear(det);
 
-    slong target = sum_rank_stacked_per_distinct_point(E, pts, d, m, n, prime);
-    if (D != target)
+    /* check generation, see (3) above */
+    if (D != _sum_rank_stacked_per_point(E, pts, d, m, n, prime))
         success = 0;
 
     return success;
-}
-
-
-/** Dispatcher between the distinct and non-distinct cases. 
- *  The two branches are mathematically equivalent on 
- * distinct points, so this is a performance dispatch, not a correctness fork.
- */
-int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas,
-                                         const ulong * pts,
-                                         const nmod_mat_struct * E,
-                                         slong d,
-                                         const slong * shift,
-                                         orientation_t orient)
-{
-    if (orient != ROW_LOWER && orient != ROW_UPPER)
-        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_is_interpolant_basis). Requested orientation not implemented.");
-
-    /* check intbas is square with the right dimension */
-    if (intbas->r != intbas->c || (d > 0 && intbas->r != E[0].r))
-        return 0;
-
-    int distinct = 1;
-    for (slong k = 0; k < d && distinct; k++)
-        for (slong j = 0; j < k; j++)
-            if (pts[j] == pts[k])
-            {
-                distinct = 0;
-                break;
-            }
-
-    if (distinct)
-        return nmod_poly_mat_is_interpolant_basis_distinct(intbas, pts, E, d, shift, orient);
-    else
-        return nmod_poly_mat_is_interpolant_basis_nondistinct(intbas, pts, E, d, shift, orient);
 }
 
 

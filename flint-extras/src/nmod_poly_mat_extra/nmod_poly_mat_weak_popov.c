@@ -22,15 +22,8 @@
 #include "nmod_poly_mat_arith.h"
 #include "nmod_poly_mat_extra/impl.h"
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-#  define MAT(i,j) (mat->rows[i] + j)
-#  define TSF(i,j) (tsf->rows[i] + j)
-#  define OTHER(i,j) (other->rows[i] + j)
-#else
-#  define MAT(i,j) (nmod_poly_mat_entry(mat, i, j))
-#  define TSF(i,j) (nmod_poly_mat_entry(tsf, i, j))
-#  define OTHER(i,j) (nmod_poly_mat_entry(other, i, j))
-#endif
+#define MAT(i,j) (nmod_poly_mat_entry(mat, i, j))
+#define OTHER(i,j) (nmod_poly_mat_entry(other, i, j))
 
 /**********************************************************************
 *                          HELPER FUNCTIONS                          *
@@ -55,6 +48,7 @@ static inline void _addmul_precomp(nn_ptr res, nn_srcptr vec, slong len,
 // Context: row-wise
 // two "shifted weak Popov pivots" have been found in the same column j, i.e.
 // j is the shift-pivot index of two distinct rows pi1 and pi2 (thus pi1 != pi2).
+// (Or, for echelon forms, j is the index of the first nonzero entry of both rows.)
 // Without loss of generality we assume deg [pi1,j] >= deg [pi2,j].
 // -> use pi2,j to kill the leading term of pi1,j, and apply the
 // corresponding transformation to the whole row pi1
@@ -144,14 +138,12 @@ void _reduce_against_pivot_general_rowwise(nmod_poly_mat_t mat, nmod_poly_mat_t 
         // replace [ii,j] by remainder
         nmod_poly_swap(MAT(ii, j), v);
         // apply same transformation on rest of the row: row_ii <- row_ii - u * row_i
+        // (nothing to do for the zero entries of row_i)
         nmod_poly_neg(u, u);
-        for (slong jj = 0; jj < j; jj++)
+        for (slong jj = 0; jj < mat->c; jj++)
         {
-            nmod_poly_mul(v, u, MAT(i, jj));
-            nmod_poly_add(MAT(ii, jj), MAT(ii, jj), v);
-        }
-        for (slong jj = j+1; jj < mat->c; jj++)
-        {
+            if (jj == j || nmod_poly_is_zero(MAT(i, jj)))
+                continue;
             nmod_poly_mul(v, u, MAT(i, jj));
             nmod_poly_add(MAT(ii, jj), MAT(ii, jj), v);
         }

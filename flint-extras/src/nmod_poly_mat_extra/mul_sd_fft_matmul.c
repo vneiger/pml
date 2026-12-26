@@ -35,7 +35,7 @@
 # include <stdio.h>
 # include <stdlib.h>
 # include <time.h>
-static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
+static double _now(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
 # define TIMING_DECL double _t0 = _now(), _t1; double _tB = 0, _tA = 0, _tP = 0, _tC = 0;
 # define TIMING_MARK(acc) do { _t1 = _now(); acc += _t1 - _t0; _t0 = _t1; } while (0)
 # define TIMING_PRINT flint_fprintf(stderr, "  [sd_fft_matmul] tr=%d np=%wu depth=%wu ztrunc=%wu NRG=%wd NCG=%wd | B fft %.3f, A fft %.3f, matmul %.3f, ifft+crt %.3f\n", tr->on, np, P->depth, ztrunc, NRG, NCG, _tB, _tA, _tP, _tC)
@@ -116,43 +116,6 @@ static double _now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
     a working set of the order of twice the operands it was given.
 */
 #define NMOD_POLY_MAT_MUL_SD_FFT_MATMUL_MEM_FLOOR (UWORD(1) << 28)
-
-/* see the same allocator in mul_sd_fft_direct.c */
-static ulong * _matmul_alloc(mpn_ctx_struct * R, ulong nbytes, ulong budget)
-{
-    if (nbytes <= budget)
-        return (ulong *) mpn_ctx_fit_buffer(R, nbytes);
-    return (ulong *) flint_aligned_alloc(FLINT_FFT_SMALL_ALIGNMENT,
-                               n_round_up(nbytes, FLINT_FFT_SMALL_ALIGNMENT));
-}
-
-static void _matmul_free(ulong * buf, ulong nbytes, ulong budget)
-{
-    if (nbytes > budget)
-        flint_aligned_free(buf);
-}
-
-/*
-    Multiply each of the np transforms of X by the plan's normalization
-    factor, in place, restricted to the ztrunc points read by the inverse
-    transform. Forward transforms have entries in (-4n, 4n) and m is
-    reduced to (-n/2, n/2], so the products are in (-2n^2, 2n^2) and the
-    results in (-n, n).
-*/
-static void _op_scale_by_m(fft_small_op_t X, const fft_small_plan_t P)
-{
-    ulong pi, t;
-    for (pi = 0; pi < P->np; pi++)
-    {
-        const sd_fft_ctx_struct * Q = P->ffts + P->offset + pi;
-        vec8d n = vec8d_set_d(Q->p);
-        vec8d ninv = vec8d_set_d(Q->pinv);
-        vec8d m = vec8d_set_d(vec1d_reduce_0n_to_pmhn((slong) P->m[pi], Q->p));
-        double * x = X->data + pi * P->stride;
-        for (t = 0; t < P->ztrunc; t += 8)
-            vec8d_store(x + t, vec8d_mulmod(vec8d_load(x + t), m, n, ninv));
-    }
-}
 
 /* ------------------------------------------------------------------------ */
 /* point-major residues                                                     */
@@ -320,7 +283,7 @@ static void _transform_entry(const _pts_struct * R, ulong o, fft_small_op_t X,
         _sd_fft_tr_ifft_tr_shift(X, t, pol, tr, mod, P);
 
     if (scale)
-        _op_scale_by_m(X, P);
+        _sd_fft_scale_by_m(X, P);
     _pts_scatter(R, o, X, P);
 }
 
@@ -343,6 +306,8 @@ static void _transform_entry(const _pts_struct * R, ulong o, fft_small_op_t X,
 */
 typedef struct
 {
+    _sd_fft_tasks_struct tasks;     /* per worker; first member, for _sd_fft_run */
+
     /* shared, read only */
     const fft_small_plan_struct * P;
     const _pts_struct * At;
@@ -367,8 +332,6 @@ typedef struct
     /* per worker */
     fft_small_op_t X;
     ulong * t;      /* scratch of _sd_fft_tr_scratch_len(tr) words */
-    slong start;
-    slong stop;
 }
 _matmul_worker_struct;
 
@@ -382,7 +345,7 @@ static void _worker_fft_B(void * varg)
     const ulong nops = W->Bt->nops;
     slong o;
 
-    for (o = 8 * W->start; o < 8 * W->stop && (ulong) o < nops; o++)
+    for (o = 8 * W->tasks.start; o < 8 * W->tasks.stop && (ulong) o < nops; o++)
     {
         const slong l = o / cs, jj = o % cs;
         const nmod_poly_struct * b;
@@ -408,7 +371,7 @@ static void _worker_fft_A(void * varg)
     const ulong nops = (ulong) W->nrows * k;
     slong o;
 
-    for (o = 8 * W->start; o < 8 * W->stop && (ulong) o < nops; o++)
+    for (o = 8 * W->tasks.start; o < 8 * W->tasks.stop && (ulong) o < nops; o++)
     {
         const nmod_poly_struct * a =
             nmod_poly_mat_entry(W->A, W->g + o / k, o % k);
@@ -430,7 +393,7 @@ static void _worker_matmul(void * varg)
     const ulong ztrunc = W->ztrunc;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         const ulong pi = (ulong) o / ztrunc;
         const ulong t = (ulong) o % ztrunc;
@@ -457,7 +420,7 @@ static void _worker_ifft(void * varg)
     const slong cs = W->cstride, nc = W->ncols;
     slong o;
 
-    for (o = W->start; o < W->stop; o++)
+    for (o = W->tasks.start; o < W->tasks.stop; o++)
     {
         /* the block is ncols wide but strided by cstride */
         const slong oo = (o / nc) * cs + o % nc;
@@ -488,29 +451,11 @@ static void _worker_ifft(void * varg)
     }
 }
 
-/* split [0, ntasks) over the first `nthreads` worker descriptors and run */
-static void _matmul_run(void (* func)(void *),
-                        _matmul_worker_struct * W, slong nthreads,
-                        thread_pool_handle * handles, slong ntasks)
+/* run func on the tasks [0, ntasks) */
+static void _matmul_run(void (* func)(void *), _matmul_worker_struct * W,
+                        slong nthreads, thread_pool_handle * handles, slong ntasks)
 {
-    slong i;
-
-    if (ntasks < 1)
-        return;
-
-    nthreads = FLINT_MIN(nthreads, ntasks);
-
-    for (i = 0; i < nthreads; i++)
-    {
-        W[i].start = (i + 0) * ntasks / nthreads;
-        W[i].stop  = (i + 1) * ntasks / nthreads;
-    }
-
-    for (i = nthreads - 1; i > 0; i--)
-        thread_pool_wake(global_thread_pool, handles[i - 1], 0, func, W + i);
-    func(W + 0);
-    for (i = nthreads - 1; i > 0; i--)
-        thread_pool_wait(global_thread_pool, handles[i - 1]);
+    _sd_fft_run(func, W, sizeof(_matmul_worker_struct), nthreads, handles, ntasks);
 }
 
 /*
@@ -535,7 +480,6 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
 
     /* the plan of mul_sd_fft_direct, for the window [nlo, nhi) or the
        transposed product (see _sd_fft_mulmid_plan_init) */
-    const ulong zn = (ulong) lenA + lenB - 1;
     const ulong len_bound = (ulong) k * n_min(lenA, lenB);
     mpn_ctx_struct * R = get_default_mpn_ctx();
     fft_small_plan_t P;
@@ -543,11 +487,9 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
 
     if (!_sd_fft_mulmid_plan_init(P, tr, R, lenA, lenB, nlo, nhi, len_bound, mod))
     {
-        if (nlo == 0 && (ulong) nhi == zn)
-            nmod_poly_mat_mul(C, A, B);
-        else
-            _nmod_poly_mat_mulmid_naive(C, A, lenA, B, lenB, nlo, nhi);
-        return;
+        /* never happens, see mul_sd_fft_direct.c */
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_mul_sd_fft_matmul). "
+                    "No plan for the fft_small transforms.\n");
     }
 
     TIMING_DECL
@@ -633,7 +575,7 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
        (at most 15 words per point in each of the three regions): allow this
        padding in the retained buffer */
     const ulong maxbytes = bbytes + 45 * np * ztrunc * sizeof(ulong);
-    ulong * buf = _matmul_alloc(R, nbytes, maxbytes);
+    ulong * buf = _sd_fft_buffer_alloc(R, nbytes, maxbytes);
     ulong * ptsbuf = buf + (ulong) nthreads * scratchdbls;
 
     _pts_struct Bt = { ptsbuf, (ulong) k * NCG,
@@ -754,7 +696,7 @@ static void _sd_fft_matmul(nmod_poly_mat_t C,
     flint_free(zlen);
     flint_free(rdegA);
     flint_free(cdegB);
-    _matmul_free(buf, nbytes, maxbytes);
+    _sd_fft_buffer_free(buf, nbytes, maxbytes);
     flint_give_back_threads(handles, nworkers);
     fft_small_plan_clear(P);
 }
