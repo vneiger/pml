@@ -14,6 +14,7 @@
 /* Include functions *********************************************************/
 
 #include "pml.h"
+#include "t-find_root.c"
 #if PML_HAVE_AVX2
 # include "t-multimod_CRT_reduce.c"
 #endif  /* PML_HAVE_AVX2 */
@@ -23,10 +24,9 @@
 
 /* Array of test functions ***************************************************/
 
-#if PML_HAVE_AVX2 || PML_HAVE_MACHINE_VECTORS
-
 test_struct tests[] =
 {
+    TEST_FUNCTION(nmod_find_root),
 #if PML_HAVE_AVX2
     TEST_FUNCTION(nmod_multimod_CRT_reduce),
 #endif  /* PML_HAVE_AVX2 */
@@ -38,8 +38,4 @@ test_struct tests[] =
 /* main function *************************************************************/
 
 TEST_MAIN(tests)
-
-#else
-    int main() {}
-#endif
 

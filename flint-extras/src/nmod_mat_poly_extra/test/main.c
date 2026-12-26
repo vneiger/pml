@@ -13,6 +13,7 @@
 /* Include functions *********************************************************/
 
 
+#include "t-arith.c"
 #include "t-mbasis_variants.c"
 #include "t-mem.c"
 #include "t-set_from_poly_mat.c"
@@ -23,6 +24,7 @@
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(nmod_mat_poly_arith),
     TEST_FUNCTION(nmod_mat_poly_mbasis_variants),
     TEST_FUNCTION(nmod_mat_poly_mem),
     TEST_FUNCTION(nmod_mat_poly_set_from_poly_mat),

@@ -190,8 +190,11 @@ _mks_rand_F(nmod_mat_t F, flint_rand_t st)
 
     _mkt_rand_mat(F, st);
     if (m > 0 && n_randint(st, 4) == 0)
+    {
+        slong i = n_randint(st, m);
         for (j = 0; j < D; j++)
-            nmod_mat_entry(F, n_randint(st, m), j) = 0;
+            nmod_mat_entry(F, i, j) = 0;
+    }
     if (m > 2 && n_randint(st, 4) == 0)
     {
         ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);

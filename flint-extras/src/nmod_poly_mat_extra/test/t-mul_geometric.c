@@ -17,6 +17,7 @@
 #include "nmod_extra.h"   /* for nmod_find_root */
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_extra/impl.h"
+#include "window_test_utils.h"
 
 /* random entries of unequal lengths, with zero entries, rows and columns
    sprinkled in: this is what the approximant and interpolant basis
@@ -58,17 +59,19 @@ static void _rand_mat(nmod_poly_mat_t M, flint_rand_t state, slong deg,
 
 /* membytes == 0 goes through the public entry point; otherwise the
    progression is built here and the bound is forced, which is how the
-   row and column grouping gets exercised at testable sizes */
+   row and column grouping gets exercised at testable sizes; deg == -1 for
+   zero operands; the result is a window of a larger matrix, and aliases A
+   (alias == 1) or B (alias == 2) if the shapes allow it */
 static int _check(flint_rand_t state, ulong prime, slong m, slong k, slong n,
                   slong deg, int ragged, int zeros, ulong membytes, int alias)
 {
-    nmod_poly_mat_t A, B, C1, C2;
+    nmod_poly_mat_t A, B, C1, C2, whole;
     int res;
 
     nmod_poly_mat_init(A, m, k, prime);
     nmod_poly_mat_init(B, k, n, prime);
     nmod_poly_mat_init(C1, m, n, prime);
-    nmod_poly_mat_init(C2, m, n, prime);
+    _window_test_init(C2, whole, m, n, prime, 1);
 
     _rand_mat(A, state, deg, ragged, zeros);
     _rand_mat(B, state, deg, ragged, zeros);
@@ -76,21 +79,21 @@ static int _check(flint_rand_t state, ulong prime, slong m, slong k, slong n,
 
     nmod_poly_mat_mul(C1, A, B);
 
-    if (membytes == 0)
+    const nmod_poly_mat_struct * opA = A;
+    const nmod_poly_mat_struct * opB = B;
+    if (alias == 1 && n == k)   /* C2 and A have the same shape */
     {
-        if (alias == 1 && n == k)   /* C2 and A have the same shape */
-        {
-            nmod_poly_mat_set(C2, A);
-            nmod_poly_mat_mul_geometric(C2, C2, B);
-        }
-        else if (alias == 2 && m == k)   /* C2 and B have the same shape */
-        {
-            nmod_poly_mat_set(C2, B);
-            nmod_poly_mat_mul_geometric(C2, A, C2);
-        }
-        else
-            nmod_poly_mat_mul_geometric(C2, A, B);
+        nmod_poly_mat_set(C2, A);
+        opA = C2;
     }
+    else if (alias == 2 && m == k)   /* C2 and B have the same shape */
+    {
+        nmod_poly_mat_set(C2, B);
+        opB = C2;
+    }
+
+    if (membytes == 0)
+        nmod_poly_mat_mul_geometric(C2, opA, opB);
     else
     {
         const slong len1 = nmod_poly_mat_max_length(A);
@@ -112,16 +115,16 @@ static int _check(flint_rand_t state, ulong prime, slong m, slong k, slong n,
 #else
             nmod_geometric_progression_init(G, w, len, mod);
 #endif
-            _nmod_poly_mat_mul_geometric_precomp_bounded(C2, A, len1, B, len2,
+            _nmod_poly_mat_mul_geometric_precomp_bounded(C2, opA, len1, opB, len2,
                                                          G, membytes);
             nmod_geometric_progression_clear(G);
         }
     }
 
-    res = nmod_poly_mat_equal(C1, C2);
+    res = nmod_poly_mat_equal(C1, C2) && _window_test_unchanged(C2, whole);
 
     nmod_poly_mat_clear(C1);
-    nmod_poly_mat_clear(C2);
+    nmod_poly_mat_clear(whole);
     nmod_poly_mat_clear(B);
     nmod_poly_mat_clear(A);
 
@@ -135,17 +138,19 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_geometric, state)
 
     for (i = 0; i < 200 * flint_test_multiplier(); i++)
     {
-        /* the field must be large enough for a geometric progression of
-           2*len points; the bits below leave ample room */
-        const ulong bits = 16 + n_randint(state, 49);
-        const ulong prime = n_randprime(state, bits, 1);
-        const slong m = 1 + n_randint(state, 20);
-        const slong k = 1 + n_randint(state, 20);
-        const slong n = 1 + n_randint(state, 20);
-        const slong deg = n_randint(state, 40);
-        const int ragged = n_randint(state, 2);
-        const int zeros = n_randint(state, 2);
         const int alias = (int) n_randint(state, 3);
+        const slong k = n_randint(state, 21);
+        const slong m = (alias == 2) ? k : (slong) n_randint(state, 21);
+        const slong n = (alias == 1) ? k : (slong) n_randint(state, 21);
+        const slong deg = (slong) n_randint(state, 41) - 1;
+        const int ragged = (deg >= 0) && n_randint(state, 2);
+        const int zeros = n_randint(state, 2);
+        /* the field must be large enough for a geometric progression of
+           2*len points, len = 2*deg + 1: the smallest prime accepted, or
+           bits which leave ample room */
+        const ulong prime = (deg >= 0 && n_randint(state, 3) == 0)
+                            ? n_nextprime(10 * (2 * deg + 1) - 1, 1)
+                            : n_randprime(state, 16 + n_randint(state, 49), 1);
         ulong membytes = 0;
 
         flint_set_num_threads(1 + n_randint(state, 4));
@@ -157,10 +162,10 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_geometric, state)
 
         if (!_check(state, prime, m, k, n, deg, ragged, zeros, membytes, alias))
             TEST_FUNCTION_FAIL(
-                    "m = %wd, k = %wd, n = %wd, deg = %wd, bits = %wu\n"
+                    "m = %wd, k = %wd, n = %wd, deg = %wd, prime = %wu\n"
                     "ragged = %d, zeros = %d, alias = %d, membytes = %wu\n"
                     "threads = %wd\n",
-                    m, k, n, deg, bits, ragged, zeros, alias, membytes,
+                    m, k, n, deg, prime, ragged, zeros, alias, membytes,
                     flint_get_num_threads());
     }
 

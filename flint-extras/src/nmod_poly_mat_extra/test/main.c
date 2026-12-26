@@ -21,6 +21,7 @@
 #include "t-hermite_diagonal.c"
 #include "t-hermite_normal_form.c"
 #include "t-inv_series.c"
+#include "t-is_unimodular.c"
 #include "t-kernel.c"
 #include "t-linearize.c"
 #include "t-linsolve_geometric.c"
@@ -48,6 +49,7 @@
 #include "t-solve_series.c"
 #include "t-solve_series_dixon.c"
 #include "t-solve_series_high_order_lifting.c"
+#include "t-swap_permute.c"
 #include "t-mbasis.c"
 #include "t-pmbasis.c"
 #include "t-approximant_basis.c"
@@ -56,6 +58,7 @@
 #include "t-pmintbasis_geometric.c"
 #include "t-pmintbasis_geometric_auto.c"
 #include "t-interpolant_basis.c"
+#include "t-is_form.c"
 #include "t-reverse.c"
 #include "t-rand.c"
 #include "t-reduce.c"
@@ -79,6 +82,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_hnf),
     TEST_FUNCTION(nmod_poly_mat_hnf_diagonal),
     TEST_FUNCTION(nmod_poly_mat_inv_series),
+    TEST_FUNCTION(nmod_poly_mat_is_unimodular),
     TEST_FUNCTION(nmod_poly_mat_kernel),
     TEST_FUNCTION(nmod_poly_mat_linearize),
     TEST_FUNCTION(nmod_poly_mat_linsolve_geometric),
@@ -107,6 +111,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_solve_series),
     TEST_FUNCTION(nmod_poly_mat_solve_series_dixon),
     TEST_FUNCTION(nmod_poly_mat_solve_series_high_order_lifting),
+    TEST_FUNCTION(nmod_poly_mat_swap_permute),
     TEST_FUNCTION(nmod_poly_mat_pmbasis),
     TEST_FUNCTION(nmod_poly_mat_approximant_basis),
     TEST_FUNCTION(nmod_poly_mat_pmintbasis),
@@ -114,6 +119,7 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_poly_mat_pmintbasis_geometric),
     TEST_FUNCTION(nmod_poly_mat_pmintbasis_geometric_auto),
     TEST_FUNCTION(nmod_poly_mat_interpolant_basis),
+    TEST_FUNCTION(nmod_poly_mat_is_form),
     TEST_FUNCTION(nmod_poly_mat_reverse),
     TEST_FUNCTION(nmod_poly_mat_rand),
     TEST_FUNCTION(nmod_poly_mat_reduce),

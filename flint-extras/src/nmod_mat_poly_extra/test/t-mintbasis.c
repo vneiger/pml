@@ -33,7 +33,7 @@
  *   (3) the dispatcher's output is a genuine minimal interpolant basis
  *       (membership + generation, via the verifier), w.r.t. the original 
  *       (pre-call) shift -- shift is mutated in place by the construction
- *       calls. 
+ *       calls -- and the output shift is its shifted row degree.
  * 
  * Also includes an explicit, non-random d=0 case, mirroring mbasis's own
  * order 0 case (see t-mbasis_variants.c): with no points, the two variants,
@@ -51,14 +51,7 @@
 #include <flint/test_helpers.h>
 
 #include "nmod_mat_poly.h"
-#include "nmod_poly_mat_interpolant.h"
-#include "nmod_poly_mat_utils.h"
-
-
-
-#include <flint/test_helpers.h>
-
-#include "nmod_mat_poly.h"
+#include "nmod_poly_mat_forms.h"   /* row degree */
 #include "nmod_poly_mat_interpolant.h"
 #include "nmod_poly_mat_utils.h"
 
@@ -199,6 +192,14 @@ static int core_test_mintbasis(const nmod_mat_struct * E, slong m, slong n, ulon
 
         if (!nmod_poly_mat_is_interpolant_basis(out_disp_pm, pts, E, d, shift0, ROW_LOWER))
             res = 0;
+
+        /* the output shift is the shifted row degree of the output basis */
+        slong * rdeg = flint_malloc(m * sizeof(slong));
+        nmod_poly_mat_row_degree(rdeg, out_disp_pm, shift0);
+        for (slong i = 0; i < m; i++)
+            if (sh_disp[i] != rdeg[i])
+                res = 0;
+        flint_free(rdeg);
         nmod_poly_mat_clear(out_disp_pm);
     }
 
@@ -230,8 +231,8 @@ TEST_FUNCTION_START(nmod_mat_poly_mintbasis, state)
 
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
-        slong n = 1 + n_randint(state, 16);
-        slong m = 1 + n_randint(state, 16); /* any m, n */
+        slong n = n_randint(state, 17);
+        slong m = n_randint(state, 17); /* any m, n */
         slong d = n_randint(state, 150);
 
         /* Take a prime with nbits sufficiently large to ensure the existence

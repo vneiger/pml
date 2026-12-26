@@ -207,6 +207,57 @@ TEST_FUNCTION_START(nmod_poly_mat_det, state)
                     n, len, prime);
     }
 
+    /* evaluation at a geometric progression with several chunks of points,
+     * that is, n^2 (D + 1) > 2^22 */
+    {
+        const ulong prime = n_randprime(state, 20 + n_randint(state, 44), 1);
+        const slong n = 40;
+        const slong len = 100;
+
+        nmod_poly_mat_t mat;
+        nmod_poly_t det, det_lnz;
+        nmod_poly_mat_init(mat, n, n, prime);
+        nmod_poly_init(det, prime);
+        nmod_poly_init(det_lnz, prime);
+        nmod_poly_mat_rand(mat, state, len);
+
+        nmod_poly_mat_det_lnz(det_lnz, mat);
+        result = nmod_poly_mat_det_geometric(det, mat)
+                 && nmod_poly_equal(det, det_lnz);
+
+        nmod_poly_mat_clear(mat);
+        nmod_poly_clear(det);
+        nmod_poly_clear(det_lnz);
+
+        if (!result)
+            TEST_FUNCTION_FAIL("(several chunks) dim = %wd, len = %wd, p = %wu\n",
+                    n, len, prime);
+    }
+
+    /* expansion by minors, up to the largest dimension it accepts */
+    for (slong n = 10; n <= 16; n++)
+    {
+        const ulong prime = n_randprime(state, 2 + n_randint(state, 62), 1);
+
+        nmod_poly_mat_t mat;
+        nmod_poly_t det, det_correct;
+        nmod_poly_mat_init(mat, n, n, prime);
+        nmod_poly_init(det, prime);
+        nmod_poly_init(det_correct, prime);
+        nmod_poly_mat_rand(mat, state, 2);
+
+        nmod_poly_mat_det(det_correct, mat);
+        nmod_poly_mat_det_minors(det, mat);
+        result = nmod_poly_equal(det, det_correct);
+
+        nmod_poly_mat_clear(mat);
+        nmod_poly_clear(det);
+        nmod_poly_clear(det_correct);
+
+        if (!result)
+            TEST_FUNCTION_FAIL("(minors) dim = %wd, p = %wu\n", n, prime);
+    }
+
     /* characteristic matrices x I - M, with M random or structured (zero,
      * scalar, diagonal, upper triangular), and zero matrices: degree 1 with
      * identity leading coefficient, degree -1 */

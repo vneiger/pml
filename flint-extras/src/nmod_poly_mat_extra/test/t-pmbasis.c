@@ -17,26 +17,30 @@
 #include "nmod_poly_mat_extra/impl.h"  /* for _nmod_poly_mat_pmbasis */
 
 #include "testing_collection.h"
+#include "window_test_utils.h"
 
 #define _TEST_VERBOSE_ 0
 
-// test one given input for pmbasis
+// test one given input for pmbasis; the outputs are windows of larger matrices
+// for odd orders
 int core_test_pmbasis(nmod_poly_mat_t mat, slong order, slong * shift)
 {
     int res = 1;
 
     const slong rdim = mat->r;
-    nmod_poly_mat_t appbas;
+    const int border = order % 2;
+    nmod_poly_mat_t appbas, whole;
 
     slong cshift[rdim];
     for (slong i = 0; i < rdim; i++)
         cshift[i] = shift[i];
 
-    nmod_poly_mat_init(appbas, rdim, rdim, mat->modulus);
+    _window_test_init(appbas, whole, rdim, rdim, mat->modulus, border);
     nmod_poly_mat_pmbasis(appbas, cshift, mat, order);
 
     // testing correctness of nmod_poly_mat_pmbasis
-    if (!nmod_poly_mat_is_approximant_basis(appbas, mat, order, shift, ROW_LOWER))
+    if (!_window_test_unchanged(appbas, whole)
+        || !nmod_poly_mat_is_approximant_basis(appbas, mat, order, shift, ROW_LOWER))
     {
         res = 0;
         if (0)  /* kept in case for debug */
@@ -69,9 +73,9 @@ int core_test_pmbasis(nmod_poly_mat_t mat, slong order, slong * shift)
     {
         const slong thres = 4 + order % 13;
         slong sh_m[rdim], sh_r[rdim];
-        nmod_poly_mat_t app_m, app_r;
-        nmod_poly_mat_init(app_m, rdim, rdim, mat->modulus);
-        nmod_poly_mat_init(app_r, rdim, rdim, mat->modulus);
+        nmod_poly_mat_t app_m, app_r, whole_m, whole_r;
+        _window_test_init(app_m, whole_m, rdim, rdim, mat->modulus, border);
+        _window_test_init(app_r, whole_r, rdim, rdim, mat->modulus, border);
         for (slong i = 0; i < rdim; i++)
             sh_m[i] = sh_r[i] = shift[i];
         nmod_poly_mat_mbasis(app_m, sh_m, mat, order);
@@ -90,11 +94,13 @@ int core_test_pmbasis(nmod_poly_mat_t mat, slong order, slong * shift)
                 res = 0;
         if (res && !nmod_poly_mat_is_approximant_basis(app_r, mat, order, shift, ROW_LOWER))
             res = 0;
-        nmod_poly_mat_clear(app_m);
-        nmod_poly_mat_clear(app_r);
+        if (!_window_test_unchanged(app_m, whole_m) || !_window_test_unchanged(app_r, whole_r))
+            res = 0;
+        nmod_poly_mat_clear(whole_m);
+        nmod_poly_mat_clear(whole_r);
     }
 
-    nmod_poly_mat_clear(appbas);
+    nmod_poly_mat_clear(whole);
 
     return res;
 }
@@ -104,9 +110,9 @@ int one_test_pmbasis(slong prime, slong rdim, slong cdim, slong order, slong len
 {
     int res;
 
-    // random matrix
-    nmod_poly_mat_t mat;
-    nmod_poly_mat_init(mat, rdim, cdim, prime);
+    // random matrix, sometimes a window of a larger one
+    nmod_poly_mat_t mat, whole;
+    _window_test_init(mat, whole, rdim, cdim, prime, order % 3 == 0);
     nmod_poly_mat_randtest(mat, state, len);
 
     slong * shift = flint_malloc(rdim * sizeof(slong));
@@ -135,7 +141,7 @@ int one_test_pmbasis(slong prime, slong rdim, slong cdim, slong order, slong len
     _test_collection_shift_rplateau(shift, rdim, order);
     res = res && core_test_pmbasis(mat, order, shift);
 
-    nmod_poly_mat_clear(mat);
+    nmod_poly_mat_clear(whole);
     flint_free(shift);
 
     return res;

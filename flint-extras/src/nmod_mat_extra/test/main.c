@@ -18,6 +18,7 @@
 #include "t-krylov_mosaic_companion.c"
 #include "t-krylov_elim.c"
 #include "t-krylov_elim_coeffs.c"
+#include "t-krylov_exceptions.c"
 #include "t-mulmat.c"
 #include "t-multi_krylov.c"
 #include "t-multi_krylov_structured.c"
@@ -34,6 +35,8 @@ test_struct tests[] =
     TEST_FUNCTION(nmod_mat_krylov_mosaic_companion),
     TEST_FUNCTION(nmod_mat_krylov_elim),
     TEST_FUNCTION(nmod_mat_krylov_elim_coeffs),
+    TEST_FUNCTION(nmod_mat_krylov_exceptions),
+    TEST_FUNCTION(nmod_mat_multi_krylov_exceptions),
     TEST_FUNCTION(nmod_mat_mulmat),
     TEST_FUNCTION(nmod_mat_mulmat_probably_commute),
     TEST_FUNCTION(nmod_mat_mulmat_lazy),

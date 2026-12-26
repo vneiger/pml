@@ -29,6 +29,7 @@
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_interpolant.h"
 #include "nmod_poly_mat_extra/impl.h"  /* for _nmod_poly_mat_pmbasis, _pmintbasis */
+#include "window_test_utils.h"
 
 /* P is the identity and sh = sh0 */
 static int
@@ -64,10 +65,11 @@ TEST_FUNCTION_START(nmod_poly_mat_relation_basis_no_condition, state)
         const ulong p = n_randprime(state, 2 + n_randint(state, 63), 1);
         const slong thres = 1 + n_randint(state, 16);
 
-        nmod_poly_mat_t F, P;
-        nmod_poly_mat_init(F, m, n, p);
+        /* input and output: sometimes windows of larger matrices */
+        nmod_poly_mat_t F, P, wholeF, wholeP;
+        _window_test_init(F, wholeF, m, n, p, n_randint(state, 3) == 0);
         nmod_poly_mat_randtest(F, state, 1 + n_randint(state, 20));
-        nmod_poly_mat_init(P, m, m, p);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
 
         slong * sh0 = flint_malloc(m * sizeof(slong));
         slong * sh = flint_malloc(m * sizeof(slong));
@@ -178,8 +180,11 @@ TEST_FUNCTION_START(nmod_poly_mat_relation_basis_no_condition, state)
         flint_free(orders);
         flint_free(sh);
         flint_free(sh0);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(F);
+
+        if (!_window_test_unchanged(F, wholeF) || !_window_test_unchanged(P, wholeP))
+            TEST_FUNCTION_FAIL("entries outside of a window: m = %wd, n = %wd, order = %wd\n", m, n, order);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeF);
     }
 
     /* general interface in Popov form: columns of order 0 put no condition,

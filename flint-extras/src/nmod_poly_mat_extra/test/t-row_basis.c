@@ -324,6 +324,25 @@ TEST_FUNCTION_START(nmod_poly_mat_row_basis, state)
         nmod_poly_mat_init(rbas, n, n, prime);
         nmod_poly_mat_init(lfac, m, n, prime);
         _rbtest_rand_input(A, len, state);
+        if (n_randint(state, 2))
+        {
+            /* multiply all rows but the last one by x, and the last one by 1 +
+             * x^e with e larger than the degrees: it is in the last block, and
+             * usually not in the row space of the other rows */
+            for (slong ii = 0; ii < m; ii++)
+                for (slong jj = 0; jj < n; jj++)
+                {
+                    nmod_poly_struct * f = nmod_poly_mat_entry(A, ii, jj);
+                    nmod_poly_t t;
+                    nmod_poly_init(t, prime);
+                    nmod_poly_shift_left(t, f, (ii < m - 1) ? 1 : 10 * len + 10);
+                    if (ii < m - 1)
+                        nmod_poly_swap(f, t);
+                    else
+                        nmod_poly_add(f, f, t);
+                    nmod_poly_clear(t);
+                }
+        }
 
         slong * s = flint_malloc(m * sizeof(slong));
         nmod_poly_mat_row_degree_zero(s, A, NULL);

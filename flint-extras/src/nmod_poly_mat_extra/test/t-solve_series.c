@@ -18,6 +18,7 @@
 
 #include "nmod_poly_mat_linsolve.h"
 #include "nmod_poly_mat_utils.h"
+#include "window_test_utils.h"
 
 /* Tests nmod_poly_mat_solve_series, _nmod_poly_mat_solve_series (with a
  * random method), nmod_poly_mat_solve_series_basecase and
@@ -126,11 +127,13 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
         const int precomp = (int) n_randint(state, 3) - 1;
         const int method = (int) n_randint(state, 5) - 1;
 
-        nmod_poly_mat_t A, B, X, Y, Z;
+        nmod_poly_mat_t A, B, X, Y, Z, whole;
         nmod_poly_mat_init(A, m, m, prime);
         nmod_poly_mat_init(B, n, m, prime);
         nmod_poly_mat_init(X, n, m, prime);
-        nmod_poly_mat_init(Y, n, m, prime);
+        /* Y is a window: aliasing must work for matrices which do not own
+         * their entries */
+        _window_test_init(Y, whole, n, m, prime, 1);
         nmod_poly_mat_init(Z, n, m, prime);
         _sstest_rand(A, lenA, rk0, full, state);
         nmod_poly_mat_randtest(B, state, lenB);
@@ -169,14 +172,14 @@ TEST_FUNCTION_START(nmod_poly_mat_solve_series, state)
                      && nmod_poly_mat_equal(Y, expected ? X : A);
         }
 
-        if (!result)
+        if (!result || !_window_test_unchanged(Y, whole))
             TEST_FUNCTION_FAIL("prime = %wu, m = %wd, n = %wd, lenA = %wd, lenB = %wd, prec = %wd, rk0 = %wd, full = %d, which = %d, base = %wd, precomp = %d, method = %d\n",
                                prime, m, n, lenA, lenB, prec, rk0, full, which, base, precomp, method);
 
         nmod_poly_mat_clear(A);
         nmod_poly_mat_clear(B);
         nmod_poly_mat_clear(X);
-        nmod_poly_mat_clear(Y);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(Z);
     }
 

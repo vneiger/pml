@@ -51,7 +51,9 @@
 #include "nmod_poly_mat_extra/impl.h"
 #include "testing_collection.h"
 #include "interpolant_test_utils.h"
+#include "window_test_utils.h"
 
+/* the output is a window of a larger matrix when d is odd */
 static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, flint_rand_t state)
 {
     /* r must have sufficient multiplicative order: none of the first d
@@ -78,8 +80,8 @@ static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, fl
 
     ulong * pts = flint_malloc(FLINT_MAX(d, 1) * sizeof(ulong));
 
-    nmod_poly_mat_t intbas_geo, intbas_gen;
-    nmod_poly_mat_init(intbas_geo, m, m, p);
+    nmod_poly_mat_t intbas_geo, intbas_gen, whole;
+    _window_test_init(intbas_geo, whole, m, m, p, d % 2);
     nmod_poly_mat_init(intbas_gen, m, m, p);
 
     nmod_poly_mat_pmintbasis_geometric(intbas_geo, shift_geo, pts, E, r, d);
@@ -113,7 +115,10 @@ static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, fl
                 res = 0;
     }
 
-    nmod_poly_mat_clear(intbas_geo);
+    if (!_window_test_unchanged(intbas_geo, whole))
+        res = 0;
+
+    nmod_poly_mat_clear(whole);
     nmod_poly_mat_clear(intbas_gen);
     free_array(E, d);
     flint_free(pts);

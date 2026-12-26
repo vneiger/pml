@@ -30,6 +30,7 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_interpolant.h"
+#include "window_test_utils.h"
 
 
 
@@ -54,14 +55,16 @@ static int core_test_pmintbasis_geometric_auto(slong m, slong n, slong d, ulong 
 
     ulong * pts = flint_malloc(FLINT_MAX(d, 1) * sizeof(ulong));
 
-    nmod_poly_mat_t intbas_auto, intbas_gen;
-    nmod_poly_mat_init(intbas_auto, m, m, p);
+    /* the output is sometimes a window of a larger matrix */
+    nmod_poly_mat_t intbas_auto, intbas_gen, whole;
+    _window_test_init(intbas_auto, whole, m, m, p, n_randint(state, 3) == 0);
     nmod_poly_mat_init(intbas_gen, m, m, p);
 
     nmod_poly_mat_pmintbasis_geometric_auto(intbas_auto, shift_auto, pts, E, d);
     nmod_poly_mat_pmintbasis(intbas_gen, shift_gen, pts, E, d);
 
-    int res = nmod_poly_mat_equal(intbas_auto, intbas_gen);
+    int res = nmod_poly_mat_equal(intbas_auto, intbas_gen)
+              && _window_test_unchanged(intbas_auto, whole);
     for (slong i = 0; i < m; i++)
         if (shift_auto[i] != shift_gen[i])
             res = 0;
@@ -71,7 +74,7 @@ static int core_test_pmintbasis_geometric_auto(slong m, slong n, slong d, ulong 
     if (res && !nmod_poly_mat_is_interpolant_basis(intbas_auto, pts, E, d, shift0, ROW_LOWER))
         res = 0;
 
-    nmod_poly_mat_clear(intbas_auto);
+    nmod_poly_mat_clear(whole);
     nmod_poly_mat_clear(intbas_gen);
     free_array(E, d);
     flint_free(pts);

@@ -14,12 +14,12 @@
 
 #include "nmod_vec_extra.h"
 #include "fmpz_extra.h"
+#include "moduli_test_utils.h"
 
 /*--------------------------------------------------------------*/
 /* creates and deletes a multimod                               */
-/* uses num_primes of size n_bits                               */
-/* reduces 100 random integer modulo all primes                 */
-/* input initially reduced modulo the product of primes         */
+/* uses num_primes of size n_bits (0: of 29 and of 60 bits)     */
+/* reduces a random integer modulo all primes                   */
 /*--------------------------------------------------------------*/
 int check_fmpz_multimod_naive_reduce(ulong num_primes, ulong n_bits, flint_rand_t state)
 {
@@ -28,13 +28,13 @@ int check_fmpz_multimod_naive_reduce(ulong num_primes, ulong n_bits, flint_rand_
 
     primes = _nmod_vec_init(num_primes);
     residues = _nmod_vec_init(num_primes);
-    nmod_vec_primes(primes, num_primes, n_bits);
+    _moduli_test_primes(primes, num_primes, n_bits, state);
     fmpz_multimod_naive_init(mmod, primes, num_primes);
 
     fmpz_t A;
     fmpz_init(A);
 
-    fmpz_randtest(A, state, fmpz_bits(mmod->prod) - 1);
+    _moduli_test_integer(A, mmod->prod, state);
     fmpz_multimod_naive_reduce(residues, A, mmod);
 
     ulong res = 1;
@@ -82,6 +82,9 @@ TEST_FUNCTION_START(fmpz_multimod_naive_reduce, state)
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 50\n", num_primes);
         result = check_fmpz_multimod_naive_reduce(num_primes, 29, state);
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29\n", num_primes);
+        /* moduli of 29 and of 60 bits */
+        result = check_fmpz_multimod_naive_reduce(num_primes, 0, state);
+        if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29 and 60\n", num_primes);
     }
 
     TEST_FUNCTION_END(state);

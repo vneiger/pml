@@ -93,6 +93,46 @@ static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift, in
     return res;
 }
 
+/* the interface without shift and pivot index: the shift is then the row
+ * degree (left kernel) or column degree (right kernel) of mat */
+static int _test_kernel_null_shift(const nmod_poly_mat_t mat)
+{
+    int res = 1;
+    const orientation_t orients[4] = {ROW_LOWER, ROW_UPPER, COL_LOWER, COL_UPPER};
+
+    for (int o = 0; o < 4 && res; o++)
+    {
+        const orientation_t orient = orients[o];
+        const int left = (orient == ROW_LOWER || orient == ROW_UPPER);
+        const slong dim = left ? mat->r : mat->c;
+        nmod_poly_mat_t ker, kernz;
+        slong * shift = FLINT_ARRAY_ALLOC(FLINT_MAX(dim, 1), slong);
+
+        nmod_poly_mat_init(ker, dim, dim, mat->modulus);
+        const slong nullity = nmod_poly_mat_kernel(ker, NULL, NULL, mat, ORD_WEAK_POPOV, orient);
+        if (left)
+        {
+            nmod_poly_mat_row_degree_zero(shift, mat, NULL);
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, dim);
+        }
+        else
+        {
+            nmod_poly_mat_column_degree_zero(shift, mat, NULL);
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, dim, nullity);
+        }
+        res = nmod_poly_mat_is_kernel(kernz, shift, mat, ORD_WEAK_POPOV, orient);
+
+        if (!res)
+            flint_printf("(kernel, NULL shift, orient = %d) -- rdim = %wd, cdim = %wd, length = %wd, p = %wu\n",
+                         orient, mat->r, mat->c, nmod_poly_mat_degree(mat), mat->modulus);
+
+        nmod_poly_mat_window_clear(kernz);
+        nmod_poly_mat_clear(ker);
+        flint_free(shift);
+    }
+    return res;
+}
+
 /* test one given input for kernel */
 /* note: length of shift should be at least max(mat->r, mat->c) */
 int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
@@ -435,6 +475,8 @@ int one_test_kernel(slong prime, slong rdim, slong cdim, slong len, flint_rand_t
     _test_collection_shift_shuffle(shift, maxdim, state);
     res = res && core_test_kernel(mat, shift);
 
+    res = res && _test_kernel_null_shift(mat);
+
     /** disabling tests that take too long currently
     const slong degdet = FLINT_MAX(rdim, cdim) * len;
 
@@ -484,6 +526,8 @@ int _test_kernel_rdeg_and_usual_shifts(nmod_poly_mat_t mat, flint_rand_t state)
 
     _test_collection_shift_shuffle(shift, maxdim, state);
     res = res && core_test_kernel(mat, shift);
+
+    res = res && _test_kernel_null_shift(mat);
 
     flint_free(shift);
     return res;
@@ -934,6 +978,17 @@ TEST_FUNCTION_START(nmod_poly_mat_kernel, state)
             if (!result)
                 TEST_FUNCTION_FAIL("prime = %wu, rdim = %wu, cdim = %wu, len = %wu\n",
                                    prime, rdim, cdim, len);
+
+            /* no row or no column */
+            if (i % 10 == 0)
+            {
+                result = one_test_kernel(prime, (i % 20) ? rdim : 0, (i % 20) ? 0 : cdim, len, state)
+                         && one_test_kernel(prime, 0, 0, len, state);
+
+                if (!result)
+                    TEST_FUNCTION_FAIL("(empty) prime = %wu, rdim = %wu, cdim = %wu\n",
+                                       prime, rdim, cdim);
+            }
 
             /* a few rows of much larger degree */
             const ulong ulen = 1 + n_randint(state, 10);
