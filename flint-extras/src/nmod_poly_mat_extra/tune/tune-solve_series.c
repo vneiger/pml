@@ -24,9 +24,12 @@
  *    within 0.5% of it. There are two factors, each fitted on its own moduli:
  *    NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR_FFT on the FFT prime (a single
  *    transform), NMOD_POLY_MAT_SOLVE_SERIES_DIXON_FACTOR on the others;
- * 3. a check on other degrees, at the precisions m d + 1 and 2 m d + 1 of
- *    nmod_poly_mat_linsolve_via_series: a new factor is kept only if it
- *    is not slower there than the build value.
+ * 3. a check on other degrees, at two values of prec n / (m d) between the
+ *    build value and the new factor, where the two choose different methods:
+ *    the new factor is kept only if it is not slower there.
+ *
+ * The rule reads other knobs for prec <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR
+ * (d + 1): these precisions are left out of steps 2 and 3.
  *
  * The inputs are past the default bounds of the basecase in
  * _nmod_poly_mat_solve_series_choice (at most 96, for m <= 8 with IFMA, when
@@ -330,6 +333,8 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
             pml_tune_timing_struct t[2];
             double best;
 
+            if (prec <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR * (d + 1))
+                continue;
             pml_tune_time_interleaved(t, 2, fn, args, opt->budget);
             best = FLINT_MIN(t[0].time, t[1].time);
             pml_tune_csv(opt, "factor,%s,%ld,%ld,%ld,%ld,divconquer,%.6g,%.3g", plabel[ip],
@@ -391,18 +396,19 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
                 (long) fac_count_p[ip]);
     }
 
-    /* 3. check on other degrees at the precisions of linsolve_via_series,
-       build value against the candidate */
+    /* 3. check on other degrees between the build value and the candidate */
     for (ip = 0; ip < np; ip++)
     for (im = 0; im < nm; im++)
     {
         const slong m = dims[im], n = 1;
         const slong d = 3 * _ss_degree(m, level, 0) / 2;   /* not in the grid */
-        const slong precs[2] = { m * d + 1, 2 * m * d + 1 };
+        const double c0 = kfac[fft[ip]]->build_value, c1 = cand[fac_best[fft[ip]]];
+        const slong precs[2] = { (slong) ceil((2 * c0 + c1) / 3 * m * d),
+                                 (slong) ceil((c0 + 2 * c1) / 3 * m * d) };
         nmod_poly_mat_t A, B, X;
 
         f = fft[ip];
-        if (fac_count[f] == 0)
+        if (fac_count[f] == 0 || c0 == c1)
             continue;
         nmod_poly_mat_init(A, m, m, primes[ip]);
         nmod_poly_mat_init(B, n, m, primes[ip]);
@@ -418,18 +424,20 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
             pml_tune_timing_struct t[2];
             double w = pml_tune_wtime(), best;
 
+            if (prec <= NMOD_POLY_MAT_SOLVE_SERIES_NEAR * (d + 1))
+                continue;
             _ss_run_divconquer(&a);
             w = pml_tune_wtime() - w;
             if (w * 2 * 4 > cap)
-                break;
+                continue;
             pml_tune_time_interleaved(t, 2, fn, args, opt->budget);
             best = FLINT_MIN(t[0].time, t[1].time);
             pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,divconquer,%.6g,%.3g", plabel[ip],
                          (long) m, (long) d, (long) n, (long) prec, t[0].time, t[0].faults);
             pml_tune_csv(opt, "check,%s,%ld,%ld,%ld,%ld,dixon,%.6g,%.3g", plabel[ip],
                          (long) m, (long) d, (long) n, (long) prec, t[1].time, t[1].faults);
-            chk_old[f] += log(((r <= kfac[f]->build_value) ? t[0].time : t[1].time) / best);
-            chk_new[f] += log(((r <= cand[fac_best[f]]) ? t[0].time : t[1].time) / best);
+            chk_old[f] += log(((r <= c0) ? t[0].time : t[1].time) / best);
+            chk_new[f] += log(((r <= c1) ? t[0].time : t[1].time) / best);
             chk_count[f]++;
         }
         nmod_poly_mat_clear(A); nmod_poly_mat_clear(B); nmod_poly_mat_clear(X);
@@ -442,13 +450,20 @@ static void tune_solve_series(const pml_tune_options_struct * opt)
 
         if (fac_count[f] == 0)
             continue;
-        if (chk_count[f] == 0 || chk_new[f] <= chk_old[f] + 1e-12)
+        if (c == kfac[f]->build_value)
+        {
+            pml_knob_set(kfac[f], c);
+            fprintf(stderr, "  %s: %g (build value)\n", name, c);
+        }
+        else if (chk_count[f] == 0)
+            fprintf(stderr, "  %s: build value kept (no other input to check %g)\n",
+                    name, c);
+        else if (chk_new[f] <= chk_old[f] + 1e-12)
         {
             pml_knob_set(kfac[f], c);
             fprintf(stderr, "  %s: %g (check on %ld other inputs: %.3f of the best, "
                             "build value %.3f)\n", name, c, (long) chk_count[f],
-                    chk_count[f] ? exp(chk_new[f] / chk_count[f]) : 1.0,
-                    chk_count[f] ? exp(chk_old[f] / chk_count[f]) : 1.0);
+                    exp(chk_new[f] / chk_count[f]), exp(chk_old[f] / chk_count[f]));
         }
         else
             fprintf(stderr, "  %s: build value kept (check on %ld other inputs: "

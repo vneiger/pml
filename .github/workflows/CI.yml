@@ -260,6 +260,78 @@ jobs:
         run: cd flint-extras && echo "FLINT_TEST_MULTIPLIER = $FLINT_TEST_MULTIPLIER" && $MAKE check
 
   ##############################################################################
+  # ubuntu 24.04, gcc, flint dev, tuning build, with and without AVX2
+  ##############################################################################
+  ubuntu-gcc-tune:
+    name: Ubuntu 24.04, GCC, FLINT dev, tuning build, ${{ matrix.isa }} (x1)
+
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x86-64-v3: AVX2 but no AVX512, FLINT has its fft_small module
+          - isa: "AVX2"
+            build: "x86_64v3-pc-linux-gnu"
+          # baseline x86-64: FLINT has no fft_small, PML no machine vectors
+          - isa: "no AVX2"
+            build: "x86_64-pc-linux-gnu"
+
+    env:
+      CC: "gcc"
+      TESTCOEFF: "1"
+
+    steps:
+      - name: "Rescale multiplier"
+        run: echo "FLINT_TEST_MULTIPLIER=$(echo "${TESTCOEFF} * ${GLOBAL_MULTIPLIER}" | bc)" >> $GITHUB_ENV
+
+      - uses: actions/checkout@v6
+
+      - name: "Setup"
+        run: |
+          sudo apt-get install -y \
+            libgmp-dev \
+            libmpfr-dev \
+            autoconf \
+            libtool-bin
+
+          # Check versions
+          gcc --version
+          make --version
+          autoconf --version
+          libtool --version
+          echo "MAKE=make -j$(expr $(nproc) + 1) --output-sync=target" >> $GITHUB_ENV
+
+      - name: "Install FLINT dev version"
+        run: |
+          git clone --depth=1 https://github.com/flintlib/flint.git
+          cd flint
+          ./bootstrap.sh
+          ./configure CC=${CC} --build=${{ matrix.build }} --disable-debug
+          $MAKE
+          sudo make install
+          sudo ldconfig
+
+      - name: "Configure"
+        run: |
+          cd flint-extras
+          ./bootstrap.sh
+          ./configure \
+            CC=${CC} \
+            --build=${{ matrix.build }}
+
+      # the tuning build of the library, and the tuners (not run)
+      - name: "Compile tuners"
+        run: |
+          cd flint-extras
+          $MAKE tune-info
+
+      # the tests with the thresholds at extreme and random values
+      - name: "Check"
+        run: cd flint-extras && echo "FLINT_TEST_MULTIPLIER = $FLINT_TEST_MULTIPLIER" && $MAKE check-tune
+
+  ##############################################################################
   # macos 15, clang, FLINT dev
   ##############################################################################
   macos-15-clang-flintdev:
@@ -366,7 +438,7 @@ jobs:
           cd flint
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug
@@ -378,7 +450,7 @@ jobs:
           cd flint-extras
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug
@@ -439,7 +511,7 @@ jobs:
           cd flint
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug
@@ -451,7 +523,7 @@ jobs:
           cd flint-extras
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug
@@ -512,7 +584,7 @@ jobs:
           cd flint
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug
@@ -524,7 +596,7 @@ jobs:
           cd flint-extras
           ./bootstrap.sh
           ./configure \
-            CC=$(CC) \
+            CC=clang \
             --with-gmp=$(brew --prefix) \
             --with-mpfr=$(brew --prefix) \
             --disable-debug

@@ -48,6 +48,7 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_interpolant.h"
+#include "nmod_poly_mat_extra/impl.h"
 #include "testing_collection.h"
 #include "interpolant_test_utils.h"
 
@@ -264,11 +265,12 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric, state)
         {
             const ulong p = n_randprime(state, shapes[k][0], 1);
             result = block_test_pmintbasis_geometric(shapes[k][1], shapes[k][2], shapes[k][3], p, state);
-#ifndef PML_TUNE_BUILD
+#if !defined(PML_TUNE_BUILD) && !defined(NMOD_POLY_MAT_EXTRA_TUNE_PARAMS_H)
             if (result != 1)
 #else
-            /* in make check-tune the knobs of the rule take other values:
-               only a wrong result is an error */
+            /* in make check-tune, and after make tune (tune/params.h), the
+               knobs of the rule take other values: only a wrong result is an
+               error */
             if (result == 0)
 #endif
                 TEST_FUNCTION_FAIL("residual by blocks (%s): m = %wd, n = %wd, d = %wd, p = %wu\n",

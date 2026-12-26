@@ -16,8 +16,11 @@
 
 #include <flint/flint.h>
 
-#include "config.h"
-#include "pml-config.h"
+#ifdef BUILDING_PML
+# include "config.h"
+#else
+# include "pml-config.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {

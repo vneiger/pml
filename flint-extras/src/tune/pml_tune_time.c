@@ -229,17 +229,11 @@ ulong pml_tune_prime(int bits)
     return p;
 }
 
-/* c 2^k + 1 with k as large as possible, below 2^50: the size of the primes
-   of fft_small, with many roots of unity of order a power of 2 */
+/* the size of the primes of fft_small, with many roots of unity of order a
+   power of 2 */
 ulong pml_tune_fft_prime(void)
 {
-    int k;
-    ulong c;
-    for (k = 44; k >= 30; k--)
-        for (c = (UWORD(1) << (50 - k)) - 1; c >= 1; c -= 2)
-            if (n_is_prime((c << k) + 1))
-                return (c << k) + 1;
-    return pml_tune_prime(50);
+    return UWORD(1108307720798209);     /* 63 * 2^44 + 1 */
 }
 
 void pml_tune_csv(const pml_tune_options_struct * opt, const char * fmt, ...)

@@ -1594,6 +1594,12 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
     including the moduli with a direct (single-prime) transform; to be
     retuned per machine.
 */
+
+#endif  /* PML_HAVE_MACHINE_VECTORS */
+
+/* The defaults are outside the #if: the table of src/tune/pml_tune.c needs
+   them without machine vectors too. */
+
 #ifndef NMOD_POLY_MAT_WRAP_MIN_N
 # define NMOD_POLY_MAT_WRAP_MIN_N 16
 #endif
@@ -1631,6 +1637,8 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
 #ifndef NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW
 # define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW PML_FAMILY_DEFAULT(1, 4, 4)
 #endif
+
+#if PML_HAVE_MACHINE_VECTORS
 
 static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
                                              slong lenQ, slong lenB, slong N,
@@ -2288,11 +2296,6 @@ static inline void _sd_fft_run(void (* func)(void *), void * W, size_t size,
 # define NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM PML_FAMILY_DEFAULT(32, 64, 128)
 #endif
 
-#if PML_HAVE_MACHINE_VECTORS
-
-#include <flint/ulong_extras.h>      /* for n_is_prime */
-#include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
-
 /* Small dimensions: FLINT's nmod_poly_mat_mul rather than the routines of
    nmod_poly_mat_multiply (prefix NMOD_POLY_MAT_MUL_) or of
    _nmod_poly_mat_mulmid (NMOD_POLY_MAT_MULMID_), for m x k times k x n with
@@ -2352,6 +2355,11 @@ static inline void _sd_fft_run(void (* func)(void *), void * W, size_t size,
 #ifndef NMOD_POLY_MAT_MULMID_K4_SMALL_LEN
 # define NMOD_POLY_MAT_MULMID_K4_SMALL_LEN PML_FAMILY_DEFAULT(32, 16, 16)
 #endif
+
+#if PML_HAVE_MACHINE_VECTORS
+
+#include <flint/ulong_extras.h>      /* for n_is_prime */
+#include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
 
 #define _PML_SMALL_LEN(t, kind)                                         \
     (((const slong []) { NMOD_POLY_MAT_##t##_K0_SMALL_LEN,              \

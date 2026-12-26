@@ -357,7 +357,8 @@ void pml_tune_rule(const pml_tune_rule_struct * R, const pml_tune_options_struct
             fprintf(stderr, "\n    other inputs: %.3f of the build rule (%ld inputs): %s\n",
                     exp(chk / ndiff), (long) ndiff, keep ? "kept" : "dropped");
         else
-            fprintf(stderr, "\n    dropped (gain below 0.5%%)\n");
+            fprintf(stderr, "\n    dropped (%s)\n", (exp(gain / D->num) >= 1.005)
+                    ? "no other input differs" : "gain below 0.5%");
     }
     for (c = 0; c < nk; c++)
         pml_tune_csv(opt, "%s,knob,%s,build,%g,fitted,%g,%s", R->name, knob[c]->name,

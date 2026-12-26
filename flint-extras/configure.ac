@@ -150,7 +150,7 @@ esac],
 enable_avx2="no")
 
 AC_ARG_ENABLE(avx512,
-[AS_HELP_STRING([--enable-avx512],[Enable AVX512 instructions, implies --enable-avx2 [default=no]])],
+[AS_HELP_STRING([--enable-avx512],[Enable AVX512F and AVX512DQ instructions, implies --enable-avx2; the AVX512 code of PML needs more extensions: use -march in CFLAGS instead [default=no]])],
 [case $enableval in
 yes|no) ;;
 *) AC_MSG_ERROR([Bad value $enableval for --enable-avx512. Need yes or no.])
@@ -930,8 +930,8 @@ the compiler flags for PML do not enable AVX2:
 PML must be compiled for the same instruction set as FLINT. Use the -march
 option found in the CFLAGS of FLINT's Makefile, for example
     ./configure CFLAGS="-O3 -march=native"
-on the machine FLINT was configured for, or use --enable-avx2 (--enable-avx512
-if FLINT was built with AVX512).])
+on the machine FLINT was configured for, or use --enable-avx2. For the AVX512
+code of PML, use -march: it needs more extensions than --enable-avx512 enables.])
     fi
 
     if test "$pml_flint_avx2" = "no" && test "$pml_cflags_avx2" = "yes";
@@ -940,6 +940,21 @@ if FLINT was built with AVX512).])
 without AVX2 (it has no fft_small module): the vectorized code of PML will be
 disabled. To use it, rebuild FLINT for the same instruction set as PML.])
     fi
+fi
+
+if test "$enable_avx512" = "yes";
+then
+    AC_MSG_CHECKING([whether the AVX512 code of PML is enabled])
+    dnl the conditions of PML_HAVE_AVX512 in src/pml.h.in
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <flint/flint.h>
+#if !(defined(FLINT_HAVE_FFT_SMALL) && defined(__AVX512F__) \
+      && defined(__AVX512DQ__) && defined(__AVX512IFMA__) \
+      && defined(__AVX512BW__) && defined(__AVX512VL__) \
+      && defined(__AVX512CD__) && defined(__AVX512VNNI__))
+#error AVX512 code of PML disabled
+#endif]],[])],
+        [pml_avx512="yes"],[pml_avx512="no"])
+    AC_MSG_RESULT([$pml_avx512])
 fi
 
 ###############################################################################
@@ -1015,6 +1030,15 @@ else AC_SUBST(IS_OUT_OF_TREE,1) fi
 
 AC_CONFIG_FILES([Makefile pml.pc src/pml.h])
 AC_OUTPUT
+
+if test "$enable_avx512" = "yes" && test "$pml_avx512" = "no";
+then
+    AC_MSG_WARN([--enable-avx512 was given, but the AVX512 code of PML is disabled:
+it needs a FLINT built with AVX2 (fft_small module), and the extensions F, DQ,
+BW, VL, CD, IFMA and VNNI of AVX512, of which --enable-avx512 only enables the
+first two. On a processor which has them, use -march, for example
+    ./configure CFLAGS="-O3 -march=native"])
+fi
 
 dnl Shorten the original help message
 m4_cleardivert([HELP_BEGIN])dnl
