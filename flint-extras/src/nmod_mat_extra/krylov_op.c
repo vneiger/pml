@@ -12,11 +12,34 @@
 
 #include <string.h>
 #include <flint/long_extras.h>
-#include <flint/ulong_extras.h>
 #include <flint/nmod.h>
 #include <flint/nmod_vec.h>
 #include <flint/nmod_mat.h>
 #include "nmod_mat_extra/krylov_impl.h"
+
+/* the kind, the modulus, and the default values of the fields which are not
+   used by all the kinds (D and mpdeg are set by the caller) */
+static void
+_krylov_op_init_default(_nmod_mat_krylov_op_struct * op, int kind, nmod_t mod)
+{
+    op->kind = kind;
+    op->mod = mod;
+    op->M = NULL;
+    op->logpow = 0;
+    op->powruns = 0;
+    op->predict = 1;
+    op->nblocks = 0;
+    op->eig = NULL;
+    op->off = NULL;
+    op->R = NULL;
+    op->top = op->upos = op->usrc = NULL;
+    op->trow = NULL;
+    op->lazy = NULL;
+    op->prepare = NULL;
+    op->lazyvar = 0;
+    op->nruns = 0;
+    op->run = NULL;
+}
 
 void
 _nmod_mat_krylov_op_init_dense(_nmod_mat_krylov_op_t op, const nmod_mat_t M)
@@ -24,25 +47,11 @@ _nmod_mat_krylov_op_init_dense(_nmod_mat_krylov_op_t op, const nmod_mat_t M)
     if (M->r != M->c)
         flint_throw(FLINT_ERROR, "nmod_mat_krylov: M must be square\n");
 
-    op->kind = _NMOD_MAT_KRYLOV_DENSE;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_DENSE, M->mod);
     op->D = M->r;
-    op->mod = M->mod;
     op->M = M;
     op->logpow = -1;
-    op->powruns = 0;
     op->mpdeg = M->r;
-    op->predict = 1;
-    op->nblocks = 0;
-    op->eig = NULL;
-    op->off = NULL;
-    op->R = NULL;
-    op->top = op->upos = op->usrc = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
 }
 
 /* (eigenvalue, block size) */
@@ -112,25 +121,13 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
         const slong * sizes, slong nblocks, nmod_t mod)
 {
     slong b;
-    int all_zero = 1, all_one = 1;
+    int all_one = 1;
 
     if (nblocks < 0)
         flint_throw(FLINT_ERROR,
             "nmod_mat_krylov: the number of Jordan blocks must be nonnegative\n");
 
-    op->mod = mod;
-    op->M = NULL;
-    op->R = NULL;
-    op->top = op->upos = op->usrc = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_SHIFT, mod);
     op->nblocks = nblocks;
     op->off = flint_malloc((nblocks + 1) * sizeof(slong));
     op->off[0] = 0;
@@ -153,33 +150,20 @@ _nmod_mat_krylov_op_init_jordan(_nmod_mat_krylov_op_t op, nn_srcptr eig,
 
     op->D = op->off[nblocks];
 
-    op->eig = NULL;
-
     if (eig != NULL && nblocks > 0)
     {
         op->eig = _nmod_vec_init(nblocks);
-        for (b = 0; b < nblocks; b++)
-        {
-            op->eig[b] = (eig[b] < mod.n) ? eig[b] : n_mod2_preinv(eig[b], mod.n, mod.ninv);
-            if (op->eig[b] != 0)
-                all_zero = 0;
-        }
-    }
-
-    op->mpdeg = _krylov_jordan_minpoly_degree(op->eig, op->off, nblocks);
-
-    if (all_zero)
-    {
-        op->kind = _NMOD_MAT_KRYLOV_SHIFT;
-        if (op->eig != NULL)
+        _nmod_vec_reduce(op->eig, eig, nblocks, mod);
+        if (_nmod_vec_is_zero(op->eig, nblocks))
         {
             _nmod_vec_clear(op->eig);
             op->eig = NULL;
         }
-        return;
+        else
+            op->kind = all_one ? _NMOD_MAT_KRYLOV_DIAGONAL : _NMOD_MAT_KRYLOV_JORDAN;
     }
 
-    op->kind = all_one ? _NMOD_MAT_KRYLOV_DIAGONAL : _NMOD_MAT_KRYLOV_JORDAN;
+    op->mpdeg = _krylov_jordan_minpoly_degree(op->eig, op->off, nblocks);
 }
 
 /*
@@ -288,20 +272,8 @@ _nmod_mat_krylov_op_init_mosaic_companion(_nmod_mat_krylov_op_t op,
         flint_throw(FLINT_ERROR,
             "nmod_mat_krylov: the number of chains must be nonnegative\n");
 
-    op->kind = _NMOD_MAT_KRYLOV_MOSAIC_COMPANION;
-    op->mod = R->mod;
-    op->M = NULL;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_MOSAIC_COMPANION, R->mod);
     op->R = R;
-    op->eig = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
     _krylov_mosaic_chains(op, R, sizes, nchains, perm);
 }
 
@@ -316,20 +288,11 @@ _nmod_mat_krylov_op_init_mosaic_companion_lazy(_nmod_mat_krylov_op_t op,
         flint_throw(FLINT_ERROR,
             "nmod_mat_krylov: the number of chains must be nonnegative\n");
 
-    op->kind = _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY;
-    op->mod = mod;
-    op->M = NULL;
-    op->R = NULL;
-    op->eig = NULL;
-    op->nruns = 0;
-    op->run = NULL;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_MOSAIC_COMPANION_LAZY, mod);
     op->trow = trow;
     op->lazy = lazy;
     op->prepare = prepare;
     op->lazyvar = var;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
     _krylov_mosaic_chains(op, NULL, sizes, nchains, perm);
 }
 
@@ -352,22 +315,8 @@ _nmod_mat_krylov_op_init_diag_companion(_nmod_mat_krylov_op_t op,
         flint_throw(FLINT_ERROR,
             "nmod_mat_krylov: the number of blocks must be nonnegative\n");
 
-    op->kind = _NMOD_MAT_KRYLOV_DIAG_COMPANION;
-    op->mod = mod;
-    op->M = NULL;
-    op->R = NULL;
-    op->top = op->upos = op->usrc = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_DIAG_COMPANION, mod);
     op->nblocks = nblocks;
-    op->eig = NULL;
     op->off = flint_malloc((nblocks + 1) * sizeof(slong));
     op->off[0] = 0;
 
@@ -438,21 +387,8 @@ _nmod_mat_krylov_op_init_local(_nmod_mat_krylov_op_t op, nn_srcptr eig,
         flint_throw(FLINT_ERROR,
             "nmod_mat_krylov: the number of blocks must be nonnegative\n");
 
-    op->kind = _NMOD_MAT_KRYLOV_LOCAL;
-    op->mod = mod;
-    op->M = NULL;
-    op->R = NULL;
-    op->top = op->upos = op->usrc = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
-    op->logpow = 0;
-    op->powruns = 0;
-    op->predict = 1;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_LOCAL, mod);
     op->nblocks = nblocks;
-    op->off = NULL;
-    op->eig = NULL;
 
     off = flint_malloc((2 * nblocks + 2) * sizeof(slong));
     hoff = off + nblocks + 1;
@@ -587,25 +523,10 @@ _nmod_mat_krylov_op_init_kronecker(_nmod_mat_krylov_op_t op,
         flint_throw(FLINT_ERROR, "nmod_mat_krylov: overflow of the "
                     "dimension of I_d (x) N for d = %wd\n", d);
 
-    op->kind = _NMOD_MAT_KRYLOV_KRONECKER;
+    _krylov_op_init_default(op, _NMOD_MAT_KRYLOV_KRONECKER, N->mod);
     op->D = D;
-    op->mod = N->mod;
     op->M = N;
-    op->logpow = 0;
-    op->powruns = 0;
     op->mpdeg = d;
-    op->predict = 1;
-    op->nblocks = 0;
-    op->eig = NULL;
-    op->off = NULL;
-    op->R = NULL;
-    op->top = op->upos = op->usrc = NULL;
-    op->nruns = 0;
-    op->run = NULL;
-    op->trow = NULL;
-    op->lazy = NULL;
-    op->prepare = NULL;
-    op->lazyvar = 0;
 }
 
 void
@@ -628,7 +549,7 @@ _nmod_mat_krylov_op_clear(_nmod_mat_krylov_op_t op)
     (dense random R, t <= 252, D about 1000, 2 shared vCPUs) gave a gain of
     1.1 to 6.8 per row from grouping at 30 bits, while at 60 bits products
     of 16 rows were 1.75 to 4.4 times slower per row than products of one
-    row. Untuned (to be measured with the multivariate scheduler, step 5).
+    row. Not tuned on real inputs.
 */
 #define KRYLOV_MOSAIC_GROUP_MAX_BITS 52
 

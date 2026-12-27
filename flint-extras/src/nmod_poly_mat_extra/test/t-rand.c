@@ -20,6 +20,44 @@
 #include "nmod_poly_mat_io.h"
 #include "sagemath_extra.h"
 
+/* checks the lengths of the entries of mat against the bounds: rlen[i], or
+ * clen[j], or lenmat[i,j] (the two others being NULL); for a large prime, the
+ * bounds are reached, up to negligible probability */
+static int _randtest_check_lengths(const nmod_poly_mat_t mat, const slong * rlen,
+                                   const slong * clen, const fmpz_mat_struct * lenmat)
+{
+    for (slong i = 0; i < mat->r; i++)
+        for (slong j = 0; j < mat->c; j++)
+        {
+            const slong len = nmod_poly_length(nmod_poly_mat_entry(mat, i, j));
+            const slong bound = rlen ? rlen[i] : clen ? clen[j]
+                                : fmpz_get_si(fmpz_mat_entry(lenmat, i, j));
+            if (len > bound || (FLINT_BIT_COUNT(mat->modulus) > 55 && len < bound))
+                return 0;
+        }
+    return 1;
+}
+
+/* checks that mat is in shift-Popov form, with the given pivot profile (pivind
+ * NULL: 0, 1, 2, ...) */
+static int _randtest_check_popov(const nmod_poly_mat_t mat, const slong * pivind,
+                                 const slong * pivdeg, const slong * shift, orientation_t orient)
+{
+    if (!nmod_poly_mat_is_popov(mat, shift, orient))
+        return 0;
+
+    const slong dim = (orient == ROW_LOWER) ? mat->r : mat->c;
+    slong * ind = flint_malloc(2 * dim * sizeof(slong));
+    slong * deg = ind + dim;
+    int res = 1;
+    nmod_poly_mat_pivot_profile(ind, deg, mat, shift, orient);
+    for (slong k = 0; k < dim; k++)
+        if (ind[k] != (pivind ? pivind[k] : k) || deg[k] != pivdeg[k])
+            res = 0;
+    flint_free(ind);
+    return res;
+}
+
 int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slong nrows, slong ncols, slong len)
 {
     nmod_poly_mat_t mat;
@@ -111,18 +149,24 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
         // random uniform, rdeg
         if (verbose) flint_printf("\nUniformly random matrix, with prescribed row degree:\n");
         nmod_poly_mat_rand_row_degree(mat, state, rdeg);
+        if (!_randtest_check_lengths(mat, rdeg, NULL, NULL))
+            return 1;
         //nmod_poly_mat_print_pretty(mat, "x");
         if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
         // random uniform, cdeg
         if (verbose) flint_printf("\nUniformly random matrix, with prescribed column degree:\n");
         nmod_poly_mat_rand_column_degree(mat, state, cdeg);
+        if (!_randtest_check_lengths(mat, NULL, cdeg, NULL))
+            return 1;
         //nmod_poly_mat_print_pretty(mat, "x");
         if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
         // random uniform, dmat
         if (verbose) flint_printf("\nUniformly random matrix, with prescribed degree matrix:\n");
         nmod_poly_mat_rand_degree_matrix(mat, state, dmat);
+        if (!_randtest_check_lengths(mat, NULL, NULL, dmat))
+            return 1;
         //nmod_poly_mat_print_pretty(mat, "x");
         if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
@@ -134,7 +178,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, urshift, ROW_LOWER))
+            if (!_randtest_check_popov(mat, rpivind, rpivdeg, urshift, ROW_LOWER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, row-wise 0-Popov, with general interface:\n");
@@ -142,7 +186,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, NULL, ROW_LOWER))
+            if (!_randtest_check_popov(mat, rpivind, rpivdeg, NULL, ROW_LOWER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, row-wise shifted-Popov:\n");
@@ -150,7 +194,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, rshift, ROW_LOWER))
+            if (!_randtest_check_popov(mat, rpivind, rpivdeg, rshift, ROW_LOWER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, row-wise shifted-Popov, with general interface:\n");
@@ -158,7 +202,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, rshift, ROW_LOWER))
+            if (!_randtest_check_popov(mat, rpivind, rpivdeg, rshift, ROW_LOWER))
                 return 1;
         }
 
@@ -170,7 +214,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, ucshift, COL_UPPER))
+            if (!_randtest_check_popov(mat, cpivind, cpivdeg, ucshift, COL_UPPER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, column-wise 0-Popov, with general interface:\n");
@@ -178,7 +222,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, NULL, COL_UPPER))
+            if (!_randtest_check_popov(mat, cpivind, cpivdeg, NULL, COL_UPPER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, column-wise shifted-Popov:\n");
@@ -186,7 +230,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, cshift, COL_UPPER))
+            if (!_randtest_check_popov(mat, cpivind, cpivdeg, cshift, COL_UPPER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random matrix, column-wise shifted-Popov, with general interface:\n");
@@ -194,7 +238,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, cshift, COL_UPPER))
+            if (!_randtest_check_popov(mat, cpivind, cpivdeg, cshift, COL_UPPER))
                 return 1;
         }
 
@@ -206,7 +250,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, NULL, ROW_LOWER))
+            if (!_randtest_check_popov(mat, NULL, rpivdeg, NULL, ROW_LOWER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random square matrix, row-wise shifted-Popov, with general interface:\n");
@@ -214,7 +258,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, rshift, ROW_LOWER))
+            if (!_randtest_check_popov(mat, NULL, rpivdeg, rshift, ROW_LOWER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random square matrix, column-wise 0-Popov, with general interface:\n");
@@ -222,7 +266,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, NULL, COL_UPPER))
+            if (!_randtest_check_popov(mat, NULL, cpivdeg, NULL, COL_UPPER))
                 return 1;
 
             if (verbose) flint_printf("\nUniformly random square matrix, column-wise shifted-Popov, with general interface:\n");
@@ -230,7 +274,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!nmod_poly_mat_is_popov(mat, cshift, COL_UPPER))
+            if (!_randtest_check_popov(mat, NULL, cpivdeg, cshift, COL_UPPER))
                 return 1;
         }
     }

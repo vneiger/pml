@@ -21,6 +21,7 @@
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_interpolant.h"
+#include "window_test_utils.h"
 
 /* rank of the Krylov matrix of V with respect to the Jordan matrix */
 static slong
@@ -51,7 +52,7 @@ TEST_FUNCTION_START(nmod_poly_mat_relation_basis_krylov, state)
     {
         slong m, n, i, j, k, D, nb, off, sumdeg;
         ulong p;
-        nmod_poly_mat_t F, P, PF;
+        nmod_poly_mat_t F, P, PF, wholeF, wholeP;
         nmod_mat_t V;
         slong * orders, * shift, * sizes;
         nn_ptr pts, eig;
@@ -65,8 +66,9 @@ TEST_FUNCTION_START(nmod_poly_mat_relation_basis_krylov, state)
         else
             p = n_randtest_prime(state, 0);
 
-        nmod_poly_mat_init(F, m, n, p);
-        nmod_poly_mat_init(P, m, m, p);
+        /* input and output: sometimes windows of larger matrices */
+        _window_test_init(F, wholeF, m, n, p, n_randint(state, 3) == 0);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
         nmod_poly_mat_init(PF, m, n, p);
         orders = flint_malloc((n + 1) * sizeof(slong));
         sizes = flint_malloc((n + 1) * sizeof(slong));
@@ -214,8 +216,11 @@ TEST_FUNCTION_START(nmod_poly_mat_relation_basis_krylov, state)
             _nmod_vec_clear(x);
         }
 
-        nmod_poly_mat_clear(F);
-        nmod_poly_mat_clear(P);
+        if (!_window_test_unchanged(F, wholeF) || !_window_test_unchanged(P, wholeP))
+            TEST_FUNCTION_FAIL("entries outside of a window: m = %wd, n = %wd\n", m, n);
+
+        nmod_poly_mat_clear(wholeF);
+        nmod_poly_mat_clear(wholeP);
         nmod_poly_mat_clear(PF);
         flint_free(orders);
         flint_free(sizes);

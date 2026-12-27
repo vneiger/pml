@@ -82,6 +82,7 @@ FLINT_FORCE_INLINE void _crt_3(nn_ptr out,
         _big_addmul_3_2(r, t, data + 1*3, nmod_mul(inv1, residues1[i], mod1));
         _big_addmul_3_2(r, t, data + 2*3, nmod_mul(inv2, residues2[i], mod2));
         _reduce_big_sum_3(r, t, data + 3*3);
+        NMOD_RED(r[2], r[2], mod);    /* NMOD_RED3 needs r[2] < p */
         NMOD_RED3(out[i], r[2], r[1], r[0], mod);
     }
 }
@@ -98,7 +99,7 @@ FLINT_FORCE_INLINE void _crt_4(nn_ptr out,
                                nmod_t mod, nmod_t mod0, nmod_t mod1, nmod_t mod2, nmod_t mod3)
 {
     ulong i;
-    ulong t[4], r[4];
+    ulong t[4], r[4], hi;
 
     for (i = 0; i < nb; i++)
     {
@@ -107,7 +108,8 @@ FLINT_FORCE_INLINE void _crt_4(nn_ptr out,
         _big_addmul_4_3(r, t, data + 2*4, nmod_mul(inv2, residues2[i], mod2));
         _big_addmul_4_3(r, t, data + 3*4, nmod_mul(inv3, residues3[i], mod3));
         _reduce_big_sum_4(r, t, data + 4*4);
-        NMOD_RED3(out[i], r[2], r[1], r[0], mod);
+        NMOD2_RED2(hi, r[3], r[2], mod);
+        NMOD_RED3(out[i], hi, r[1], r[0], mod);
     }
 }
 
@@ -511,7 +513,7 @@ static void nmod_small_modulus_CRT(nn_ptr out, nn_ptr *residues, ulong nb, nmod_
 void nmod_multimod_CRT_CRT(nn_ptr out, nn_ptr *residues, ulong nb, nmod_multimod_CRT_t C)
 {
 #if PML_HAVE_AVX2
-    if (C->p < (1L << 50)) // small modulus: use SIMD floating-point representation 
+    if (C->p < (UWORD(1) << 50)) // small modulus: use SIMD floating-point representation
         nmod_small_modulus_CRT(out, residues, nb, C);
     else
 #endif

@@ -327,9 +327,10 @@ _nmod_mat_poly_mintbasis(nmod_mat_poly_t intbas, slong * shift,
 
     FLINT_ASSERT(d >= 0);
 
-    /* no point: the identity, shift unchanged, pts and E not read */
+    /* no point, or no row: the identity, shift unchanged, pts and E not
+       read */
     nmod_mat_poly_one(intbas);
-    if (d <= 0)
+    if (d <= 0 || m == 0)
         return;
 
     _mintbasis_init(S, m, E[0].c, d, E, intbas->mod, resupd);
@@ -391,8 +392,9 @@ void nmod_poly_mat_mintbasis(nmod_poly_mat_t intbas,
 
     FLINT_ASSERT(d >= 0);
 
-    /* no point: the identity, shift unchanged, pts and E not read */
-    if (d <= 0)
+    /* no point, or no row: the identity, shift unchanged, pts and E not
+       read */
+    if (d <= 0 || m == 0)
     {
         nmod_poly_mat_one(intbas);
         return;

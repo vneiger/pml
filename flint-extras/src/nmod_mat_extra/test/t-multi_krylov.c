@@ -902,3 +902,156 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_noncommuting, state)
 
     TEST_FUNCTION_END(state);
 }
+
+/*
+    Many variables (r = FLINT_BITS - 1, FLINT_BITS, FLINT_BITS + 1, or 100
+    to 130): s <= 3 commuting matrices of a family at the variables
+    idx[0] < ... < idx[s-1] (often r - 1), and c_j I at the others, the
+    shift being zero at them. Against the oracle for the s matrices,
+    embedded by _mkt_embed: the public kernel, with its certificate, and in
+    turn the public basis, the iteration with a random chunk size,
+    speculation and method, and kernel_border, whose multiplication
+    matrices N_k satisfy N_k B = B M_k, and F_Q B = F.
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_many_variables, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        slong r = _mkt_many_nvars(state), s = 1 + n_randint(state, 3), D, m, i, k, t;
+        slong idx[3], * sh, * shift = NULL;
+        int fam = n_randint(state, MKT_NFAM), c;
+        ulong p = _mkt_prime(state);
+        ulong * cst;
+        ordering_t ord;
+        module_ordering_t mord;
+        nmod_mat_struct Ms[3], * M;
+        nmod_mat_t F;
+        _nmod_mat_multi_krylov_order_t O;
+        nmod_mat_multi_krylov_t sref, ref, res;
+
+        D = 1 + n_randint(state, (s == 1) ? 16 : (s == 2) ? 10 : 6);
+        m = 1 + n_randint(state, 3);
+        for (t = 0; t < s; t++)
+            nmod_mat_init(Ms + t, D, D, p);
+        nmod_mat_init(F, m, D, p);
+        _mkt_gen(Ms, F, fam, D, s, p, state);
+        if (n_randint(state, 3) == 0)
+            _mkt_degenerate(Ms, F, s, state);
+        _mkt_rand_order(&ord, &mord, &sh, s, m, state);
+
+        /* the r matrices and the shift */
+        _mkt_rand_indices(idx, s, r, state);
+        cst = flint_malloc(r * sizeof(ulong));
+        M = flint_malloc(r * sizeof(nmod_mat_struct));
+        for (k = 0; k < r; k++)
+        {
+            cst[k] = n_randint(state, 4) ? n_randint(state, p) : 0;
+            nmod_mat_init(M + k, D, D, p);
+            for (i = 0; i < D; i++)
+                nmod_mat_entry(M + k, i, i) = cst[k];
+        }
+        for (t = 0; t < s; t++)
+            nmod_mat_set(M + idx[t], Ms + t);
+        if (sh != NULL)
+        {
+            shift = flint_calloc(m * r, sizeof(slong));
+            for (i = 0; i < m; i++)
+                for (t = 0; t < s; t++)
+                    shift[i * r + idx[t]] = sh[i * s + t];
+        }
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+
+        nmod_mat_multi_krylov_init(sref);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+        _mkt_oracle(sref, Ms, F, s, ord, mord, sh);
+        _mkt_embed(ref, sref, idx, cst, O);
+
+        nmod_mat_multi_krylov_kernel(res, F, M, r, ord, mord, shift);
+        if ((c = _mkt_cmp(res, ref, 1)))
+            TEST_FUNCTION_FAIL("many variables: kernel against the oracle (%d): r %wd "
+                    "s %wd D %wd m %wd fam %d p %wu ord %d mord %d shift %d\n", c, r, s,
+                    D, m, fam, p, (int) ord, (int) mord, shift != NULL);
+        if ((c = _mkt_verify(res, O, M, F)))
+            TEST_FUNCTION_FAIL("many variables: certificate (%d)\n", c);
+
+        if (iter % 3 == 0)
+        {
+            nmod_mat_multi_krylov_basis(res, F, M, r, ord, mord, shift);
+            if ((c = _mkt_cmp(res, ref, 0)) || res->R->r != 0)
+                TEST_FUNCTION_FAIL("many variables: basis (%d)\n", c);
+        }
+        else if (iter % 3 == 1)
+        {
+            slong ch = n_randint(state, 4);
+            int spec = n_randint(state, 2);
+            int method = n_randint(state, 2) ? _NMOD_MAT_KRYLOV_KERNEL_LU
+                                             : _NMOD_MAT_KRYLOV_KERNEL_TRACK;
+            _nmod_mat_krylov_op_struct * ops;
+
+            ops = flint_malloc(r * sizeof(_nmod_mat_krylov_op_struct));
+            _mkt_ops_dense(ops, M, r);
+            _nmod_mat_multi_krylov_iter(res, F, ops, O, 1, method, ch, spec, NULL);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("many variables: iteration (%d), chunk %wd spec %d "
+                        "method %d\n", c, ch, spec, method);
+            _mkt_ops_clear(ops, r);
+            flint_free(ops);
+        }
+        else
+        {
+            slong nb = ref->rank;
+            nmod_mat_struct * N;
+            nmod_mat_t T1, T2;
+            nmod_mat_mulmat_t Q;
+
+            nmod_mat_mulmat_init(Q);
+            nmod_mat_multi_krylov_kernel_border(res, Q, F, M, r, ord, mord, shift);
+            if ((c = _mkt_cmp(res, ref, 1)) || Q->nvars != r || Q->D != nb)
+                TEST_FUNCTION_FAIL("many variables: kernel_border (%d)\n", c);
+            N = flint_malloc(r * sizeof(nmod_mat_struct));
+            for (k = 0; k < r; k++)
+                nmod_mat_init(N + k, nb, nb, p);
+            nmod_mat_mulmat_get_dense(N, Q);
+            nmod_mat_init(T1, nb, D, p);
+            nmod_mat_init(T2, nb, D, p);
+            for (k = 0; k < r; k++)
+            {
+                nmod_mat_mul(T1, N + k, res->B);
+                nmod_mat_mul(T2, res->B, M + k);
+                if (!nmod_mat_equal(T1, T2))
+                    TEST_FUNCTION_FAIL("many variables: multiplication matrix %wd\n", k);
+            }
+            nmod_mat_clear(T1);
+            nmod_mat_init(T1, m, D, p);
+            nmod_mat_mul(T1, Q->F, res->B);
+            if (!nmod_mat_equal(T1, F))
+                TEST_FUNCTION_FAIL("many variables: F of the multiplication matrices\n");
+
+            for (k = 0; k < r; k++)
+                nmod_mat_clear(N + k);
+            flint_free(N);
+            nmod_mat_clear(T1);
+            nmod_mat_clear(T2);
+            nmod_mat_mulmat_clear(Q);
+        }
+
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        for (t = 0; t < s; t++)
+            nmod_mat_clear(Ms + t);
+        flint_free(M);
+        nmod_mat_clear(F);
+        nmod_mat_multi_krylov_clear(sref);
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        flint_free(cst);
+        flint_free(sh);
+        flint_free(shift);
+    }
+
+    TEST_FUNCTION_END(state);
+}

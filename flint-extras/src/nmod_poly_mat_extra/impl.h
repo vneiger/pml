@@ -14,7 +14,7 @@
 #define NMOD_POLY_MAT_EXTRA_IMPL_H
 
 #include <flint/nmod_types.h>
-#include <flint/nmod_poly.h>  /* for geometric_progression_t */
+#include <flint/nmod_poly.h>  /* for nmod_geometric_progression_t */
 
 #include "pml.h"               /* for PML_HAVE_MACHINE_VECTORS */
 #include "nmod_mat_poly.h"     /* for nmod_mat_poly_t */
@@ -34,7 +34,8 @@
    be compiled for the same ISA as FLINT). The cost of nmod_mat_mul -- what
    the Vandermonde routines and sd_fft_matmul spend their time in -- relative
    to the fft_small transforms differs by up to 2x with and without it. */
-#if defined(__AVX512F__) && defined(__AVX512DQ__) && defined(__AVX512IFMA__)
+#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
+        && defined(__AVX512IFMA__)
 # define PML_NMOD_MAT_MUL_IFMA 1
 #else
 # define PML_NMOD_MAT_MUL_IFMA 0
@@ -125,8 +126,8 @@ void _nmod_poly_mat_mulmid_routine(nmod_poly_mat_t res,
      NMOD_POLY_MAT_MULMID_COEFFS_BITS bits;
    - (len1 n)^2 <= NMOD_POLY_MAT_MULMID_COEFFS_K_LARGE k and
      len1 n <= NMOD_POLY_MAT_MULMID_COEFFS_MAX_LARGE, for larger moduli, where
-     nmod_mat_mul has no SIMD kernel in FLINT and the products of constant
-     matrices lose sooner against the FFT routines. */
+     nmod_mat_mul is slower (FLINT only vectorizes it for few rows) and the
+     products of constant matrices lose sooner against the FFT routines. */
 #ifndef NMOD_POLY_MAT_MULMID_COEFFS_K
 # define NMOD_POLY_MAT_MULMID_COEFFS_K 64
 #endif
@@ -415,16 +416,10 @@ static inline int _nmod_poly_mat_mulmid_short_left_flint(int kind, slong k, slon
 }
 
 /* Hermite form helpers */
-void _atomic_solve_pivot_collision_uechelon_rowwise(nmod_poly_mat_t mat, nmod_poly_mat_t other,
-                                                    slong pi1, slong pi2, slong j);
 void _pivot_collision_xgcd_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other,
                                                       slong pi, slong ii, slong j,
                                                       nmod_poly_t g, nmod_poly_t u, nmod_poly_t v,
                                                       nmod_poly_t pivg, nmod_poly_t nonzg);
-void _reduce_against_pivot_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other,
-                                            slong i, slong j, slong ii,
-                                            nmod_poly_t u, nmod_poly_t v);
-ulong _normalize_pivot_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other, slong i, slong j);
 void _normalize_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other, slong * pivind, slong rk);
 
 /* weak Popov form helpers */
@@ -620,6 +615,15 @@ void _nmod_poly_mat_pmintbasis_krylov_leaf(nmod_poly_mat_t P, slong * shift,
 void _nmod_poly_mat_evaluate_mul_columns(nmod_mat_t R, const nmod_poly_mat_t P,
                                          const nmod_mat_t V, nn_srcptr pts);
 
+/* R = [P(pts[0]) E[0] | ... | P(pts[d-1]) E[d-1]], from the coefficients of P
+ * by the previous function; P is m x k, the E[i] are k x n, and R is
+ * m x (n d) (interpolant_basis.c) */
+void _nmod_poly_mat_pmintbasis_residual_coeffs(nmod_mat_t R,
+                                               const nmod_poly_mat_t P,
+                                               const ulong * pts,
+                                               const nmod_mat_struct * E,
+                                               slong d);
+
 /* R[i] = P(z q^i) E[i] for 0 <= i < npts, q = r^2, by blocks of s >= 1
  * consecutive points (the last block may be shorter). On each block, the
  * values E[i] are interpolated, the interpolants are multiplied by P, and the
@@ -641,7 +645,7 @@ void _nmod_poly_mat_evaluate_mul_geometric_blocks(nmod_mat_struct * R,
  * (_nmod_poly_mat_evaluate_mul_columns) rather than by one evaluation of it
  * per point: n^2 <= m and 16 n <= m for a modulus of at most
  * NMOD_POLY_MAT_MULMID_COEFFS_BITS bits (see interpolant_basis.c); above,
- * where nmod_mat_mul has no SIMD kernel in FLINT, n = 1 with m >= 32, or
+ * where nmod_mat_mul is slower (see above), n = 1 with m >= 32, or
  * n^2 <= m and 64 n <= m. Measured on four machines (2026-11); the better
  * choice also depends on deg(P1), as in the rule below.
  * TODO a rule depending on deg(P1) */
@@ -963,11 +967,7 @@ void _nmod_poly_mat_interpolant_basis(nmod_poly_mat_t P, slong * shift,
  * kernel: up to 52 bits with the IFMA kernel (FLINT's nmod_mat_mul_u52),
  * up to 32 bits otherwise (measured on six machines, 2026-12) */
 #ifndef NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS
-# if PML_NMOD_MAT_MUL_IFMA
-#  define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS 52
-# else
-#  define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS 32
-# endif
+# define NMOD_POLY_MAT_CONGRUENCE_BASIS_KRYLOV_SPREAD_BITS PML_FAMILY_DEFAULT(52, 32, 32)
 #endif
 
 /* congruence bases, relations modulo polynomials (congruence_basis.c); F
@@ -1156,7 +1156,7 @@ _nmod_poly_mat_mulmid_reduce_operands(slong * k1, slong * h1, slong * k2, slong 
  * are the two lengths, nthin is the number of columns (resp. rows) of the
  * long operand, sdim the smaller dimension of the short operand, and a
  * "large" modulus has more than NMOD_POLY_MAT_MULMID_COEFFS_BITS (52) bits,
- * where nmod_mat_mul has no SIMD kernel in FLINT. Default values in
+ * where nmod_mat_mul is slower (see above). Default values in
  * parentheses.
  *
  * Product. Slice length d = max(c lenshort, ceil(nthin lenlong / k)), the
@@ -1239,11 +1239,7 @@ _nmod_poly_mat_mulmid_reduce_operands(slong * k1, slong * h1, slong * k2, slong 
 # define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN 4
 #endif
 #ifndef NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE
-# if defined(__aarch64__)
-#  define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE 4
-# else
-#  define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE 16
-# endif
+# define NMOD_POLY_MAT_MUL_SLICES_VEC_LEN_LARGE PML_FAMILY_DEFAULT(16, 4, 16)
 #endif
 #ifndef NMOD_POLY_MAT_MULMID_SLICES_LEN
 # define NMOD_POLY_MAT_MULMID_SLICES_LEN 8
@@ -1492,6 +1488,7 @@ void * _nmod_poly_mat_mul_wrap_sd_fft_direct_precomp_right_init(const nmod_poly_
 #if PML_HAVE_MACHINE_VECTORS
 
 #include <flint/fft_small.h>
+#include <flint/thread_pool.h>
 
 /*
     Whether the fft_small plans of the routines below use a single transform
@@ -1597,6 +1594,12 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
     including the moduli with a direct (single-prime) transform; to be
     retuned per machine.
 */
+
+#endif  /* PML_HAVE_MACHINE_VECTORS */
+
+/* The defaults are outside the #if: the table of src/tune/pml_tune.c needs
+   them without machine vectors too. */
+
 #ifndef NMOD_POLY_MAT_WRAP_MIN_N
 # define NMOD_POLY_MAT_WRAP_MIN_N 16
 #endif
@@ -1635,6 +1638,8 @@ static inline int _nmod_poly_mat_mulmid_kind(ulong modn, slong inner, slong len1
 # define NMOD_POLY_MAT_WRAP_THIN_RATIO_K3_ROW PML_FAMILY_DEFAULT(1, 4, 4)
 #endif
 
+#if PML_HAVE_MACHINE_VECTORS
+
 static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
                                              slong lenQ, slong lenB, slong N,
                                              ulong modn, int fixed)
@@ -1643,7 +1648,9 @@ static inline int _nmod_poly_mat_wrap_wanted(slong k, slong m, slong n,
     const slong lb = FLINT_MIN(lenB, N);
     const int small = (FLINT_BIT_COUNT(modn) <= 32);
 
-    if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
+    /* N first: the wrapped length, at least N, overflows for N > 2^62 */
+    if (N <= 0 || lq <= 0 || lb <= 0 || lq + lb - 1 <= N
+        || lq + lb - 1 <= _nmod_poly_mat_wrap_length(N))
         return 0;
 
     int kind = _nmod_poly_mat_mulmid_kind(modn, m, lq, lb);
@@ -1870,6 +1877,106 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 {
     fft_small_fft_tr(X, n_min(_fft_small_op_trunc((ulong) zn, P), P->ztrunc), P);
     fft_small_export_nmod_range(z, X, 0, zn, mod, P);
+}
+
+/*
+    Storage, scaling and threads, shared by mul_sd_fft_direct.c and
+    mul_sd_fft_matmul.c.
+*/
+
+/*
+    Allocation of the storage of the transforms (or residues), up to the
+    memory bound `budget` of the product. Freshly mapped memory of that size
+    page-faults on first touch, which costs a sizeable fraction of a single
+    product, so the storage is taken from the scratch buffer of the fft_small
+    context, as FLINT's fused multiplication drivers do. That buffer is
+    thread local and retained across calls, so a sequence of products of
+    similar sizes -- what the polynomial matrix algorithms of PML do -- pays
+    the page faults once rather than once per product. It is exclusive to the
+    caller: none of the fft_small entry points called by these two files uses
+    it.
+
+    Both routines group the rows and columns to keep the request within the
+    budget, except when even one row of A against one column of B exceeds it;
+    that degenerate case is served by an ordinary allocation rather than by
+    growing the retained buffer beyond the budget for the rest of the
+    thread's life. The buffer must be freed with the same nbytes and budget.
+
+    (Asking for transparent huge pages on the buffer was measured slower:
+    the madvise call, once per product, costs more than the page walks it
+    saves.)
+*/
+static inline void * _sd_fft_buffer_alloc(mpn_ctx_struct * R, ulong nbytes, ulong budget)
+{
+    if (nbytes <= budget)
+        return mpn_ctx_fit_buffer(R, nbytes);
+    return flint_aligned_alloc(FLINT_FFT_SMALL_ALIGNMENT,
+                               n_round_up(nbytes, FLINT_FFT_SMALL_ALIGNMENT));
+}
+
+static inline void _sd_fft_buffer_free(void * buf, ulong nbytes, ulong budget)
+{
+    if (nbytes > budget)
+        flint_aligned_free(buf);
+}
+
+/*
+    Multiply each of the np transforms of X by the plan's normalization
+    factor, in place, restricted to the ztrunc points read by the inverse
+    transform. Forward transforms have entries in (-4n, 4n) and m is
+    reduced to (-n/2, n/2], so the products are in (-2n^2, 2n^2) and the
+    results in (-n, n) (see the range documentation of mulmod in FLINT's
+    machine_vectors.h).
+*/
+static inline void _sd_fft_scale_by_m(fft_small_op_t X, const fft_small_plan_t P)
+{
+    ulong pi, t;
+    for (pi = 0; pi < P->np; pi++)
+    {
+        const sd_fft_ctx_struct * Q = P->ffts + P->offset + pi;
+        vec8d n = vec8d_set_d(Q->p);
+        vec8d ninv = vec8d_set_d(Q->pinv);
+        vec8d m = vec8d_set_d(vec1d_reduce_0n_to_pmhn((slong) P->m[pi], Q->p));
+        double * x = X->data + pi * P->stride;
+        for (t = 0; t < P->ztrunc; t += 8)
+            vec8d_store(x + t, vec8d_mulmod(vec8d_load(x + t), m, n, ninv));
+    }
+}
+
+/* the tasks [start, stop) of a worker: the first member of the worker
+   structures of both files, for _sd_fft_run */
+typedef struct
+{
+    slong start;
+    slong stop;
+}
+_sd_fft_tasks_struct;
+
+/* run func on the tasks [0, ntasks), split over the first `nthreads` of the
+   worker structures in the array W, of `size` bytes each */
+static inline void _sd_fft_run(void (* func)(void *), void * W, size_t size,
+                               slong nthreads, thread_pool_handle * handles,
+                               slong ntasks)
+{
+    slong i;
+
+    if (ntasks < 1)
+        return;
+
+    nthreads = FLINT_MIN(nthreads, ntasks);
+
+    for (i = 0; i < nthreads; i++)
+    {
+        _sd_fft_tasks_struct * w = (_sd_fft_tasks_struct *) ((char *) W + i * size);
+        w->start = (i + 0) * ntasks / nthreads;
+        w->stop  = (i + 1) * ntasks / nthreads;
+    }
+
+    for (i = nthreads - 1; i > 0; i--)
+        thread_pool_wake(global_thread_pool, handles[i - 1], 0, func, (char *) W + i * size);
+    func(W);
+    for (i = nthreads - 1; i > 0; i--)
+        thread_pool_wait(global_thread_pool, handles[i - 1]);
 }
 
 #endif  /* PML_HAVE_MACHINE_VECTORS */
@@ -2189,11 +2296,6 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 # define NMOD_POLY_MAT_MULMID_K4_MM_LONG_DIM PML_FAMILY_DEFAULT(32, 64, 128)
 #endif
 
-#if PML_HAVE_MACHINE_VECTORS
-
-#include <flint/ulong_extras.h>      /* for n_is_prime */
-#include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
-
 /* Small dimensions: FLINT's nmod_poly_mat_mul rather than the routines of
    nmod_poly_mat_multiply (prefix NMOD_POLY_MAT_MUL_) or of
    _nmod_poly_mat_mulmid (NMOD_POLY_MAT_MULMID_), for m x k times k x n with
@@ -2253,6 +2355,11 @@ static inline void _sd_fft_tr_export(ulong * z, slong zn, fft_small_op_t X,
 #ifndef NMOD_POLY_MAT_MULMID_K4_SMALL_LEN
 # define NMOD_POLY_MAT_MULMID_K4_SMALL_LEN PML_FAMILY_DEFAULT(32, 16, 16)
 #endif
+
+#if PML_HAVE_MACHINE_VECTORS
+
+#include <flint/ulong_extras.h>      /* for n_is_prime */
+#include "nmod_poly_mat_multiply.h"  /* for the NMOD_POLY_CAN_USE macros */
 
 #define _PML_SMALL_LEN(t, kind)                                         \
     (((const slong []) { NMOD_POLY_MAT_##t##_K0_SMALL_LEN,              \
@@ -2437,19 +2544,16 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
  * the basecase and in the leaves of the divide and conquer) with products of
  * polynomial matrices (fft_small), so they depend on the kernels of
  * nmod_mat_mul. With AVX-512 IFMA, FLINT has kernels for moduli up to 2^52
- * (nmod_mat_mul_u52, compiled under the conditions tested below; this
- * assumes that FLINT was compiled for the same machine as PML), with which
+ * (nmod_mat_mul_u52, see PML_NMOD_MAT_MUL_IFMA above), with which
  * the basecase is 2 to 5 times faster relative to the other methods than on
  * the machines measured without IFMA: the thresholds below are about twice as
  * large then. Otherwise, the fastest kernels of nmod_mat_mul are in double
  * precision, for moduli below 2^50 (AVX2, AVX-512, NEON). Larger moduli are
  * "big" below. */
-#if FLINT_BITS == 64 && defined(__AVX512F__) && defined(__AVX512DQ__) \
-        && defined(__AVX512IFMA__)
-# define SOLVE_SERIES_IFMA 1
+#define SOLVE_SERIES_IFMA PML_NMOD_MAT_MUL_IFMA
+#if SOLVE_SERIES_IFMA
 # define SOLVE_SERIES_MATMUL_BITS 52
 #else
-# define SOLVE_SERIES_IFMA 0
 # define SOLVE_SERIES_MATMUL_BITS 50
 #endif
 
@@ -2543,6 +2647,16 @@ static inline int _nmod_poly_mat_mulmid_choice(const _pml_mulmid_thr_t * t,
 #ifndef NMOD_POLY_MAT_SOLVE_SERIES_TINY_D
 # define NMOD_POLY_MAT_SOLVE_SERIES_TINY_D 8
 #endif
+
+/* The basecase of the power series solution (solve_series.c), with inv0 =
+   A(0)^{-1} given, for A of dimension at least 1 and prec >= 1; X must not
+   alias A or B; dots as in _nmod_poly_mat_solve_series_basecase. B can be
+   NULL, which means the identity: X is then the truncated inverse of A. */
+void _nmod_poly_mat_solve_series_basecase_inv0(nmod_poly_mat_t X,
+                                               const nmod_poly_mat_t A,
+                                               const nmod_poly_mat_t B,
+                                               const nmod_mat_t inv0,
+                                               slong prec, int dots);
 
 /* The method chosen by nmod_poly_mat_solve_series, numbered as in
    _nmod_poly_mat_solve_series, for A m x m of degree d (modulo x^prec), with

@@ -477,6 +477,16 @@ static int _rtest_random(flint_rand_t state)
             flint_printf("FAIL: variants (NULL outputs, aliasing)\n");
             res = 0;
         }
+        if (res && m == n)
+        {
+            nmod_poly_mat_set(T, A);
+            if (nmod_poly_mat_reduce(R2, T, T, B, sh, orient) != rk
+                || !nmod_poly_mat_equal(R2, R) || !nmod_poly_mat_equal(T, Q))
+            {
+                flint_printf("FAIL: Q aliasing A\n");
+                res = 0;
+            }
+        }
         nmod_poly_mat_clear(T);
     }
 

@@ -502,10 +502,19 @@ static int _dtest_square(flint_rand_t state)
     if (shifts)
     {
         const int valid = _dtest_shifts_valid(B, rs, cs);
+        nmod_poly_mat_randtest(Qw, state, 3);
+        nmod_poly_mat_randtest(Rw, state, 3);
+        nmod_poly_mat_set(Q2, Qw);
+        nmod_poly_mat_set(R2, Rw);
         okw = nmod_poly_mat_divrem_right_shifts(Qw, Rw, A, B, rs, cs);
         if (okw != valid)
         {
             flint_printf("FAIL: divrem_right_shifts returned %d, expected %d\n", okw, valid);
+            res = 0;
+        }
+        else if (!okw && !(nmod_poly_mat_equal(Qw, Q2) && nmod_poly_mat_equal(Rw, R2)))
+        {
+            flint_printf("FAIL: divrem_right_shifts, outputs modified on failure\n");
             res = 0;
         }
         else if (okw && !(_dtest_check_identity(A, Qw, B, Rw) && _dtest_check_degrees(Rw, B)
@@ -514,7 +523,7 @@ static int _dtest_square(flint_rand_t state)
             flint_printf("FAIL: divrem_right_shifts, invalid output\n");
             res = 0;
         }
-        /* remainder by full product, Q only, R only, R aliasing A */
+        /* remainder by full product, Q only, R only, R or Q aliasing A */
         if (res && okw)
         {
             nmod_poly_mat_t T;
@@ -524,7 +533,9 @@ static int _dtest_square(flint_rand_t state)
                 || !nmod_poly_mat_divrem_right_shifts(Q2, NULL, A, B, rs, cs)
                 || !nmod_poly_mat_equal(Q2, Qw)
                 || !nmod_poly_mat_divrem_right_shifts(NULL, T, T, B, rs, cs)
-                || !nmod_poly_mat_equal(T, Rw))
+                || !nmod_poly_mat_equal(T, Rw)
+                || (nmod_poly_mat_set(T, A), !_nmod_poly_mat_divrem_right_shifts(T, R2, T, B, rs, cs, n_randint(state, 3), -1))
+                || !nmod_poly_mat_equal(T, Qw) || !nmod_poly_mat_equal(R2, Rw))
             {
                 flint_printf("FAIL: divrem_right_shifts variants\n");
                 res = 0;
@@ -1115,11 +1126,11 @@ static int _dtest_methods(flint_rand_t state)
 static int _dtest_row_reduced(flint_rand_t state)
 {
     const ulong p = _dtest_rand_prime(state);
-    const slong m = 1 + n_randint(state, 5);
+    const slong m = n_randint(state, 6);
     const slong n = m + ((n_randint(state, 2) == 0) ? 0 : n_randint(state, 3));
     const slong k = n_randint(state, 5);
     const slong D = n_randint(state, 6);
-    slong * buf = flint_malloc((3 * m + n) * sizeof(slong));
+    slong * buf = flint_malloc((3 * m + n + 1) * sizeof(slong));
     slong * piv = buf, * pdeg = buf + m, * J = buf + 2 * m, * shift = buf + 3 * m;
     nmod_poly_mat_t A, B, Q, R, Q2, R2;
     int res = 1;
@@ -1206,6 +1217,18 @@ static int _dtest_row_reduced(flint_rand_t state)
         flint_printf("FAIL: row_reduced, Q only or R only\n");
         res = 0;
     }
+    if (res && m == n)
+    {
+        nmod_poly_mat_t T;
+        nmod_poly_mat_init_set(T, A);
+        if (!_nmod_poly_mat_divrem_right_row_reduced(T, R2, NULL, T, B, sh, n_randint(state, 3), -1)
+            || !nmod_poly_mat_equal(T, Q) || !nmod_poly_mat_equal(R2, R))
+        {
+            flint_printf("FAIL: row_reduced, Q aliasing A\n");
+            res = 0;
+        }
+        nmod_poly_mat_clear(T);
+    }
     if (res && m == n && (!nmod_poly_mat_divrem_right(Q2, R2, A, B)
                           || !nmod_poly_mat_equal(Q2, Q) || !nmod_poly_mat_equal(R2, R)))
     {
@@ -1224,9 +1247,12 @@ static int _dtest_row_reduced(flint_rand_t state)
             nmod_poly_shift_left(t, nmod_poly_mat_entry(B, 1, j), D + 1 + 4 * D);
             nmod_poly_add(nmod_poly_mat_entry(B, 0, j), nmod_poly_mat_entry(B, 0, j), t);
         }
-        if (nmod_poly_mat_divrem_right_row_reduced(Q2, R2, A, B, sh))
+        nmod_poly_mat_set(Q2, Q);
+        nmod_poly_mat_set(R2, R);
+        if (nmod_poly_mat_divrem_right_row_reduced(Q2, R2, A, B, sh)
+            || !nmod_poly_mat_equal(Q2, Q) || !nmod_poly_mat_equal(R2, R))
         {
-            flint_printf("FAIL: row_reduced, non-reduced input accepted\n");
+            flint_printf("FAIL: row_reduced, non-reduced input accepted, or outputs modified\n");
             res = 0;
         }
         for (slong j = 0; j < n; j++)
@@ -1320,14 +1346,17 @@ static int _dtest_potentials(flint_rand_t state, slong * count)
     return res;
 }
 
-/* m = 1: entrywise nmod_poly_divrem (default, below the degree threshold)
- * against the matrix code (explicit methods), on both sides of the
- * threshold */
+/* m = 1: entrywise nmod_poly_divrem or matrix code (default rule, see
+ * NMOD_POLY_MAT_DIVREM_ENTRYWISE_DEG in impl.h) against the matrix code
+ * (explicit methods): degrees on both sides of the threshold 256, and
+ * quotients of any length, often at most 100 (the rule has bounds at 4, 64
+ * and 80, and at a quarter of the degree) */
 static int _dtest_m1(flint_rand_t state)
 {
     const ulong p = _dtest_rand_prime(state);
     const slong k = n_randint(state, 4);
-    const slong d = (n_randint(state, 8) == 0) ? 2040 + n_randint(state, 20) : n_randint(state, 30);
+    const slong d = (n_randint(state, 2) == 0) ? 246 + n_randint(state, 100) : n_randint(state, 30);
+    const slong lq = n_randint(state, 3) ? n_randint(state, 100) : n_randint(state, d + 4);
     nmod_poly_mat_t A, B, Q, R, Q2, R2;
     int res = 1;
     nmod_poly_mat_init(A, k, 1, p);
@@ -1337,7 +1366,9 @@ static int _dtest_m1(flint_rand_t state)
     nmod_poly_mat_init(Q2, k, 1, p);
     nmod_poly_mat_init(R2, k, 1, p);
     nmod_poly_randtest_not_zero(nmod_poly_mat_entry(B, 0, 0), state, d + 1);
-    _dtest_rand_matrix(A, 1 + n_randint(state, 2 * d + 4), state);
+    if (n_randint(state, 2))
+        nmod_poly_set_coeff_ui(nmod_poly_mat_entry(B, 0, 0), d, 1);
+    _dtest_rand_matrix(A, 1 + d + lq, state);
     if (!nmod_poly_mat_divrem_right_column_reduced(Q, R, A, B)
         || !_dtest_check_identity(A, Q, B, R) || !_dtest_check_degrees(R, B))
         res = 0;

@@ -1,3 +1,15 @@
+/*
+    Copyright (C) 2023 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
 #include <flint/nmod_mat.h>
 #include "nmod_mat_poly.h"
 
@@ -29,19 +41,11 @@ void nmod_mat_poly_mul_coeff(nmod_mat_t coeff,
     nmod_mat_poly_coeff_attach(cmat2, mat2, k - lbound);
     nmod_mat_mul(coeff, cmat1, cmat2);
 
-    // `if` just here to avoid initializing temp for nothing
-    if (lbound + 1 < ubound)
+    for (slong i = lbound+1; i < ubound; i++)
     {
-        nmod_mat_t temp;
-        nmod_mat_init(temp, mat1->r, mat2->c, mat1->mod.n);
-        for (slong i = lbound+1; i < ubound; i++)
-        {
-            nmod_mat_poly_coeff_attach(cmat1, mat1, i);
-            nmod_mat_poly_coeff_attach(cmat2, mat2, k - i);
-            nmod_mat_mul(temp, cmat1, cmat2);
-            nmod_mat_add(coeff, coeff, temp);
-        }
-        nmod_mat_clear(temp);
+        nmod_mat_poly_coeff_attach(cmat1, mat1, i);
+        nmod_mat_poly_coeff_attach(cmat2, mat2, k - i);
+        nmod_mat_addmul(coeff, coeff, cmat1, cmat2);
     }
 }
 

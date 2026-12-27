@@ -13,7 +13,7 @@
 
 /* Include functions *********************************************************/
 
-#include "t-mul_multimod.c"  /* dummy test if not PML_HAVE_AVX2 */
+#include "t-mul_multimod.c"
 
 /* Array of test functions ***************************************************/
 

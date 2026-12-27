@@ -15,6 +15,9 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_multiply.h"
+#include "nmod_poly_mat_extra/impl.h"
+#include "mul_test_utils.h"
+#include "window_test_utils.h"
 
 /* a modulus of one of several kinds, chosen so as to exercise the
    different regimes of the plan: direct transform modulo an FFT prime,
@@ -56,13 +59,18 @@ static ulong _random_modulus(flint_rand_t state)
 
 TEST_FUNCTION_START(nmod_poly_mat_mul_sd_fft_direct, state)
 {
+    const slong nthreads_save = flint_get_num_threads();
     slong i;
 
+    /* any operands, the result being a window of a larger matrix, several
+       threads */
     for (i = 0; i < 300 * flint_test_multiplier(); i++)
     {
         const ulong modn = _random_modulus(state);
         slong m, k, n, lenA, lenB;
-        nmod_poly_mat_t A, B, C1, C2;
+        nmod_poly_mat_t A, B, C1, C2, whole;
+
+        flint_set_num_threads(1 + n_randint(state, 4));
 
         if (n_randint(state, 10) == 0)  /* larger sizes, small dimensions */
         {
@@ -84,7 +92,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_sd_fft_direct, state)
         nmod_poly_mat_init(A, m, k, modn);
         nmod_poly_mat_init(B, k, n, modn);
         nmod_poly_mat_init(C1, m, n, modn);
-        nmod_poly_mat_init(C2, m, n, modn);
+        _window_test_init(C2, whole, m, n, modn, 1);
 
         nmod_poly_mat_randtest(A, state, lenA);
         nmod_poly_mat_randtest(B, state, lenB);
@@ -113,7 +121,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_sd_fft_direct, state)
         nmod_poly_mat_mul(C1, A, B);
         nmod_poly_mat_mul_sd_fft_direct(C2, A, B);
 
-        if (!nmod_poly_mat_equal(C1, C2))
+        if (!nmod_poly_mat_equal(C1, C2) || !_window_test_unchanged(C2, whole))
             TEST_FUNCTION_FAIL("modn = %wu, m = %wd, k = %wd, n = %wd, lenA = %wd, lenB = %wd\n",
                                modn, m, k, n, lenA, lenB);
 
@@ -135,8 +143,15 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_sd_fft_direct, state)
         nmod_poly_mat_clear(A);
         nmod_poly_mat_clear(B);
         nmod_poly_mat_clear(C1);
-        nmod_poly_mat_clear(C2);
+        nmod_poly_mat_clear(whole);
     }
+
+    flint_set_num_threads(nthreads_save);
+
+    /* the number of primes, one to four */
+    if (!_mul_test_largest_random(_nmod_poly_mat_mulmid_sd_fft_direct_bounded, state)
+        || !_mul_test_largest_four_primes(_nmod_poly_mat_mulmid_sd_fft_direct_bounded))
+        TEST_FUNCTION_FAIL("bound on the coefficients\n");
 
     TEST_FUNCTION_END(state);
 }

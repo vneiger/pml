@@ -65,6 +65,7 @@ int check_nmod_multimod_CRT_CRT(ulong N, ulong num_bits, ulong p_bits, flint_ran
     nmod_multimod_CRT_CRT(output, vec_residues, N, CRT);
 
     int res = 1;
+    i = 0;
     while (res && i < N)
     {
         res = res && (output[i] == fmpz_fdiv_ui(input + i, n));
@@ -100,9 +101,10 @@ TEST_FUNCTION_START(nmod_multimod_CRT_CRT, state)
         if (!result) TEST_FUNCTION_FAIL("N = %wu, 50, 25\n", N);
         result = check_nmod_multimod_CRT_CRT(N, 100, 25, state);
         if (!result) TEST_FUNCTION_FAIL("N = %wu, 100, 25\n", N);
-        /* TODO failing */
-        /* result = check_nmod_multimod_CRT_CRT(N, 150, 25, state); */
-        /* if (!result) TEST_FUNCTION_FAIL("N = %wu, 150, 25\n", N); */
+        result = check_nmod_multimod_CRT_CRT(N, 150, 25, state);
+        if (!result) TEST_FUNCTION_FAIL("N = %wu, 150, 25\n", N);
+        result = check_nmod_multimod_CRT_CRT(N, 196, 25, state);
+        if (!result) TEST_FUNCTION_FAIL("N = %wu, 196, 25\n", N);
 
         result = check_nmod_multimod_CRT_CRT(N, 30, 49, state);
         if (!result) TEST_FUNCTION_FAIL("N = %wu, 30, 49\n", N);
@@ -121,6 +123,8 @@ TEST_FUNCTION_START(nmod_multimod_CRT_CRT, state)
         if (!result) TEST_FUNCTION_FAIL("N = %wu, 100, 60\n", N);
         result = check_nmod_multimod_CRT_CRT(N, 150, 60, state);
         if (!result) TEST_FUNCTION_FAIL("N = %wu, 150, 60\n", N);
+        result = check_nmod_multimod_CRT_CRT(N, 196, 60, state);
+        if (!result) TEST_FUNCTION_FAIL("N = %wu, 196, 60\n", N);
     }
 
     TEST_FUNCTION_END(state);

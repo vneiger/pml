@@ -48,9 +48,12 @@
 #include <flint/ulong_extras.h>
 
 #include "nmod_poly_mat_interpolant.h"
+#include "nmod_poly_mat_extra/impl.h"
 #include "testing_collection.h"
 #include "interpolant_test_utils.h"
+#include "window_test_utils.h"
 
+/* the output is a window of a larger matrix when d is odd */
 static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, flint_rand_t state)
 {
     /* r must have sufficient multiplicative order: none of the first d
@@ -77,8 +80,8 @@ static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, fl
 
     ulong * pts = flint_malloc(FLINT_MAX(d, 1) * sizeof(ulong));
 
-    nmod_poly_mat_t intbas_geo, intbas_gen;
-    nmod_poly_mat_init(intbas_geo, m, m, p);
+    nmod_poly_mat_t intbas_geo, intbas_gen, whole;
+    _window_test_init(intbas_geo, whole, m, m, p, d % 2);
     nmod_poly_mat_init(intbas_gen, m, m, p);
 
     nmod_poly_mat_pmintbasis_geometric(intbas_geo, shift_geo, pts, E, r, d);
@@ -112,7 +115,10 @@ static int core_test_pmintbasis_geometric(slong m, slong n, slong d, ulong p, fl
                 res = 0;
     }
 
-    nmod_poly_mat_clear(intbas_geo);
+    if (!_window_test_unchanged(intbas_geo, whole))
+        res = 0;
+
+    nmod_poly_mat_clear(whole);
     nmod_poly_mat_clear(intbas_gen);
     free_array(E, d);
     flint_free(pts);
@@ -264,11 +270,12 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric, state)
         {
             const ulong p = n_randprime(state, shapes[k][0], 1);
             result = block_test_pmintbasis_geometric(shapes[k][1], shapes[k][2], shapes[k][3], p, state);
-#ifndef PML_TUNE_BUILD
+#if !defined(PML_TUNE_BUILD) && !defined(NMOD_POLY_MAT_EXTRA_TUNE_PARAMS_H)
             if (result != 1)
 #else
-            /* in make check-tune the knobs of the rule take other values:
-               only a wrong result is an error */
+            /* in make check-tune, and after make tune (tune/params.h), the
+               knobs of the rule take other values: only a wrong result is an
+               error */
             if (result == 0)
 #endif
                 TEST_FUNCTION_FAIL("residual by blocks (%s): m = %wd, n = %wd, d = %wd, p = %wu\n",
@@ -325,6 +332,36 @@ TEST_FUNCTION_START(nmod_poly_mat_pmintbasis_geometric, state)
         flint_free(shift0);
         flint_free(shift_geo);
         flint_free(shift_gen);
+    }
+
+    /* matrices without column: no condition, hence the identity, for any
+       modulus and any r */
+    for (i = 0; i < 10; i++)
+    {
+        const ulong p = n_randprime(state, 2 + i, 1);
+        const slong m = 1 + n_randint(state, 10);
+        const slong d = 1 + n_randint(state, 20);
+        nmod_mat_struct * E = flint_malloc(d * sizeof(nmod_mat_struct));
+        for (slong k = 0; k < d; k++)
+            nmod_mat_init(E + k, m, 0, p);
+        slong * shift = flint_malloc(m * sizeof(slong));
+        for (slong k = 0; k < m; k++)
+            shift[k] = k * k;
+        nmod_poly_mat_t out;
+        nmod_poly_mat_init(out, m, m, p);
+
+        nmod_poly_mat_pmintbasis_geometric(out, shift, NULL, E, i % 2, d);
+        result = nmod_poly_mat_is_one(out);
+        for (slong k = 0; k < m; k++)
+            result = result && (shift[k] == k * k);
+        if (!result)
+            TEST_FUNCTION_FAIL("no column: m = %wd, d = %wd, p = %wu\n", m, d, p);
+
+        nmod_poly_mat_clear(out);
+        flint_free(shift);
+        for (slong k = 0; k < d; k++)
+            nmod_mat_clear(E + k);
+        flint_free(E);
     }
 
     TEST_FUNCTION_END(state);

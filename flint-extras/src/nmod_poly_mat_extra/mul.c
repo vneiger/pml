@@ -13,10 +13,10 @@
 #include <flint/nmod_poly_mat.h>
 #include <flint/ulong_extras.h>
 
-#include "nmod_poly_extra.h"  /* for NMOD_CAN_USE_GEOMETRIC */
+#include "nmod_poly_extra.h"  /* for NMOD_POLY_CAN_USE_GEOMETRIC */
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"  /* for compress_columns, compress_rows */
-#include "impl.h"                 /* for PML_NMOD_MAT_MUL_IFMA, views */
+#include "impl.h"                 /* for views and the rules with thresholds */
 
 /*------------------------------------------------------------*/
 /* products by slices (see impl.h)                            */
@@ -172,7 +172,7 @@ void _nmod_poly_mat_multiply_dispatch(nmod_poly_mat_t res,
 
 #if PML_HAVE_MACHINE_VECTORS
     /*
-        Six routines compete. Evaluation-interpolation at the roots of
+        Seven routines compete. Evaluation-interpolation at the roots of
         unity of fft_small, with the pointwise stage either a kernel on the
         transforms (nmod_poly_mat_mul_sd_fft_direct) or nmod_mat_mul at each
         point (nmod_poly_mat_mul_sd_fft_matmul); at small points with the

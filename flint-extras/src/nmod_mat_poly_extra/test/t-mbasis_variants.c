@@ -25,7 +25,8 @@
  *       directly) on the same input converted to nmod_poly_mat_t;
  *   (3) converted to nmod_poly_mat_t, the result is a genuine shift-ordered
  *       weak Popov approximant basis (nmod_poly_mat_is_approximant_basis),
- *       independent of any implementation comparison.
+ *       independent of any implementation comparison, and the output shift is
+ *       its shifted row degree.
  *
  * Also includes an explicit, non-random order 0 case, run first rather than
  * left to chance inside the random loop below: the two variants, the
@@ -36,6 +37,7 @@
 
 #include "nmod_mat_poly.h"
 #include "nmod_poly_mat_approximant.h"
+#include "nmod_poly_mat_forms.h"   /* row degree */
 #include "nmod_poly_mat_io.h"
 #include "nmod_poly_mat_utils.h"   /* nmod_poly_mat_set_from_mat_poly */
 
@@ -164,6 +166,12 @@ static int core_test_mbasis_variants(nmod_mat_poly_t matp, slong order, const sl
         if (!nmod_poly_mat_is_approximant_basis(appbas, pmat, order, cshift, ROW_LOWER))
             res = 0;
 
+        /* the output shift is the shifted row degree of the output basis */
+        nmod_poly_mat_row_degree(cshift, appbas, shift);
+        for (slong i = 0; i < rdim; i++)
+            if (sh_disp[i] != cshift[i])
+                res = 0;
+
         nmod_poly_mat_clear(pmat);
         nmod_poly_mat_clear(appbas);
         flint_free(cshift);
@@ -198,8 +206,8 @@ TEST_FUNCTION_START(nmod_mat_poly_mbasis_variants, state)
     for (i = 0; i < 100 * flint_test_multiplier(); i++)
     {
         ulong nbits = 2 + n_randint(state, 63);
-        ulong rdim = 1 + n_randint(state, 15);
-        ulong cdim = 1 + n_randint(state, 15);
+        ulong rdim = n_randint(state, 16);
+        ulong cdim = n_randint(state, 16);
         ulong order = n_randint(state, 30);
         ulong len = n_randint(state, 30);
 

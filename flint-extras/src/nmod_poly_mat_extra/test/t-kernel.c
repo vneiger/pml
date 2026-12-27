@@ -27,8 +27,9 @@
  * with form POPOV, checked by nmod_poly_mat_is_kernel, with its pivot index
  * and shifted degree; for ROW_LOWER, it must also be equal (uniqueness) to
  * the kernel basis of nmod_poly_mat_kernel_via_approx transformed by
- * nmod_poly_mat_popov_from_weak_popov */
-static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift)
+ * nmod_poly_mat_popov_from_weak_popov (not if via_approx == 0, for shifts of
+ * large amplitude, on which the cost of this function depends) */
+static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift, int via_approx)
 {
     int res = 1;
     const slong rdim = mat->r, cdim = mat->c;
@@ -65,7 +66,7 @@ static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift)
             if (pivind[i] != pivind2[i] || sdeg[i] != sdeg2[i])
                 res = 0;
 
-        if (res && orient == ROW_LOWER && nullity > 0)
+        if (res && via_approx && orient == ROW_LOWER && nullity > 0)
         {
             for (slong i = 0; i < dim; i++)
                 sdeg2[i] = shift[i];
@@ -88,6 +89,46 @@ static int _test_kernel_popov(const nmod_poly_mat_t mat, const slong * shift)
         flint_free(pivind2);
         flint_free(sdeg);
         flint_free(sdeg2);
+    }
+    return res;
+}
+
+/* the interface without shift and pivot index: the shift is then the row
+ * degree (left kernel) or column degree (right kernel) of mat */
+static int _test_kernel_null_shift(const nmod_poly_mat_t mat)
+{
+    int res = 1;
+    const orientation_t orients[4] = {ROW_LOWER, ROW_UPPER, COL_LOWER, COL_UPPER};
+
+    for (int o = 0; o < 4 && res; o++)
+    {
+        const orientation_t orient = orients[o];
+        const int left = (orient == ROW_LOWER || orient == ROW_UPPER);
+        const slong dim = left ? mat->r : mat->c;
+        nmod_poly_mat_t ker, kernz;
+        slong * shift = FLINT_ARRAY_ALLOC(FLINT_MAX(dim, 1), slong);
+
+        nmod_poly_mat_init(ker, dim, dim, mat->modulus);
+        const slong nullity = nmod_poly_mat_kernel(ker, NULL, NULL, mat, ORD_WEAK_POPOV, orient);
+        if (left)
+        {
+            nmod_poly_mat_row_degree_zero(shift, mat, NULL);
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, dim);
+        }
+        else
+        {
+            nmod_poly_mat_column_degree_zero(shift, mat, NULL);
+            nmod_poly_mat_window_init(kernz, ker, 0, 0, dim, nullity);
+        }
+        res = nmod_poly_mat_is_kernel(kernz, shift, mat, ORD_WEAK_POPOV, orient);
+
+        if (!res)
+            flint_printf("(kernel, NULL shift, orient = %d) -- rdim = %wd, cdim = %wd, length = %wd, p = %wu\n",
+                         orient, mat->r, mat->c, nmod_poly_mat_degree(mat), mat->modulus);
+
+        nmod_poly_mat_window_clear(kernz);
+        nmod_poly_mat_clear(ker);
+        flint_free(shift);
     }
     return res;
 }
@@ -178,7 +219,6 @@ int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
         }
 
         /* kernel interface, ROW_LOWER */
-        if (0)  /* TODO currently disabled: same as kernel_zls */
         {
             if (_TEST_VERBOSE_) flint_printf(". starting left kernel, interface ROW_LOWER...\n");
             poly_mat_form_t form = ORD_WEAK_POPOV;
@@ -339,7 +379,7 @@ int core_test_kernel(nmod_poly_mat_t mat, slong * shift)
     }
 
     /* shift-Popov kernel bases */
-    res = res && _test_kernel_popov(mat, shift);
+    res = res && _test_kernel_popov(mat, shift, 1);
 
     return res;
 }
@@ -435,6 +475,8 @@ int one_test_kernel(slong prime, slong rdim, slong cdim, slong len, flint_rand_t
     _test_collection_shift_shuffle(shift, maxdim, state);
     res = res && core_test_kernel(mat, shift);
 
+    res = res && _test_kernel_null_shift(mat);
+
     /** disabling tests that take too long currently
     const slong degdet = FLINT_MAX(rdim, cdim) * len;
 
@@ -485,6 +527,8 @@ int _test_kernel_rdeg_and_usual_shifts(nmod_poly_mat_t mat, flint_rand_t state)
     _test_collection_shift_shuffle(shift, maxdim, state);
     res = res && core_test_kernel(mat, shift);
 
+    res = res && _test_kernel_null_shift(mat);
+
     flint_free(shift);
     return res;
 }
@@ -533,6 +577,32 @@ int one_test_kernel_zero_rows(slong prime, slong rdim, slong cdim, slong len, fl
     int res = _test_kernel_rdeg_and_usual_shifts(mat, state);
 
     nmod_poly_mat_clear(mat);
+    return res;
+}
+
+/** Test with very large gaps between some of the shift entries, which must not
+ * change the cost (see [note:shift_gaps] in kernel.c) */
+int one_test_kernel_shift_gaps(slong prime, slong rdim, slong cdim, slong len, flint_rand_t state)
+{
+    nmod_poly_mat_t mat;
+    nmod_poly_mat_init(mat, rdim, cdim, prime);
+    nmod_poly_mat_randtest(mat, state, len);
+
+    /* at most 3 levels far apart, and small differences in each of them */
+    slong levels[3];
+    for (slong k = 0; k < 3; k++)
+        levels[k] = (slong) n_randint(state, UWORD(1) << (FLINT_BITS / 2 + 8))
+                  - (slong) (UWORD(1) << (FLINT_BITS / 2 + 7));
+    const slong maxdim = FLINT_MAX(rdim, cdim);
+    slong * shift = flint_malloc(maxdim * sizeof(slong));
+    for (slong i = 0; i < maxdim; i++)
+        shift[i] = levels[n_randint(state, 3)] + (slong) n_randint(state, len + 1);
+
+    int res = core_test_left_kernel_zls(mat, shift);
+    res = res && _test_kernel_popov(mat, shift, 0);
+
+    nmod_poly_mat_clear(mat);
+    flint_free(shift);
     return res;
 }
 
@@ -909,6 +979,17 @@ TEST_FUNCTION_START(nmod_poly_mat_kernel, state)
                 TEST_FUNCTION_FAIL("prime = %wu, rdim = %wu, cdim = %wu, len = %wu\n",
                                    prime, rdim, cdim, len);
 
+            /* no row or no column */
+            if (i % 10 == 0)
+            {
+                result = one_test_kernel(prime, (i % 20) ? rdim : 0, (i % 20) ? 0 : cdim, len, state)
+                         && one_test_kernel(prime, 0, 0, len, state);
+
+                if (!result)
+                    TEST_FUNCTION_FAIL("(empty) prime = %wu, rdim = %wu, cdim = %wu\n",
+                                       prime, rdim, cdim);
+            }
+
             /* a few rows of much larger degree */
             const ulong ulen = 1 + n_randint(state, 10);
             result = one_test_kernel_unbalanced(prime, rdim, cdim, ulen, state);
@@ -923,6 +1004,13 @@ TEST_FUNCTION_START(nmod_poly_mat_kernel, state)
             if (!result)
                 TEST_FUNCTION_FAIL("(zero rows) prime = %wu, rdim = %wu, cdim = %wu, len = %wu\n",
                                    prime, rdim, cdim, len);
+
+            /* shift with very large gaps */
+            result = one_test_kernel_shift_gaps(prime, rdim, cdim, ulen, state);
+
+            if (!result)
+                TEST_FUNCTION_FAIL("(shift gaps) prime = %wu, rdim = %wu, cdim = %wu, len = %wu\n",
+                                   prime, rdim, cdim, ulen);
         }
     }
 

@@ -1,3 +1,15 @@
+/*
+    Copyright (C) 2023 Vincent Neiger
+
+    This file is part of PML.
+
+    PML is free software: you can redistribute it and/or modify it under
+    the terms of the GNU General Public License version 2.0 (GPL-2.0-or-later)
+    as published by the Free Software Foundation; either version 2 of the
+    License, or (at your option) any later version. See
+    <https://www.gnu.org/licenses/>.
+*/
+
 #include "nmod_mat_poly.h"
 
 void _nmod_mat_poly_shift_left(nmod_mat_poly_t smatp,
@@ -31,13 +43,6 @@ void _nmod_mat_poly_shift_left(nmod_mat_poly_t smatp,
     }
 }
 
-//void _nmod_mat_poly_shift_right(nmod_mat_poly_t smatp,
-//                                const nmod_mat_poly_t matp,
-//                                slong len,
-//                                slong n)
-//{
-//}
-
 void nmod_mat_poly_shift_left(nmod_mat_poly_t smatp,
                               const nmod_mat_poly_t matp,
                               slong n)
@@ -62,7 +67,3 @@ void nmod_mat_poly_shift_left(nmod_mat_poly_t smatp,
     _nmod_mat_poly_set_length(smatp, len + n);
     _nmod_mat_poly_shift_left(smatp, matp, len, n);
 }
-
-//void nmod_mat_poly_shift_right(nmod_mat_poly_t smatp,
-//                               const nmod_mat_poly_t matp,
-//                               slong n);

@@ -190,8 +190,11 @@ _mks_rand_F(nmod_mat_t F, flint_rand_t st)
 
     _mkt_rand_mat(F, st);
     if (m > 0 && n_randint(st, 4) == 0)
+    {
+        slong i = n_randint(st, m);
         for (j = 0; j < D; j++)
-            nmod_mat_entry(F, n_randint(st, m), j) = 0;
+            nmod_mat_entry(F, i, j) = 0;
+    }
     if (m > 2 && n_randint(st, 4) == 0)
     {
         ulong c1 = n_randint(st, F->mod.n), c2 = n_randint(st, F->mod.n);
@@ -621,6 +624,131 @@ TEST_FUNCTION_START(nmod_mat_multi_krylov_points, state)
             nmod_mat_clear(M + k);
         nmod_mat_clear(pts);
         nmod_mat_clear(F);
+        flint_free(shift);
+    }
+
+    TEST_FUNCTION_END(state);
+}
+
+/*
+    Many variables (r as in nmod_mat_multi_krylov_many_variables), D <= 20
+    points: the ideal and the kernel for random F and a random order, with
+    their certificates for the dense diagonal matrices; for points whose
+    coordinates vary only at s <= 3 variables idx[0] < ... < idx[s-1], the
+    coordinate j being c_j at the others, also against Buchberger-Moeller
+    (ideal) and the dense kernel (kernel) for the s varying coordinates,
+    embedded by _mkt_embed.
+*/
+TEST_FUNCTION_START(nmod_mat_multi_krylov_points_many_variables, state)
+{
+    slong iter;
+
+    for (iter = 0; iter < 30 * flint_test_multiplier(); iter++)
+    {
+        slong r = _mkt_many_nvars(state), s = 1 + n_randint(state, 3), D, m, i, j, k, t;
+        slong idx[3], * sh = NULL, * shift = NULL;
+        int redundant = n_randint(state, 2), c;
+        ulong p = _mkt_prime(state);
+        ulong * cst = flint_malloc(r * sizeof(ulong));
+        ordering_t ord;
+        module_ordering_t mord;
+        nmod_mat_t pts, spts, F, F1;
+        nmod_mat_struct Ms[3], * M = flint_malloc(r * sizeof(nmod_mat_struct));
+        _nmod_mat_multi_krylov_order_t O, O1;
+        nmod_mat_multi_krylov_t sref, ref, res;
+
+        D = 1 + n_randint(state, 20);
+        m = 1 + n_randint(state, 3);
+        nmod_mat_init(pts, r, D, p);
+        nmod_mat_init(spts, s, D, p);
+        _mks_rand_points(pts, state);
+        _mks_rand_points(spts, state);
+        _mkt_rand_indices(idx, s, r, state);
+        nmod_mat_init(F, m, D, p);
+        _mks_rand_F(F, state);
+        nmod_mat_init(F1, 1, D, p);
+        for (j = 0; j < D; j++)
+            nmod_mat_entry(F1, 0, j) = 1;
+
+        if (redundant)
+        {
+            for (k = 0; k < r; k++)
+            {
+                cst[k] = n_randint(state, 4) ? n_randint(state, p) : 0;
+                for (j = 0; j < D; j++)
+                    nmod_mat_entry(pts, k, j) = cst[k];
+            }
+            for (t = 0; t < s; t++)
+                for (j = 0; j < D; j++)
+                    nmod_mat_entry(pts, idx[t], j) = nmod_mat_entry(spts, t, j);
+            _mkt_rand_order(&ord, &mord, &sh, s, m, state);
+            if (sh != NULL)
+            {
+                shift = flint_calloc(m * r, sizeof(slong));
+                for (i = 0; i < m; i++)
+                    for (t = 0; t < s; t++)
+                        shift[i * r + idx[t]] = sh[i * s + t];
+            }
+        }
+        else
+            _mkt_rand_order(&ord, &mord, &shift, r, m, state);
+
+        for (k = 0; k < r; k++)
+            nmod_mat_init(M + k, D, D, p);
+        _mks_local_dense(M, r, pts, NULL, NULL, D);
+        _nmod_mat_multi_krylov_order_init(O, ord, r, m, mord, shift);
+        _nmod_mat_multi_krylov_order_init(O1, ord, r, 1, MOD_ORD_TOP, NULL);
+        nmod_mat_multi_krylov_init(sref);
+        nmod_mat_multi_krylov_init(ref);
+        nmod_mat_multi_krylov_init(res);
+
+        nmod_mat_multi_krylov_ideal_points(res, pts, ord);
+        if ((c = _mkt_verify(res, O1, M, F1)))
+            TEST_FUNCTION_FAIL("points, many variables: ideal, certificate (%d): r %wd "
+                    "D %wd p %wu ord %d redundant %d\n", c, r, D, p, (int) ord, redundant);
+        if (redundant)
+        {
+            _mks_bm(sref, spts, NULL, NULL, D, ord);
+            _mkt_embed(ref, sref, idx, cst, O1);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("points, many variables: ideal against "
+                        "Buchberger-Moeller (%d): r %wd s %wd D %wd p %wu ord %d\n",
+                        c, r, s, D, p, (int) ord);
+        }
+
+        nmod_mat_multi_krylov_kernel_points(res, F, pts, ord, mord, shift);
+        if ((c = _mkt_verify(res, O, M, F)))
+            TEST_FUNCTION_FAIL("points, many variables: kernel, certificate (%d): r %wd "
+                    "D %wd m %wd p %wu ord %d mord %d redundant %d\n", c, r, D, m, p,
+                    (int) ord, (int) mord, redundant);
+        if (redundant)
+        {
+            for (t = 0; t < s; t++)
+                nmod_mat_init(Ms + t, D, D, p);
+            _mks_local_dense(Ms, s, spts, NULL, NULL, D);
+            nmod_mat_multi_krylov_kernel(sref, F, Ms, s, ord, mord, sh);
+            _mkt_embed(ref, sref, idx, cst, O);
+            if ((c = _mkt_cmp(res, ref, 1)))
+                TEST_FUNCTION_FAIL("points, many variables: kernel against %wd "
+                        "variables (%d)\n", s, c);
+            for (t = 0; t < s; t++)
+                nmod_mat_clear(Ms + t);
+        }
+
+        nmod_mat_multi_krylov_clear(sref);
+        nmod_mat_multi_krylov_clear(ref);
+        nmod_mat_multi_krylov_clear(res);
+        _nmod_mat_multi_krylov_order_clear(O);
+        _nmod_mat_multi_krylov_order_clear(O1);
+        for (k = 0; k < r; k++)
+            nmod_mat_clear(M + k);
+        flint_free(M);
+        nmod_mat_clear(pts);
+        nmod_mat_clear(spts);
+        nmod_mat_clear(F);
+        nmod_mat_clear(F1);
+        flint_free(cst);
+        flint_free(sh);
         flint_free(shift);
     }
 

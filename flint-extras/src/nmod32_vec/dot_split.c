@@ -122,8 +122,8 @@ uint _nmod32_vec_dot_split_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, nmo
     dp_hi0 = _mm256_add_epi64(dp_hi0, _mm256_srli_epi64(dp_lo0, DOT_SPLIT_BITS));
     dp_lo0 = _mm256_and_si256(dp_lo0, low_bits);
 
-    ulong hsum_lo = _mm256_hsum(dp_lo0);
-    ulong hsum_hi = _mm256_hsum(dp_hi0) + (hsum_lo >> DOT_SPLIT_BITS);
+    ulong hsum_lo = vec4n_horizontal_sum(dp_lo0);
+    ulong hsum_hi = vec4n_horizontal_sum(dp_hi0) + (hsum_lo >> DOT_SPLIT_BITS);
     hsum_lo &= DOT_SPLIT_MASK;
 
     // less than 8 terms remaining, can accumulate
@@ -253,7 +253,7 @@ uint _nmod32_vec_dot_split_avx512(n32_srcptr vec1, n32_srcptr vec2, slong len, n
 
 uint _nmod32_vec_dot_ifma_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, nmod_t mod, ulong pow2_precomp)
 {
-    const __m256i low_bits = _mm256_set1_epi64x((1L<<32) - 1);
+    const __m256i low_bits = _mm256_set1_epi64x((UWORD(1) << 32) - 1);
     __m256i dp_lo0 = _mm256_setzero_si256();
     __m256i dp_hi0 = _mm256_setzero_si256();
     __m256i dp_lo1 = _mm256_setzero_si256();
@@ -313,8 +313,10 @@ uint _nmod32_vec_dot_ifma_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, nmod
         dp_hi3 = _mm256_madd52hi_epu64(dp_hi3, v1_3, v2_3);
     }
 
-    ulong hsum_lo = _mm256_hsum(dp_lo0) + _mm256_hsum(dp_lo1) + _mm256_hsum(dp_lo2) + _mm256_hsum(dp_lo3);
-    ulong hsum_hi = _mm256_hsum(dp_hi0) + _mm256_hsum(dp_hi1) + _mm256_hsum(dp_hi2) + _mm256_hsum(dp_hi3);
+    ulong hsum_lo = vec4n_horizontal_sum(dp_lo0) + vec4n_horizontal_sum(dp_lo1)
+                  + vec4n_horizontal_sum(dp_lo2) + vec4n_horizontal_sum(dp_lo3);
+    ulong hsum_hi = vec4n_horizontal_sum(dp_hi0) + vec4n_horizontal_sum(dp_hi1)
+                  + vec4n_horizontal_sum(dp_hi2) + vec4n_horizontal_sum(dp_hi3);
 
     // TODO handle remaining terms
     //for (; i < len; i++)
@@ -332,7 +334,7 @@ uint _nmod32_vec_dot_ifma_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, nmod
 
 uint _nmod32_vec_dot_ifma_avx512(n32_srcptr vec1, n32_srcptr vec2, slong len, nmod_t mod, ulong pow2_precomp)
 {
-    const __m512i low_bits = _mm512_set1_epi64((1L<<32) - 1);
+    const __m512i low_bits = _mm512_set1_epi64((UWORD(1) << 32) - 1);
     __m512i dp_lo0 = _mm512_setzero_si512();
     __m512i dp_hi0 = _mm512_setzero_si512();
     __m512i dp_lo1 = _mm512_setzero_si512();

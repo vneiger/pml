@@ -17,6 +17,7 @@
 
 #include "nmod_poly_mat_linsolve.h"
 #include "linsolve_test_utils.h"
+#include "window_test_utils.h"
 
 TEST_FUNCTION_START(nmod_poly_mat_linsolve_geometric, state)
 {
@@ -37,12 +38,14 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_geometric, state)
         slong n, len;
         _linsolvetest_rand_dims(&n, &len, state);
 
-        nmod_poly_mat_t A, b, u, u0, v, w;
+        nmod_poly_mat_t A, b, u, u0, v, w, whole;
         nmod_poly_t den, den0, f;
         nmod_poly_mat_init(A, n, n, prime);
         nmod_poly_mat_init(b, 1, n, prime);
         nmod_poly_mat_init(u, 1, n, prime);
-        nmod_poly_mat_init(u0, 1, n, prime);
+        /* u0 is a window: aliasing must work for matrices which do not own
+         * their entries */
+        _window_test_init(u0, whole, 1, n, prime, 1);
         nmod_poly_mat_init(v, 1, n, prime);
         nmod_poly_mat_init(w, 1, n, prime);
         nmod_poly_init(den, prime);
@@ -103,14 +106,14 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_geometric, state)
                      && nmod_poly_equal(f, den);
         }
 
-        if (!result)
+        if (!result || !_window_test_unchanged(u0, whole))
             TEST_FUNCTION_FAIL("prime = %wu, kindA = %wd, kindb = %wd, n = %wd, len = %wd, lenb = %wd, nonsingular = %d\n",
                                prime, kindA, kindb, n, len, lenb, nonsingular);
 
         nmod_poly_mat_clear(A);
         nmod_poly_mat_clear(b);
         nmod_poly_mat_clear(u);
-        nmod_poly_mat_clear(u0);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(v);
         nmod_poly_mat_clear(w);
         nmod_poly_clear(den);

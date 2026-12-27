@@ -130,12 +130,12 @@ void _nmod_poly_mat_det_lnz(nmod_poly_t det, const nmod_poly_mat_t pmat, int hyb
  *   and then, with `D = min(|rdeg(pmat)|, |cdeg(pmat)|)`: evaluation /
  *   interpolation at a geometric progression for `n <= 24` and large `d`
  *   (`d >= 100`, or `d >= 30` for `n <= 12`, or `d >= 20` for `n <= 8`) if
- *   `n*d <= 3*D`, the modulus allows it and the memory needed is at most 256
- *   MiB; Mulders-Storjohann's iterative algorithm if `n*d > 3*D` (strongly
- *   unbalanced degrees, e.g. a few rows of much larger degree), or `n <= 16`
- *   and `n*d <= 320`, or `d <= 1` and `n <= 32`; and otherwise, one step of
- *   the Labahn-Neiger-Zhou triangularization with the two resulting
- *   determinants computed by this same interface.
+ *   `n*d <= 3*D` and the modulus allows it; Mulders-Storjohann's iterative
+ *   algorithm if `n*d > 3*D` (strongly unbalanced degrees, e.g. a few rows
+ *   of much larger degree), or `n <= 16` and `n*d <= 320`, or `d <= 1` and
+ *   `n <= 32`; and otherwise, one step of the Labahn-Neiger-Zhou
+ *   triangularization with the two resulting determinants computed by this
+ *   same interface.
  *
  * \todo thresholds to be retuned on a few machines and moduli: they come
  * from timings on an Intel Xeon with AVX-512 with a 60-bit prime, before the

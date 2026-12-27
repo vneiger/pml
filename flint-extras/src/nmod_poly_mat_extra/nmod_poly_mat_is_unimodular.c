@@ -10,6 +10,7 @@
     <https://www.gnu.org/licenses/>.
 */
 
+#include "nmod_poly_mat_determinant.h"
 #include "nmod_poly_mat_utils.h"
 #include <flint/flint.h>
 #include <flint/nmod_poly_mat.h>
@@ -20,7 +21,12 @@ int nmod_poly_mat_is_unimodular(const nmod_poly_mat_t pmat)
         return 0;
     nmod_poly_t det;
     nmod_poly_init(det, pmat->modulus);
-    nmod_poly_mat_det(det, pmat);
+    /* below dimension 15, FLINT's determinant (fraction-free elimination) is
+       much faster on unimodular matrices of large degree */
+    if (pmat->r < 15)
+        nmod_poly_mat_det(det, pmat);
+    else
+        nmod_poly_mat_determinant(det, pmat);
     int is_uni = (det->length == 1);
     nmod_poly_clear(det);
     return is_uni;

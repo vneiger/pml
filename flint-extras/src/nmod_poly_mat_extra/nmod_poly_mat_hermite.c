@@ -10,22 +10,14 @@
     <https://www.gnu.org/licenses/>.
 */
 
-#include <flint/ulong_extras.h>
-#include <flint/nmod_vec.h>
-#include <flint/nmod.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_mat.h>
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_extra/impl.h"
 
-#if __FLINT_VERSION < 3 || (__FLINT_VERSION == 3 && __FLINT_VERSION_MINOR < 3)
-#  define MAT(i,j) (mat->rows[i] + j)
-#  define TSF(i,j) (tsf->rows[i] + j)
-#  define OTHER(i,j) (other->rows[i] + j)
-#else
-#  define MAT(i,j) (nmod_poly_mat_entry(mat, i, j))
-#  define TSF(i,j) (nmod_poly_mat_entry(tsf, i, j))
-#  define OTHER(i,j) (nmod_poly_mat_entry(other, i, j))
-#endif
+#define MAT(i,j) (nmod_poly_mat_entry(mat, i, j))
+#define OTHER(i,j) (nmod_poly_mat_entry(other, i, j))
 
 // For all:
 // - upper Hermite, row-wise
@@ -39,61 +31,9 @@
 *                          HELPER FUNCTIONS                          *
 **********************************************************************/
 
-// Context: upper echelon, row-wise
-// two potential new HNF pivots have been found in the same column, i.e.
-// entries [pi1,j] and [pi2,j] which are both nonzero, with deg [pi1,j] >= deg
-// [pi2,j], and all entries [pi1,jj] and [pi2,jj] for jj < j are zero (pivots
-// in columns 0:j have been found and none of them is in row pi1 or pi2)
-// -> use pi2,j to kill the leading term of pi1,j, and apply the
-// corresponding transformation to the whole row pi1
-// --> this is a "simple transformation of the first kind" (terminology from Mulders & Storjohann 2003)
-//         mat[pi1,:] = mat[pi1,:] + cst * x**exp * mat[pi2,:]
-// where cst = - leading_coeff(mat[pi1,j]) / leading_coeff(mat[pi2,j])
-//   and exp = deg(mat[pi1,j]) - deg(mat[pi2,j])
-// Complexity (field operations):
-//  - for mat: sum_{jj = j ... mat->c-1} (deg(mat[pi2,jj]) + 1)
-//             <=  (mat->c - j) * (rdeg(mat[pi2,:])+1)
-//  - for other: sum_{jj = 0 ... other->c-1} (deg(other[pi2,jj]) + 1)
-//             <=  other->c * (rdeg(other[pi2,:])+1)
-void _atomic_solve_pivot_collision_uechelon_rowwise(nmod_poly_mat_t mat, nmod_poly_mat_t other,
-                                                    slong pi1, slong pi2, slong j)
-{
-    // compute exp = deg(mat[pi1,j]) - deg(mat[pi2,j])
-    const slong exp = MAT(pi1, j)->length - MAT(pi2, j)->length;
-    // compute cst = - leading_coeff(mat[pi1,j]) / leading_coeff(mat[pi2,j])
-    ulong cst = n_invmod(MAT(pi2, j)->coeffs[MAT(pi2, j)->length -1], mat->modulus);
-    cst = nmod_mul(MAT(pi1, j)->coeffs[MAT(pi1, j)->length -1], cst, MAT(pi1, j)->mod);
-    cst = nmod_neg(cst, MAT(pi1, j)->mod);
-    // update pivot pi1,j
-    _nmod_vec_scalar_addmul_nmod(MAT(pi1, j)->coeffs+exp, MAT(pi2, j)->coeffs, MAT(pi2, j)->length, cst, MAT(pi1, j)->mod);
-    _nmod_poly_normalise(MAT(pi1, j));
-    // update entries to the right of pi1,j (left ones are zero)
-    for (slong jj = j+1; jj < mat->c; jj++)
-    {
-        const slong len = MAT(pi2, jj)->length + exp;
-        nmod_poly_fit_length(MAT(pi1, jj), len);
-        if (len > MAT(pi1, jj)->length)
-        {
-            _nmod_vec_zero(MAT(pi1, jj)->coeffs + MAT(pi1, jj)->length, len - MAT(pi1, jj)->length);
-            _nmod_poly_set_length(MAT(pi1, jj), len);
-        }
-        _nmod_vec_scalar_addmul_nmod(MAT(pi1, jj)->coeffs+exp, MAT(pi2, jj)->coeffs, MAT(pi2, jj)->length, cst, MAT(pi1, jj)->mod);
-        _nmod_poly_normalise(MAT(pi1, jj));
-    }
-    // update the row pi1 of other
-    if (other) for (slong jj = 0; jj < other->c; jj++)
-    {
-        const slong len = OTHER(pi2, jj)->length + exp;
-        nmod_poly_fit_length(OTHER(pi1, jj), len);
-        if (len > OTHER(pi1, jj)->length)
-        {
-            _nmod_vec_zero(OTHER(pi1, jj)->coeffs + OTHER(pi1, jj)->length, len - OTHER(pi1, jj)->length);
-            _nmod_poly_set_length(OTHER(pi1, jj), len);
-        }
-        _nmod_vec_scalar_addmul_nmod(OTHER(pi1, jj)->coeffs+exp, OTHER(pi2, jj)->coeffs, OTHER(pi2, jj)->length, cst, OTHER(pi1, jj)->mod);
-        _nmod_poly_normalise(OTHER(pi1, jj));
-    }
-}
+// The other row operations (atomic transformation, reduction against a pivot,
+// normalization of a pivot) are those of nmod_poly_mat_weak_popov.c. They apply
+// to whole rows; here, the entries to the left of the pivots are zero.
 
 // Context: upper echelon, row-wise
 // computing xgcd and applying corresponding unimodular transformation
@@ -196,74 +136,6 @@ void _pivot_collision_xgcd_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other,
 }
 
 // Context: upper echelon, row-wise
-// reduce entry mat[ii,j] against pivot entry which is at mat[i,j],
-// applying the corresponding operation to the whole row ii of mat and the
-// corresponding row ii of other
-// u, v are used as temporaries and must be already initialized
-// other == NULL or other is another matrix with the same modulus (it must have a row ii)
-// Complexity: 0 if deg(mat[ii,j]) < deg(mat[i,j]), otherwise:
-//    . divrem: M(deg(mat[i,j]))
-//    . for mat: sum_{jj = j+1 ... mat->c-1} M(deg(mat[ii,j]) - deg(mat[i,j]) + deg(mat[i,jj]))
-//        <=     (mat->c - j - 1) * M(deg(mat[ii,j]) - deg(mat[i,j]) + rdeg(mat[i,:]))
-//    . for other: sum_{jj = 0 ... other->c-1} M(deg(mat[ii,j]) - deg(mat[i,j]) + deg(other[i,jj]))
-//        <=     other->c * M(deg(mat[ii,j]) - deg(mat[i,j]) + rdeg(other[i,:]))
-void _reduce_against_pivot_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other,
-                                            slong i, slong j, slong ii,
-                                            nmod_poly_t u, nmod_poly_t v)
-{
-    if (MAT(ii, j)->length >= MAT(i, j)->length)
-    {
-        // division with remainder: [ii,j] = pivot * u + v
-        nmod_poly_divrem(u, v, MAT(ii, j), MAT(i, j));
-        // replace [ii,j] by remainder
-        nmod_poly_swap(MAT(ii, j), v);
-        // apply same transformation on rest of the row: row_ii <- row_ii - u * row_i
-        nmod_poly_neg(u, u);
-        for (slong jj = j+1; jj < mat->c; jj++)
-        {
-            nmod_poly_mul(v, u, MAT(i, jj));
-            nmod_poly_add(MAT(ii, jj), MAT(ii, jj), v);
-        }
-        // apply same transformation on row ii of other
-        if (other)
-        {
-            for (slong jj = 0; jj < other->c; jj++)
-            {
-                nmod_poly_mul(v, u, OTHER(i, jj));
-                nmod_poly_add(OTHER(ii, jj), OTHER(ii, jj), v);
-            }
-        }
-    }
-}
-
-// Context: upper echelon, row-wise
-// . normalize pivot entry in given row of mat, applying the corresponding
-// operation to the whole row of mat and the corresponding row of other
-// . return the constant used for normalization
-// (i,j) is position of the pivot entry
-// other == NULL or other is another matrix with the same modulus
-// Complexity: if already monic, 0, otherwise:
-//    . for mat: sum_{jj = j ... mat->c-1} deg(mat[i,jj])
-//          <= (mat->c - j) * rdeg(mat[i,:])
-//    . for other: sum_{jj = 0 ... other->c-1} deg(other[i,jj])
-//          <= other->c * rdeg(other[i,:])
-ulong _normalize_pivot_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other, slong i, slong j)
-{
-    if (nmod_poly_is_monic(MAT(i, j)))
-        return 1UL;
-    else
-    {
-        ulong inv = n_invmod(MAT(i, j)->coeffs[MAT(i, j)->length - 1], MAT(i, j)->mod.n);
-        for (slong jj = j; jj < mat->c; jj++)
-            _nmod_vec_scalar_mul_nmod(MAT(i, jj)->coeffs, MAT(i, jj)->coeffs, MAT(i, jj)->length, inv, MAT(i, jj)->mod);
-        if (other)
-            for (slong jj = 0; jj < other->c; jj++)
-                _nmod_vec_scalar_mul_nmod(OTHER(i, jj)->coeffs, OTHER(i, jj)->coeffs, OTHER(i, jj)->length, inv, OTHER(i, jj)->mod);
-        return inv;
-    }
-}
-
-// Context: upper echelon, row-wise
 // . normalize a matrix mat already in upper row echelon form, with rank rk and
 // pivot indices pivind
 // . apply the corresponding unimodular transformation to other
@@ -281,10 +153,10 @@ void _normalize_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other, slong * pivind,
     {
         slong j = pivind[i];
         // normalize pivot, and correspondingly update the row i of mat and of tsf
-        _normalize_pivot_uref(mat, other, i, j);
+        _normalize_pivot_general_rowwise(mat, other, i, j);
         // reduce entries above (i,j)
         for (slong ii = 0; ii < i; ii++)
-            _reduce_against_pivot_uref(mat, other, i, j, ii, u, v);
+            _reduce_against_pivot_general_rowwise(mat, other, i, j, ii, u, v);
     }
     // clear temporaries
     nmod_poly_clear(u);
@@ -406,7 +278,7 @@ slong nmod_poly_mat_uref_maxdeg_atomic(nmod_poly_mat_t mat, nmod_poly_mat_t tsf,
                 if (nmod_poly_is_zero(MAT(pi2, j)))
                     collision = 0; // actually no collision, pivot found
                 else // collision, work on it
-                    _atomic_solve_pivot_collision_uechelon_rowwise(mat, tsf, pi1, pi2, j);
+                    _atomic_solve_pivot_collision_rowwise(mat, tsf, pi1, pi2, j);
             }
             if (!collision && pi1 < mat->r)
             {
@@ -811,19 +683,20 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
         if (ii == mat->r) { ii = i; j++; }
         else // found nonzero row
         {
-            // make entries ii,jj:j zero
-            for (; jj < j; jj++)
+            // make entries ii,jj:j zero, and ii,j as well if column j already
+            // has a pivot (this only happens for the last column, see below)
+            for (; jj <= j; jj++)
             {
-                if (! nmod_poly_is_zero(MAT(ii, jj)))
+                if (! nmod_poly_is_zero(MAT(ii, jj)) && pivot_row[jj] >= 0)
                 {
-                    // a pivot has necessarily been found at [pi,jj], for some pi < i
+                    // for jj < j, a pivot has necessarily been found at [pi,jj], for some pi < i
                     slong pi = pivot_row[jj];
                     // perform complete xgcd transformation between [pi,jj] and [ii,jj]
                     // -> puts a zero at [ii,jj] and the gcd (updated pivot, monic) at [pi,jj]
                     _pivot_collision_xgcd_uref(mat, tsf, pi, ii, jj, g, u, v, pivg, nonzg);
                     // reduce appropriate entries in column jj
                     for (slong pii = 0; pii < pi; pii++)
-                        _reduce_against_pivot_uref(mat, tsf, pi, jj, pii, u, v);
+                        _reduce_against_pivot_general_rowwise(mat, tsf, pi, jj, pii, u, v);
                 }
             }
             // now all entries in [ii,0:j] are zero
@@ -841,12 +714,14 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
                 if (mrp)
                     mrp[perm[i]] = j;
                 // make pivot monic and reduce entries above it, i.e. ii,j against i,j
-                _normalize_pivot_uref(mat, tsf, i, j);
+                _normalize_pivot_general_rowwise(mat, tsf, i, j);
                 for (slong pii = 0; pii < i; pii++)
-                    _reduce_against_pivot_uref(mat, tsf, i, j, pii, u, v);
-                // increment i and j, reset ii
+                    _reduce_against_pivot_general_rowwise(mat, tsf, i, j, pii, u, v);
+                // increment i and j, reset ii; in the last column, keep j:
+                // the remaining rows must still be reduced to zero
                 i++;
-                j++;
+                if (j < mat->c - 1)
+                    j++;
                 ii = i;
             }
         }
@@ -980,6 +855,7 @@ slong nmod_poly_mat_uref_matrixgcd_iter(nmod_poly_mat_t mat,
         // swap rows to put the pivot row pi in position rk
         nmod_poly_mat_swap_rows(mat, NULL, rk, pi);
         if (tsf) nmod_poly_mat_swap_rows(tsf, NULL, rk, pi);
+        if (udet && pi != rk) *udet = - *udet;
         rk++;
     }
     // check the rank requirement has not failed yet: mat[rk:,:] should be zero

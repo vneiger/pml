@@ -20,6 +20,7 @@
 #include "nmod_poly_mat_arith.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_extra/impl.h"
+#include "window_test_utils.h"
 
 /* P(pts[b]) V[:,b] = 0 for every column b */
 static int
@@ -176,7 +177,7 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
         slong m, D, pool;
         ulong p;
         nmod_mat_t V, Vs;
-        nmod_poly_mat_t P, Q;
+        nmod_poly_mat_t P, Q, wholeP, wholeQ;
         nn_ptr pts, spts;
         slong * shift, * rdeg, * rdeg_ref, * sh, * perm;
         int shift_kind, ok = 1;
@@ -255,8 +256,9 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
             for (slong b = 0; b < D; b++)  /* dependent rows */
                 nmod_mat_entry(V, m - 1, b) = nmod_mat_entry(V, 0, b);
 
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(Q, m, m, p);
+        /* outputs: sometimes windows of larger matrices */
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(Q, wholeQ, m, m, p, n_randint(state, 3) == 0);
 
         /* reference: the s-Popov basis by one Krylov call */
         nmod_poly_mat_interpolant_basis_krylov(Q, V, pts, shift);
@@ -339,10 +341,13 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
         if (ok && !_ib_check_popov_step(Vs, spts, shift, Q))
             TEST_FUNCTION_FAIL("Popov step: m = %wd, D = %wd, pool = %wd, p = %wu\n", m, D, pool, p);
 
+        if (!_window_test_unchanged(P, wholeP) || !_window_test_unchanged(Q, wholeQ))
+            TEST_FUNCTION_FAIL("entries outside of a window: m = %wd, D = %wd, pool = %wd, p = %wu\n", m, D, pool, p);
+
         nmod_mat_clear(Vs);
         nmod_mat_clear(V);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(Q);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeQ);
         _nmod_vec_clear(pts);
         _nmod_vec_clear(spts);
         flint_free(perm);
@@ -350,6 +355,49 @@ TEST_FUNCTION_START(nmod_poly_mat_interpolant_basis, state)
         flint_free(rdeg);
         flint_free(rdeg_ref);
         flint_free(sh);
+    }
+
+    /* the second basis of the form POPOV, in the general interface with its
+     * default parameters: see the same case in t-approximant_basis.c; here, the
+     * columns are the values of a tall matrix F of small degree at d points */
+    for (slong iter = 0; iter < 5 * flint_test_multiplier(); iter++)
+    {
+        const slong m = 3 + n_randint(state, 3);
+        const slong n = 2, d = 400 + n_randint(state, 30);
+        const ulong p = n_randprime(state, 20 + n_randint(state, 45), 1);
+        slong shift[5], rdeg[5], sum = 0;
+
+        nmod_poly_mat_t F, P, wholeP;
+        nmod_mat_t V, E;
+        nmod_poly_mat_init(F, m, n, p);
+        nmod_poly_mat_rand(F, state, 5 + n_randint(state, 30));
+        _window_test_init(P, wholeP, m, m, p, iter % 2);
+        nmod_mat_init(V, m, n * d, p);
+        nn_ptr pts = _nmod_vec_init(n * d);
+        for (slong k = 0; k < d; k++)
+        {
+            pts[2 * k] = pts[2 * k + 1] = 3 * k + 1;
+            nmod_mat_window_init(E, V, 0, 2 * k, m, 2 * k + 2);
+            nmod_poly_mat_evaluate_nmod(E, F, pts[2 * k]);
+            nmod_mat_window_clear(E);
+        }
+        for (slong i = 0; i < m; i++)
+            shift[i] = 0;
+
+        nmod_poly_mat_interpolant_basis(P, rdeg, V, pts, shift, POPOV);
+        for (slong i = 0; i < m; i++)
+            sum += rdeg[i];
+
+        /* interpolants in Popov form, whose degrees add up to the number of
+         * conditions, which are independent up to negligible probability */
+        if (!_ib_check(P, rdeg, V, pts, shift, rdeg) || sum != n * d
+            || !nmod_poly_mat_is_popov(P, shift, ROW_LOWER) || !_window_test_unchanged(P, wholeP))
+            TEST_FUNCTION_FAIL("second basis: m = %wd, d = %wd, p = %wu\n", m, d, p);
+
+        nmod_poly_mat_clear(F);
+        nmod_poly_mat_clear(wholeP);
+        nmod_mat_clear(V);
+        _nmod_vec_clear(pts);
     }
 
     /* _nmod_poly_mat_evaluate_mul_columns against one evaluation per column,

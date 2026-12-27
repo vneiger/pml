@@ -17,6 +17,7 @@
 
 #include "nmod_poly_mat_linsolve.h"
 #include "linsolve_test_utils.h"  /* for _linsolvetest_check */
+#include "window_test_utils.h"
 
 /* shifted degree of the solution [u, den] for the shift s = row degree of
  * [A ; b] (zero rows counting as degree 0), that is,
@@ -132,13 +133,15 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_kernel, state)
         const slong m = (kind == 3) ? n : (slong) n_randint(state, 7);
         const slong len = 1 + n_randint(state, 6);
 
-        nmod_poly_mat_t A, b, Ab, u, u0, v;
+        nmod_poly_mat_t A, b, Ab, u, u0, v, whole;
         nmod_poly_t den, den0;
         nmod_poly_mat_init(A, m, n, prime);
         nmod_poly_mat_init(b, 1, n, prime);
         nmod_poly_mat_init(Ab, m + 1, n, prime);
         nmod_poly_mat_init(u, 1, m, prime);
-        nmod_poly_mat_init(u0, 1, m, prime);
+        /* u0 is a window: aliasing must work for matrices which do not own
+         * their entries */
+        _window_test_init(u0, whole, 1, m, prime, 1);
         nmod_poly_mat_init(v, 1, m, prime);
         nmod_poly_init(den, prime);
         nmod_poly_init(den0, prime);
@@ -250,7 +253,7 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_kernel, state)
                      && nmod_poly_equal(den0, den);
         }
 
-        if (!result)
+        if (!result || !_window_test_unchanged(u0, whole))
             TEST_FUNCTION_FAIL("prime = %wu, kind = %wd, m = %wd, n = %wd, len = %wd, lenb = %wd, rank = %wd\n",
                                prime, kind, m, n, len, lenb, rkA);
 
@@ -258,7 +261,7 @@ TEST_FUNCTION_START(nmod_poly_mat_linsolve_via_kernel, state)
         nmod_poly_mat_clear(b);
         nmod_poly_mat_clear(Ab);
         nmod_poly_mat_clear(u);
-        nmod_poly_mat_clear(u0);
+        nmod_poly_mat_clear(whole);
         nmod_poly_mat_clear(v);
         nmod_poly_clear(den);
         nmod_poly_clear(den0);

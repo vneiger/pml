@@ -88,7 +88,7 @@ COVERAGE:=@COVERAGE@
 
 WANT_MAPLE:=@WANT_MAPLE@
 
-WANT_DEPS:=@WANT_DEPS@
+WANT_DEPTRACK:=@WANT_DEPTRACK@
 
 GMP_LIB_PATH:=@GMP_LIB_PATH@
 MPFR_LIB_PATH:=@MPFR_LIB_PATH@
@@ -413,7 +413,7 @@ $(BUILD_DIR)/include: $(HEADERS)
 # inclusions
 ################################################################################
 
-ifneq ($(WANT_DEPS), 0)
+ifneq ($(WANT_DEPTRACK), 0)
 
 ifeq ($(words $(MAKECMDGOALS)), 0)
 
@@ -463,7 +463,9 @@ else ifeq ($(MAKECMDGOALS), tests)
 -include $(BUILD_DIR)/*/test/*.d
 else ifeq ($(MAKECMDGOALS), check)
 ifdef MOD
-$(warning Dependency tracking only set to cover the test executables of $(MOD).)
+$(warning Dependency tracking only set to cover the library and the test executables of $(MOD).)
+-include $(BUILD_DIR)/*/*.o.d
+-include $(BUILD_DIR)/*/*.lo.d
 -include $(foreach dir, $(MOD), $(BUILD_DIR)/$(dir)/test/*.d)
 else
 -include $(BUILD_DIR)/*/*.o.d
@@ -524,7 +526,7 @@ endif
 
 DEPFLAGS = -MMD -MP -MF $(@:%=%.d)
 
-ifneq ($(WANT_DEPS), 0)
+ifneq ($(WANT_DEPTRACK), 0)
 -include $(TUNE_DIR)/*/*.o.d
 -include $(TUNE_DIR)/*/test/*.d
 -include $(BUILD_DIR)/*/tune/*.d
@@ -787,12 +789,14 @@ endif
 
 # make tune [MOD=...] [TUNE_TIME=quick|normal|long]: runs the driver of each
 # module, bottom-up, each writing src/<module>/tune/params.h; one make per
-# module, so that each driver is linked with the values found below it
+# module, so that each driver is linked with the values found below it; then
+# tune-check, unless there is a single module: it compiles the tuning build
+# again, with the new values
 tune:
 	@for m in $(if $(MOD),$(MOD),$(TUNE_MODS)); do \
 	    $(MAKE) --no-print-directory _tune_one TUNE_MOD=$$m || exit 1; \
 	done
-	@$(MAKE) --no-print-directory tune-check
+	$(if $(word 2,$(TUNE_MODS)),@$(MAKE) --no-print-directory tune-check)
 	@echo "make tune: done. Run make (and make check) to build the library with these values; make tune-reset goes back to the defaults."
 
 _tune_one: $(BUILD_DIR)/$(TUNE_MOD)/tune/main$(EXEEXT)
@@ -902,17 +906,10 @@ ifneq ($(STATIC), 0)
 endif
 	$(CP) $(HEADERS) $(DESTDIR)$(INCLUDEDIR)/pml
 ifeq ($(WANT_MAPLE), 1)
-ifeq (darwin, $(findstring darwin, $(HOST_OS)))
 	$(CP_A) $(ABS_SRC_DIR)/mapml/mapml.mpl.bak $(BUILD_DIR)/mapml
 	$(CP_A) $(ABS_SRC_DIR)/mapml/maple-path.sh $(BUILD_DIR)/mapml
-	$(CD) $(BUILD_DIR)/mapml && sh maple-path.sh "$(prefix)/lib/libpml.dylib"  "$(prefix)/lib/libpml.dylib"
+	$(CD) $(BUILD_DIR)/mapml && sh maple-path.sh "$(LIBDIR)/$(PML_LIB)" "$(LIBDIR)/$(PML_LIB)"
 	$(CP) $(BUILD_DIR)/mapml/mapml.mpl $(DESTDIR)$(INCLUDEDIR)/pml 
-else 
-	$(CP_A) $(ABS_SRC_DIR)/mapml/mapml.mpl.bak $(BUILD_DIR)/mapml
-	$(CP_A) $(ABS_SRC_DIR)/mapml/maple-path.sh $(BUILD_DIR)/mapml
-	$(CD) $(BUILD_DIR)/mapml && sh maple-path.sh "$(prefix)/lib/libpml.so"  "$(prefix)/lib/libpml.so"
-	$(CP) $(BUILD_DIR)/mapml/mapml.mpl $(DESTDIR)$(INCLUDEDIR)/pml 
-endif
 endif 
 	@echo ""
 	@echo '############################################################'

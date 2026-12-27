@@ -19,12 +19,13 @@ void
 _nmod_mat_krylov_work_init(nmod_mat_t W, nmod_mat_t raw, slong r, slong c,
         nmod_t mod)
 {
+    const slong w = 64 / sizeof(ulong);  /* words in 64 bytes */
     slong s, num, k = 0;
 
     FLINT_ASSERT(r >= 0 && c >= 0);
 
-    /* rows of s entries, s a multiple of 8 with room for the shift k */
-    s = ((c + 7) & ~(slong) 7) + 8;
+    /* rows of s entries, s a multiple of w with room for the shift k < w */
+    s = ((c + w - 1) & ~(w - 1)) + w;
 
     raw->r = r;
     raw->c = s;
@@ -46,7 +47,7 @@ _nmod_mat_krylov_work_init(nmod_mat_t W, nmod_mat_t raw, slong r, slong c,
     nmod_mat_window_init(W, raw, 0, k, r, k + c);
 
     FLINT_ASSERT(W->entries == NULL || ((size_t) W->entries & 63) == 0);
-    FLINT_ASSERT(W->stride % 8 == 0);
+    FLINT_ASSERT(W->stride % w == 0);
 }
 
 void

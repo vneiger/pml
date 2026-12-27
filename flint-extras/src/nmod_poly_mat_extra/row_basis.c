@@ -21,11 +21,10 @@
 #include "nmod_poly_mat_kernel.h"
 #include "nmod_poly_mat_approximant.h"
 #include "nmod_poly_mat_multiply.h"
-
-#include "impl.h"  /* for the thresholds */
 #include "nmod_poly_mat_row_basis.h"
 #include "nmod_poly_mat_division.h"
-#include "impl.h"  /* for views */
+
+#include "impl.h"  /* for views and the thresholds */
 
 /* In the general interface, a matrix with more than ROW_BASIS_TALL_RATIO
  * times as many rows as columns is processed by blocks of rows */

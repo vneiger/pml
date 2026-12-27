@@ -185,23 +185,20 @@ void nmod_poly_mat_approximant_basis(nmod_poly_mat_t P,
 /** Verifying if a matrix is a minimal approximant basis.
  *
  * This checks whether the matrix `appbas` is a `shift`-minimal approximant
- * basis for (`pmat`,`order`) for the required form `form`. One may consider
- * left approximants (default, with `row_wise` set to `true`) or right
- * approximants (with `row_wise` set to `false`).
+ * basis for (`pmat`,`order`), in ordered weak Popov form. For the moment, only
+ * left approximants are supported, that is, `orient` must be `ROW_LOWER` or
+ * `ROW_UPPER` (an exception is thrown otherwise).
  *
  * \param[in] appbas approximant basis
  * \param[in] pmat polynomial matrix
  * \param[in] order order
  * \param[in] shift shift
- * \param[in] form required form for `appbas` (see #poly_mat_form_t)
- * \param[in] orient indicates the orientation (left/right approximants) and the definition of pivots
- * \param[in] randomized if `true`, the algorithm may use a Monte Carlo or Las Vegas verification algorithm
+ * \param[in] orient indicates the orientation and the definition of pivots
  *
- * \return boolean, result of the verification
+ * \return boolean, result of the verification (0 if the dimensions of
+ * `appbas` are not the right ones)
  *
- * \todo update documentation
- * \todo support all options, make doc more clear concerning Las Vegas / Monte Carlo
- * \todo WARNING! for the moment, hardcoded to check for ordered weak Popov
+ * \todo support other forms, and right approximants
  */
 int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas,
                                        const nmod_poly_mat_t pmat,
@@ -390,12 +387,18 @@ void nmod_poly_mat_pmbasis(nmod_poly_mat_t appbas,
  *
  * The output `P` must be initialized with dimensions `m x m`; `shift == NULL`
  * means the zero shift; the orders must be nonnegative (an exception is
- * thrown otherwise; `D = 0` gives the identity), and the modulus prime. Size of the integers (see @ref IntegerSizes): there is no condition
- * on the shift, whose entries may be arbitrary `slong` values; `D` is the
- * number of columns of `V`, so it is bounded by the available memory.
+ * thrown otherwise; `D = 0` gives the identity), and the modulus prime. The
+ * entries of `F` need not be reduced: approximants only use the first `d_b`
+ * coefficients of the entries of `F[:,b]`, and M-Pade approximants first
+ * reduce these entries modulo `(x - pts[b])^{d_b}`. Size of the integers (see
+ * @ref IntegerSizes): there is no condition on the shift, whose entries may be
+ * arbitrary `slong` values; `D` is the number of columns of `V`, so it is
+ * bounded by the available memory.
  *
- * The cost is about `D^2 (D + m)` operations, whatever the shift: this is
- * suited to `D` not much larger than `m`, with few columns. For example, for
+ * The cost is about `D^2 (D + m)` operations, whatever the shift, plus one
+ * division by a polynomial of degree `d_b` for each entry of `F[:,b]` of
+ * degree at least `d_b` (M-Pade with `pts[b]` nonzero): this is suited to `D`
+ * not much larger than `m`, with few columns. For example, for
  * one column with `D` up to `8 m`, this is 2 to 28 times faster than
  * ::nmod_poly_mat_mbasis (which gives an ordered weak Popov basis), whereas
  * for many columns of small order (`n = m/2` columns at order 8 or more)

@@ -12,6 +12,7 @@
 
 /* Include functions *********************************************************/
 
+#include "t-exceptions.c"
 #include "t-groebner_change_order.c"
 #include "t-groebner_points.c"
 #include "t-module_approximant_basis.c"
@@ -24,8 +25,10 @@
 
 test_struct tests[] =
 {
+    TEST_FUNCTION(nmod_mpoly_exceptions),
     TEST_FUNCTION(nmod_mpoly_groebner_change_order),
     TEST_FUNCTION(nmod_mpoly_groebner_points),
+    TEST_FUNCTION(nmod_mpoly_groebner_points_many_variables),
     TEST_FUNCTION(nmod_mpoly_module_groebner_change_order),
     TEST_FUNCTION(nmod_mpoly_module_groebner_change_order_lazy),
     TEST_FUNCTION(nmod_mpoly_module_groebner_univariate),

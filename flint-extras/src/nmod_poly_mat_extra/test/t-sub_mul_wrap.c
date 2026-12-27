@@ -16,6 +16,8 @@
 #include <flint/test_helpers.h>
 
 #include "nmod_poly_mat_multiply.h"
+#include "mul_test_utils.h"
+#include "window_test_utils.h"
 
 /* moduli: 2, 3, small primes, primes of 30, 50, 60 and 64 bits, FFT primes
  * (1108307720798209 is the first CRT prime of the fft_small context, which
@@ -58,10 +60,22 @@ static void _wraptest_ref(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1,
             nmod_poly_clear(g);
         }
 }
+
+/* the coefficients [nlo, nhi) of the wrapped product at nhi, those of the
+ * product if nlo is large enough (for _mul_test_largest_random) */
+static void _wraptest_window(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, slong len1,
+                             const nmod_poly_mat_t pmat2, slong len2,
+                             slong nlo, slong nhi, ulong membytes)
+{
+    (void) membytes;
+    _nmod_poly_mat_mul_wrap_sd_fft_direct(res, pmat1, len1, pmat2, len2, nhi);
+    nmod_poly_mat_shift_right(res, res, nlo);
+}
 #endif
 
 TEST_FUNCTION_START(nmod_poly_mat_sub_mul_wrap, state)
 {
+    const slong nthreads_save = flint_get_num_threads();
     int i, result = 1;
 
     for (i = 0; i < 300 * flint_test_multiplier(); i++)
@@ -69,9 +83,9 @@ TEST_FUNCTION_START(nmod_poly_mat_sub_mul_wrap, state)
         const ulong mod = _wraptest_modulus(state);
 
         /* dimensions: mostly small, some row vectors, sometimes zero */
-        const slong k = (n_randint(state, 4) == 0) ? 1 : (slong) n_randint(state, 8);
-        const slong m = n_randint(state, 8);
-        const slong n = n_randint(state, 8);
+        slong k = (n_randint(state, 4) == 0) ? 1 : (slong) n_randint(state, 8);
+        slong m = n_randint(state, 8);
+        slong n = n_randint(state, 8);
 
         /* N: sometimes nonpositive, small, or around a power of two;
          * Q and B: short, or longer than the wrapped length (folding) */
@@ -85,20 +99,32 @@ TEST_FUNCTION_START(nmod_poly_mat_sub_mul_wrap, state)
                     break;
             default: N = 1 + n_randint(state, 300);
         }
+        int method = (int) n_randint(state, 3) - 1;
+
+        /* sometimes long enough for the wrapped products to use several
+         * threads */
+        if (n_randint(state, 60) == 0)
+        {
+            k = 1 + n_randint(state, 3);
+            m = 16 + n_randint(state, 3);
+            n = 16 + n_randint(state, 3);
+            N = 1025 + n_randint(state, 200);
+            method = 1;
+        }
+        flint_set_num_threads(1 + n_randint(state, 4));
         const slong Nc = FLINT_MAX(N, 0);
         const slong lenQ = (n_randint(state, 3) == 0) ? (slong) n_randint(state, 5)
                                                      : (slong) n_randint(state, 3 * Nc + 40);
         const slong lenB = (n_randint(state, 3) == 0) ? (slong) n_randint(state, Nc + 2)
                                                      : (slong) n_randint(state, 2 * Nc + 40);
-        const int method = (int) n_randint(state, 3) - 1;
 
-        nmod_poly_mat_t Q, B, R, A, R2, P, P2;
+        nmod_poly_mat_t Q, B, R, A, R2, P, P2, whole, wholeP;
         nmod_poly_mat_init(Q, k, m, mod);
         nmod_poly_mat_init(B, m, n, mod);
         nmod_poly_mat_init(R, k, n, mod);
         nmod_poly_mat_init(A, k, n, mod);
-        nmod_poly_mat_init(R2, k, n, mod);
-        nmod_poly_mat_init(P, k, n, mod);
+        _window_test_init(R2, whole, k, n, mod, 1);
+        _window_test_init(P, wholeP, k, n, mod, 1);
         nmod_poly_mat_init(P2, k, n, mod);
         nmod_poly_mat_randtest(Q, state, lenQ);
         nmod_poly_mat_randtest(B, state, lenB);
@@ -186,7 +212,7 @@ TEST_FUNCTION_START(nmod_poly_mat_sub_mul_wrap, state)
             _nmod_poly_mat_sub_mul_wrap_precomp_clear(pre);
         }
 
-        if (!result)
+        if (!result || !_window_test_unchanged(R2, whole) || !_window_test_unchanged(P, wholeP))
             TEST_FUNCTION_FAIL("mod = %wu, k = %wd, m = %wd, n = %wd, N = %wd, lenQ = %wd, lenB = %wd, method = %d\n",
                                mod, k, m, n, N, lenQ, lenB, method);
 
@@ -194,10 +220,17 @@ TEST_FUNCTION_START(nmod_poly_mat_sub_mul_wrap, state)
         nmod_poly_mat_clear(B);
         nmod_poly_mat_clear(R);
         nmod_poly_mat_clear(A);
-        nmod_poly_mat_clear(R2);
-        nmod_poly_mat_clear(P);
+        nmod_poly_mat_clear(whole);
+        nmod_poly_mat_clear(wholeP);
         nmod_poly_mat_clear(P2);
     }
+
+    flint_set_num_threads(nthreads_save);
+
+#if PML_HAVE_MACHINE_VECTORS
+    if (!_mul_test_largest_random(_wraptest_window, state))
+        TEST_FUNCTION_FAIL("bound on the coefficients\n");
+#endif
 
     TEST_FUNCTION_END(state);
 }

@@ -22,22 +22,15 @@
 
 #include "pml.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
 /*        A few extra functionalities for Fp                  */
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
-
-/*------------------------------------------------------------*/
-/* returns the smallest i such that 2^i >= x                  */
-/*------------------------------------------------------------*/
-int next_power_of_two(ulong x);
-
-/*------------------------------------------------------------*/
-/* returns 1/p mod 2^k, assuming p is odd                     */
-/* ill-defined when p is even                                 */
-/*------------------------------------------------------------*/
-ulong inverse_mod_power_of_two(ulong p, int k);
 
 /*------------------------------------------------------------*/
 /* finds an element of order at least n                       */
@@ -55,6 +48,9 @@ ulong nmod_find_root(ulong n, nmod_t mod);
 /* -CRT does Chinese Remainders, and reduces the result mod p */
 /* -use AVX2 for p < 2^50, long arithmetic otherwise          */
 /* TODO: set a macro for testing large/small modulus          */
+/*                                                            */
+/* Not used in PML. FLINT: nothing public, similar functions  */
+/* are internal to its fft_small module.                      */
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
 
@@ -104,5 +100,9 @@ void nmod_multimod_CRT_CRT(nn_ptr out, nn_ptr *residues, ulong nb, nmod_multimod
 /* for i < nb, j < num_primes                                 */
 /*------------------------------------------------------------*/
 void nmod_multimod_CRT_reduce(nn_ptr *residues, nn_ptr input, ulong nb, nmod_multimod_CRT_t C);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

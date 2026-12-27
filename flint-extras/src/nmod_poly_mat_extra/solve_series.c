@@ -73,10 +73,9 @@ static void _solve_series_set_length(nmod_poly_mat_t X, slong len)
  * identity X A = B mod x^prec gives, with d = min(deg(A), prec - 1),
  *     X_t = Bbar_t + sum_{1 <= i <= min(t, d)} X_{t-i} Ahat_i,
  * where Bbar_t = B_t A_0^{-1} (zero for t >= length(B)) and Ahat_i = - A_i
- * A_0^{-1}. As in _nmod_poly_mat_inv_series_basecase, this sum is one
- * product of two windows: [X_{t-k} | ... | X_{t-1}] (n x k m) times [Ahat_k;
- * ...; Ahat_1] (the last k m rows of Ahat = [Ahat_d; ...; Ahat_1]), with k =
- * min(t, d).
+ * A_0^{-1}. This sum is one product of two windows: [X_{t-k} | ... | X_{t-1}]
+ * (n x k m) times [Ahat_k; ...; Ahat_1] (the last k m rows of Ahat = [Ahat_d;
+ * ...; Ahat_1]), with k = min(t, d).
  *
  * This is Dixon's lifting with order 1 on X (A A_0^{-1}) = B A_0^{-1}, whose
  * constant coefficient is the identity: no truncated inverse, and one
@@ -160,10 +159,11 @@ static void _basecase_bbar(nmod_mat_t W, slong b0,
     nmod_mat_window_clear(Bw);
 }
 
-/* blocks [b0, b1) of W (n x S m) copied into the coefficients off + b0 to
- * off + b1 - 1 of the entries of X */
+/* the first cnt blocks of W (n x S m) copied into the coefficients off to
+ * off + cnt - 1 of the entries of X, whose previous coefficients are already
+ * set; each entry gets space for prec coefficients */
 static void _basecase_flush(nmod_poly_mat_t X, const nmod_mat_t W,
-                            slong off, slong b0, slong b1)
+                            slong off, slong cnt, slong prec)
 {
     const slong m = X->c;
     for (slong i = 0; i < X->r; i++)
@@ -171,33 +171,34 @@ static void _basecase_flush(nmod_poly_mat_t X, const nmod_mat_t W,
         nn_srcptr w = nmod_mat_entry_ptr(W, i, 0);
         for (slong j = 0; j < m; j++)
         {
-            nn_ptr x = nmod_poly_mat_entry(X, i, j)->coeffs + off;
-            for (slong b = b0; b < b1; b++)
-                x[b] = w[b * m + j];
+            nmod_poly_struct * x = nmod_poly_mat_entry(X, i, j);
+            nmod_poly_fit_length(x, prec);
+            for (slong b = 0; b < cnt; b++)
+                x->coeffs[off + b] = w[b * m + j];
+            _nmod_poly_set_length(x, off + cnt);
+            _nmod_poly_normalise(x);
         }
     }
 }
 
-/* the basecase algorithm, X not aliasing A or B, A of dimension m >= 1,
- * inv0 = A(0)^{-1}, prec >= 1; dots: products by dot products (1), by
- * nmod_mat_mul (0), or the automatic choice (-1) */
-static void _solve_series_basecase(nmod_poly_mat_t X,
-                                   const nmod_poly_mat_t A,
-                                   const nmod_poly_mat_t B,
-                                   const nmod_mat_t inv0,
-                                   slong prec, int dots)
+/* the basecase algorithm (see impl.h); dots: products by dot products (1), by
+ * nmod_mat_mul (0), or the automatic choice (-1); when B is NULL, that is, B
+ * is the identity, Bbar_0 is a copy of inv0 and there is no other Bbar_t */
+void _nmod_poly_mat_solve_series_basecase_inv0(nmod_poly_mat_t X,
+                                               const nmod_poly_mat_t A,
+                                               const nmod_poly_mat_t B,
+                                               const nmod_mat_t inv0,
+                                               slong prec, int dots)
 {
     const slong m = A->r;
-    const slong n = B->r;
+    const slong n = (B != NULL) ? B->r : m;
 
     if (n == 0)
         return;
 
     /* d = min(deg(A), prec - 1) >= 0, coefficients of B used: [0, lenB) */
     const slong d = FLINT_MIN(nmod_poly_mat_max_length(A), prec) - 1;
-    const slong lenB = FLINT_MIN(nmod_poly_mat_max_length(B), prec);
-
-    _solve_series_fit_length(X, prec);
+    const slong lenB = (B != NULL) ? FLINT_MIN(nmod_poly_mat_max_length(B), prec) : 1;
 
     /* Ahat = - [A_d; ...; A_1] inv0, of dimensions (d m) x m */
     nmod_mat_t Ahat;
@@ -221,11 +222,14 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
 
     /* buffer of S blocks, and the matrices for Bbar */
     const slong S = FLINT_MIN(prec, d + SOLVE_SERIES_BASECASE_CHUNK(d));
-    const slong rowsB = FLINT_MAX(1, FLINT_MIN(S, lenB)) * n;
     nmod_mat_t W, Bc, Pc;
     nmod_mat_init(W, n, S * m, A->modulus);
-    nmod_mat_init(Bc, rowsB, m, A->modulus);
-    nmod_mat_init(Pc, rowsB, m, A->modulus);
+    if (B != NULL)
+    {
+        const slong rowsB = FLINT_MAX(1, FLINT_MIN(S, lenB)) * n;
+        nmod_mat_init(Bc, rowsB, m, A->modulus);
+        nmod_mat_init(Pc, rowsB, m, A->modulus);
+    }
 
     /* for small dimensions, the products are computed as n m dot products
      * (see _solve_series_basecase_dots) */
@@ -242,7 +246,11 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
 
     /* off: index of the coefficient in block 0 */
     slong off = 0;
-    _basecase_bbar(W, 0, B, 0, FLINT_MIN(S, lenB), inv0, Bc, Pc);
+    if (B != NULL)
+        _basecase_bbar(W, 0, B, 0, FLINT_MIN(S, lenB), inv0, Bc, Pc);
+    else
+        for (slong i = 0; i < m; i++)
+            _nmod_vec_set(nmod_mat_entry_ptr(W, i, 0), nmod_mat_entry_ptr(inv0, i, 0), m);
 
     nmod_mat_t Wt, Xw, Aw;
     for (slong t = 0; t < prec; t++)
@@ -251,7 +259,7 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
         if (b == S)
         {
             /* S > d here, since S = prec when S <= d */
-            _basecase_flush(X, W, off, 0, S - d);
+            _basecase_flush(X, W, off, S - d, prec);
             for (slong i = 0; i < n; i++)
             {
                 nn_ptr w = nmod_mat_entry_ptr(W, i, 0);
@@ -259,7 +267,8 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
             }
             off += S - d;
             b = d;
-            _basecase_bbar(W, d, B, off + d, FLINT_MIN(off + S, lenB), inv0, Bc, Pc);
+            if (B != NULL)
+                _basecase_bbar(W, d, B, off + d, FLINT_MIN(off + S, lenB), inv0, Bc, Pc);
         }
 
         const slong k = FLINT_MIN(t, d);
@@ -298,14 +307,16 @@ static void _solve_series_basecase(nmod_poly_mat_t X,
         }
         nmod_mat_window_clear(Wt);
     }
-    _basecase_flush(X, W, off, 0, prec - off);
-    _solve_series_set_length(X, prec);
+    _basecase_flush(X, W, off, prec - off, prec);
 
     if (tiny)
         nmod_mat_clear(AhatT);
+    if (B != NULL)
+    {
+        nmod_mat_clear(Bc);
+        nmod_mat_clear(Pc);
+    }
     nmod_mat_clear(W);
-    nmod_mat_clear(Bc);
-    nmod_mat_clear(Pc);
     nmod_mat_clear(Ahat);
 }
 
@@ -339,7 +350,7 @@ int _nmod_poly_mat_solve_series_basecase(nmod_poly_mat_t X,
     nmod_mat_init(inv0, m, m, A->modulus);
     const int ok = _solve_series_inv0(inv0, A);
     if (ok)
-        _solve_series_basecase(X, A, B, inv0, prec, dots);
+        _nmod_poly_mat_solve_series_basecase_inv0(X, A, B, inv0, prec, dots);
     nmod_mat_clear(inv0);
     return ok;
 }
@@ -573,7 +584,7 @@ static void _solve_series_divconquer(nmod_poly_mat_t X,
     /* constant A (mod x^prec): X = B inv0 mod x^prec, by the basecase */
     if (d == 0)
     {
-        _solve_series_basecase(X, A, B, inv0, prec, -1);
+        _nmod_poly_mat_solve_series_basecase_inv0(X, A, B, inv0, prec, -1);
         return;
     }
 

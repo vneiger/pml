@@ -173,11 +173,11 @@ void _nmod32_vec_dot2_split_avx2(uint * res0, uint * res1,
     dp_hi1 = _mm256_add_epi64(dp_hi1, _mm256_srli_epi64(dp_lo1, DOT_SPLIT_BITS));
     dp_lo1 = _mm256_and_si256(dp_lo1, low_bits);
 
-    ulong hsum_lo0 = _mm256_hsum(dp_lo0);
-    ulong hsum_hi0 = _mm256_hsum(dp_hi0) + (hsum_lo0 >> DOT_SPLIT_BITS);
+    ulong hsum_lo0 = vec4n_horizontal_sum(dp_lo0);
+    ulong hsum_hi0 = vec4n_horizontal_sum(dp_hi0) + (hsum_lo0 >> DOT_SPLIT_BITS);
     hsum_lo0 &= DOT_SPLIT_MASK;
-    ulong hsum_lo1 = _mm256_hsum(dp_lo1);
-    ulong hsum_hi1 = _mm256_hsum(dp_hi1) + (hsum_lo1 >> DOT_SPLIT_BITS);
+    ulong hsum_lo1 = vec4n_horizontal_sum(dp_lo1);
+    ulong hsum_hi1 = vec4n_horizontal_sum(dp_hi1) + (hsum_lo1 >> DOT_SPLIT_BITS);
     hsum_lo1 &= DOT_SPLIT_MASK;
 
     // less than 8 terms remaining, can accumulate
@@ -347,14 +347,14 @@ void _nmod32_vec_dot3_split_avx2(uint * res, n32_srcptr vec1,
 
     ulong hsum_lo[3];
     ulong hsum_hi[3];
-    hsum_lo[0] = _mm256_hsum(dp_lo[0]);
-    hsum_hi[0] = _mm256_hsum(dp_hi[0]) + (hsum_lo[0] >> DOT_SPLIT_BITS);
+    hsum_lo[0] = vec4n_horizontal_sum(dp_lo[0]);
+    hsum_hi[0] = vec4n_horizontal_sum(dp_hi[0]) + (hsum_lo[0] >> DOT_SPLIT_BITS);
     hsum_lo[0] &= DOT_SPLIT_MASK;
-    hsum_lo[1] = _mm256_hsum(dp_lo[1]);
-    hsum_hi[1] = _mm256_hsum(dp_hi[1]) + (hsum_lo[1] >> DOT_SPLIT_BITS);
+    hsum_lo[1] = vec4n_horizontal_sum(dp_lo[1]);
+    hsum_hi[1] = vec4n_horizontal_sum(dp_hi[1]) + (hsum_lo[1] >> DOT_SPLIT_BITS);
     hsum_lo[1] &= DOT_SPLIT_MASK;
-    hsum_lo[2] = _mm256_hsum(dp_lo[2]);
-    hsum_hi[2] = _mm256_hsum(dp_hi[2]) + (hsum_lo[2] >> DOT_SPLIT_BITS);
+    hsum_lo[2] = vec4n_horizontal_sum(dp_lo[2]);
+    hsum_hi[2] = vec4n_horizontal_sum(dp_hi[2]) + (hsum_lo[2] >> DOT_SPLIT_BITS);
     hsum_lo[2] &= DOT_SPLIT_MASK;
 
     // less than 8 terms remaining, can accumulate

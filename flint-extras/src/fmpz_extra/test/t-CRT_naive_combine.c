@@ -14,45 +14,49 @@
 
 #include "nmod_vec_extra.h"
 #include "fmpz_extra.h"
+#include "moduli_test_utils.h"
 
 /*--------------------------------------------------------------*/
 /* computes a random combination with num_primes terms          */
+/* for primes of n_bits size (0: of 29 and of 60 bits)          */
 /* check against the result of the naive algorithm              */
 /*--------------------------------------------------------------*/
 int check_fmpz_CRT_naive_combine(ulong num_primes, ulong n_bits, flint_rand_t state)
 {
-    fmpz_t comb, check, temp;
+    fmpz_t comb, check, prod, temp;
     fmpz_CRT_naive_t mCRT; 
     nn_ptr primes, residues;
-    ulong i, j;
+    ulong i;
 
     primes = _nmod_vec_init(num_primes);
     residues = _nmod_vec_init(num_primes);
     fmpz_init(comb);
     fmpz_init(check);
+    fmpz_init(prod);
     fmpz_init(temp);
 
-    nmod_vec_primes(primes, num_primes, n_bits);
+    _moduli_test_primes(primes, num_primes, n_bits, state);
     for (i = 0; i < num_primes; i++)
     	residues[i] = n_randint(state, primes[i]);
 
     fmpz_CRT_naive_init(mCRT, primes, num_primes);
     fmpz_CRT_naive_combine(comb, residues, mCRT);
 
-    fmpz_set_ui(check, 0);
+    /* sum of residues[i] * prod_{j != i} primes[j] */
+    fmpz_one(prod);
+    for (i = 0; i < num_primes; i++)
+        fmpz_mul_ui(prod, prod, primes[i]);
     for (i = 0; i < num_primes; i++)
     {
-    	fmpz_set_ui(temp, residues[i]);
-    	for (j = 0; j < num_primes; j++)
-    	    if (i != j)
-    		fmpz_mul_ui(temp, temp, primes[j]);
-    	fmpz_add(check, check, temp);
+        fmpz_divexact_ui(temp, prod, primes[i]);
+        fmpz_addmul_ui(check, temp, residues[i]);
     }
     int res = fmpz_equal(comb, check);
 
     fmpz_CRT_naive_clear(mCRT);
 
     fmpz_clear(temp);
+    fmpz_clear(prod);
     fmpz_clear(check);
     fmpz_clear(comb);
     _nmod_vec_clear(residues);
@@ -79,6 +83,9 @@ TEST_FUNCTION_START(fmpz_CRT_naive_combine, state)
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 50\n", num_primes);
         result = check_fmpz_CRT_naive_combine(num_primes, 29, state);
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29\n", num_primes);
+        /* moduli of 29 and of 60 bits */
+        result = check_fmpz_CRT_naive_combine(num_primes, 0, state);
+        if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29 and 60\n", num_primes);
     }
 
     TEST_FUNCTION_END(state);

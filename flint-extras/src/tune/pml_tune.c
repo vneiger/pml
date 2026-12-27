@@ -15,11 +15,18 @@
  * so that NAME gives the value of the build: params.h if any, else the
  * default of the module's private header. */
 
+/* lstat with -std=c11; not needed on macOS, where this would hide
+   sysctlbyname */
+#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+# define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #if defined(__APPLE__)
 # include <sys/types.h>
 # include <sys/sysctl.h>
@@ -276,18 +283,61 @@ static void _pml_tune_upper(char * dst, const char * src, size_t len)
     dst[i] = '\0';
 }
 
+/* PATH.tmp, to be freed with flint_free: the values are written there, then
+   the file is renamed, so that an error leaves the former one as it was */
+static char * _pml_tune_tmp_path(const char * path)
+{
+    const size_t len = strlen(path) + 5;
+    char * tmp = flint_malloc(len);
+    snprintf(tmp, len, "%s.tmp", path);
+    return tmp;
+}
+
+/* whether pml_tune_write_params can write to `path`, which is left as it is;
+   not if this is a link or a special file (such as /dev/stdout), which the
+   renaming would replace */
+static int _pml_tune_can_write(const char * path)
+{
+    char * tmp;
+    struct stat st;
+    FILE * f;
+    int ok;
+
+    if (lstat(path, &st) == 0 && !S_ISREG(st.st_mode))
+    {
+        fprintf(stderr, "pml tune: cannot write %s, not a regular file\n", path);
+        return 0;
+    }
+
+    tmp = _pml_tune_tmp_path(path);
+    f = fopen(tmp, "w");
+    ok = (f != NULL);
+    if (ok)
+    {
+        fclose(f);
+        remove(tmp);
+    }
+    else
+        fprintf(stderr, "pml tune: cannot write %s\n", tmp);
+    flint_free(tmp);
+    return ok;
+}
+
 int pml_tune_write_params(const char * module, const char * path,
                           const char * tune_time, int dump_all)
 {
     FILE * out;
     char cpu[256], guard[256], date[64];
+    char * tmp = _pml_tune_tmp_path(path);
     time_t now = time(NULL);
     slong i, count = 0;
+    int err;
 
-    out = fopen(path, "w");
+    out = fopen(tmp, "w");
     if (out == NULL)
     {
-        fprintf(stderr, "pml tune: cannot write %s\n", path);
+        fprintf(stderr, "pml tune: cannot write %s\n", tmp);
+        flint_free(tmp);
         return 1;
     }
 
@@ -346,10 +396,20 @@ int pml_tune_write_params(const char * module, const char * path,
     }
     fprintf(out, " */\n\n#endif\n");
 
-    fclose(out);
-    fprintf(stderr, "pml tune: wrote %ld value%s to %s\n", (long) count,
-            (count == 1) ? "" : "s", path);
-    return 0;
+    err = ferror(out);
+    err |= fclose(out);
+    if (!err)
+        err = rename(tmp, path);
+    if (err)
+    {
+        fprintf(stderr, "pml tune: cannot write %s\n", path);
+        remove(tmp);
+    }
+    else
+        fprintf(stderr, "pml tune: wrote %ld value%s to %s\n", (long) count,
+                (count == 1) ? "" : "s", path);
+    flint_free(tmp);
+    return err ? 1 : 0;
 }
 
 void pml_tune_print_knobs(FILE * out, const char * module)
@@ -453,8 +513,8 @@ slong pml_tune_check_stale(const char * path)
         knob = pml_knob_find(name);
         if (knob == NULL)
         {
-            fprintf(stderr, "pml tune: %s: %s was tuned with %s = %g, a knob "
-                            "that no longer exists\n", path, path, name, v);
+            fprintf(stderr, "pml tune: %s was tuned with %s = %g, a knob "
+                            "that no longer exists\n", path, name, v);
             stale++;
         }
         else if (pml_knob_get(knob) != v)
@@ -485,7 +545,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
     char sizes[128];
     double maxcall;
     int dump_all = 0, list = 0, info = 0, ret;
-    slong i;
+    slong i, nrun = 0;
 
     opt.module = module;
     opt.time = "normal";
@@ -550,6 +610,9 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         }
     }
 
+    /* the values of the build, whatever PML_TUNE_SEED has set */
+    pml_knobs_reset_all();
+
     if (stale != NULL)
         return (pml_tune_check_stale(stale) == 0) ? 0 : 1;
 
@@ -582,6 +645,10 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         return 0;
     }
 
+    /* checked before the timings rather than after */
+    if (output != NULL && !_pml_tune_can_write(output))
+        return 1;
+
     if (csv != NULL)
     {
         opt.csv = fopen(csv, "w");
@@ -609,6 +676,7 @@ int pml_tune_main(int argc, char ** argv, const char * module,
         pml_tune_load_struct load;
         if (only != NULL && strstr(tuners[i].name, only) == NULL)
             continue;
+        nrun++;
         fprintf(stderr, "pml tune: %s: %s\n", module, tuners[i].name);
         pml_tune_csv(&opt, "# tuner,%s", tuners[i].name);
         pml_tune_load_start(&load);
@@ -632,6 +700,10 @@ int pml_tune_main(int argc, char ** argv, const char * module,
 
     if (opt.csv != NULL)
         fclose(opt.csv);
+
+    if (only != NULL && nrun == 0)
+        fprintf(stderr, "pml tune: warning: no tuner of %s has \"%s\" in its name\n",
+                module, only);
 
     fprintf(stderr, "pml tune: %s, knobs set:\n", module);
     pml_tune_report(stderr, module);

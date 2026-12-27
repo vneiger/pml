@@ -12,13 +12,9 @@
 
 #include <flint/nmod_mat.h>
 
-#include "machine_vectors.h"
 #include "nmod_vec_extra.h"
-#include "nmod_mat_extra.h"
 #include "fmpz_extra.h"
 #include "fmpz_mat_extra.h"
-
-#if PML_HAVE_AVX2
 
 static void _fmpz_mat_mul_multimod(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B, int sign, flint_bitcnt_t bits)
 {
@@ -146,5 +142,3 @@ void fmpz_mat_mul_multimod(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
 
     _fmpz_mat_mul_multimod(C, A, B, sign, Cbits);
 }
-
-#endif  /* PML_HAVE_AVX2 */

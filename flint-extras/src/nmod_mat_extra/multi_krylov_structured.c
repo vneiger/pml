@@ -20,31 +20,9 @@
     Multivariate Krylov kernels for structured operators (see
     nmod_mat_extra.h): the public functions build the operators of the
     variables (krylov_op.c) and F when it is implicit, then run the
-    blocked iterative algorithm of multi_krylov.c with the relations. No
-    D x D matrix is formed.
+    blocked iterative algorithm of multi_krylov.c with the relations. The
+    matrices M_k are not formed.
 */
-
-/* ------------------------------------------------------------------ */
-/* common part                                                        */
-/* ------------------------------------------------------------------ */
-
-/* the kernel for the operators ops[0..nvars) (arguments checked); returns
-   0 if the operators do not commute (res unchanged), 1 otherwise */
-static int
-_kernel_ops(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
-        const _nmod_mat_krylov_op_struct * ops, slong nvars, ordering_t ord,
-        module_ordering_t mord, const slong * shift)
-{
-    int commute;
-    _nmod_mat_multi_krylov_order_t O;
-
-    _nmod_mat_multi_krylov_order_init(O, ord, nvars, F->r, mord, shift);
-    commute = _nmod_mat_multi_krylov_iter(res, F, ops, O, 1,
-            _NMOD_MAT_KRYLOV_KERNEL_AUTO, 0, 1, NULL);
-    _nmod_mat_multi_krylov_order_clear(O);
-
-    return commute;
-}
 
 /* ------------------------------------------------------------------ */
 /* local operators: points, staircases, points with multiplicities    */
@@ -172,7 +150,7 @@ _kernel_local(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         const slong * sizes, slong nblocks, ordering_t ord,
         module_ordering_t mord, const slong * shift)
 {
-    slong k, D = 0, b;
+    slong D = 0, b;
     int commute;
     _nmod_mat_krylov_op_struct * ops;
 
@@ -194,10 +172,8 @@ _kernel_local(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
     ops = flint_malloc(nvars * sizeof(_nmod_mat_krylov_op_struct));
     _nmod_mat_multi_krylov_ops_init_local(ops, nvars, pts, exps, sizes,
                                           nblocks, F->mod);
-    commute = _kernel_ops(res, F, ops, nvars, ord, mord, shift);
-
-    for (k = 0; k < nvars; k++)
-        _nmod_mat_krylov_op_clear(ops + k);
+    commute = _nmod_mat_multi_krylov_ops(res, NULL, F, ops, nvars, ord, mord,
+            shift, 1);
     flint_free(ops);
 
     /* the local operators commute */
@@ -265,7 +241,7 @@ nmod_mat_multi_krylov_ideal_jordan(nmod_mat_multi_krylov_t res,
     nmod_mat_t F;
 
     if (r < 1)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     for (b = 0; b < nb; b++)
     {
         if (sizes != NULL && sizes[b] <= 0)
@@ -330,7 +306,8 @@ _kronecker_dim(slong * D, const nmod_mat_struct * N, slong nvars, ulong n)
     return d;
 }
 
-/* checks and kernel, the value of _kernel_ops */
+/* checks and kernel; returns 0 if the matrices do not commute (res
+   unchanged), 1 otherwise */
 static int
 _kernel_kronecker(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
         const nmod_mat_struct * N, slong nvars, ordering_t ord,
@@ -350,10 +327,8 @@ _kernel_kronecker(nmod_mat_multi_krylov_t res, const nmod_mat_t F,
     for (k = 0; k < nvars; k++)
         _nmod_mat_krylov_op_init_kronecker(ops + k, N + k);
 
-    commute = _kernel_ops(res, F, ops, nvars, ord, mord, shift);
-
-    for (k = 0; k < nvars; k++)
-        _nmod_mat_krylov_op_clear(ops + k);
+    commute = _nmod_mat_multi_krylov_ops(res, NULL, F, ops, nvars, ord, mord,
+            shift, 1);
     flint_free(ops);
 
     return commute;
@@ -378,7 +353,7 @@ nmod_mat_multi_krylov_ideal_kronecker(nmod_mat_multi_krylov_t res,
     nmod_mat_t F;
 
     if (nvars < 1)
-        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be in [1, FLINT_BITS - 1]\n");
+        flint_throw(FLINT_ERROR, "nmod_mat_multi_krylov: nvars must be positive\n");
     d = _kronecker_dim(&D, N, nvars, N[0].mod.n);
 
     nmod_mat_init(F, 1, D, N[0].mod.n);

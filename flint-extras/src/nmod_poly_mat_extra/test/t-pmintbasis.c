@@ -41,10 +41,12 @@
 #include "nmod_poly_mat_interpolant.h"
 #include "testing_collection.h"
 #include "interpolant_test_utils.h"
+#include "window_test_utils.h"
 
 /* d is passed explicitly rather than read off E: matches pts's own
    "array may be longer than d, extra ignored" convention -- see this
-   header's "Conventions" section in nmod_poly_mat_interpolant.h. */
+   header's "Conventions" section in nmod_poly_mat_interpolant.h. The outputs
+   are windows of larger matrices when d is odd. */
 static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulong prime,
                      const ulong * pts, slong d, const slong * shift0)
 {
@@ -52,11 +54,12 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
     for (slong i = 0; i < m; i++)
         sh_pm[i] = shift0[i];
 
-    nmod_poly_mat_t out_pm;
-    nmod_poly_mat_init(out_pm, m, m, prime);
+    const int border = d % 2;
+    nmod_poly_mat_t out_pm, whole;
+    _window_test_init(out_pm, whole, m, m, prime, border);
     nmod_poly_mat_pmintbasis(out_pm, sh_pm, pts, E, d);
 
-    int res = 1;
+    int res = _window_test_unchanged(out_pm, whole);
 
     /* base-case agreement: pmintbasis's own base case is a direct call to
        mintbasis, so when d is within the threshold they must agree
@@ -68,17 +71,19 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
         slong * sh_m = flint_malloc(m * sizeof(slong));
         for (slong i = 0; i < m; i++)
             sh_m[i] = shift0[i];
-        nmod_poly_mat_t out_m;
-        nmod_poly_mat_init(out_m, m, m, prime);
+        nmod_poly_mat_t out_m, whole_m;
+        _window_test_init(out_m, whole_m, m, m, prime, border);
         nmod_poly_mat_mintbasis(out_m, sh_m, pts, E, d);
 
         if (!krylov && !nmod_poly_mat_equal(out_pm, out_m))
+            res = 0;
+        if (!_window_test_unchanged(out_m, whole_m))
             res = 0;
         for (slong i = 0; i < m; i++)
             if (sh_pm[i] != sh_m[i])
                 res = 0;
 
-        nmod_poly_mat_clear(out_m);
+        nmod_poly_mat_clear(whole_m);
         flint_free(sh_m);
     }
 
@@ -90,9 +95,9 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
         const slong thres = 4 + d % 13;
         slong * sh_m = flint_malloc(2 * m * sizeof(slong));
         slong * sh_r = sh_m + m;
-        nmod_poly_mat_t out_m, out_r;
+        nmod_poly_mat_t out_m, out_r, whole_r;
         nmod_poly_mat_init(out_m, m, m, prime);
-        nmod_poly_mat_init(out_r, m, m, prime);
+        _window_test_init(out_r, whole_r, m, m, prime, border);
         for (slong i = 0; i < m; i++)
             sh_m[i] = sh_r[i] = shift0[i];
         nmod_poly_mat_mintbasis(out_m, sh_m, pts, E, d);
@@ -111,8 +116,10 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
                 res = 0;
         if (res && !nmod_poly_mat_is_interpolant_basis(out_r, pts, E, d, shift0, ROW_LOWER))
             res = 0;
+        if (!_window_test_unchanged(out_r, whole_r))
+            res = 0;
         nmod_poly_mat_clear(out_m);
-        nmod_poly_mat_clear(out_r);
+        nmod_poly_mat_clear(whole_r);
         flint_free(sh_m);
     }
 
@@ -120,7 +127,7 @@ static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulo
     if (res && !nmod_poly_mat_is_interpolant_basis(out_pm, pts, E, d, shift0, ROW_LOWER))
         res = 0;
 
-    nmod_poly_mat_clear(out_pm);
+    nmod_poly_mat_clear(whole);
     flint_free(sh_pm);
 
     return res;

@@ -18,6 +18,10 @@
 
 #include "pml.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* for Vandermonde1, we need 0, ..., len-1 to be distinct points in Z/modn Z */
 #define NMOD_POLY_CAN_USE_VANDERMONDE1(modn, len) ((modn) >= (ulong)(len))
 /* for Vandermonde2, we need 1**2, 2**2, ..., len**2 to be distinct points in
@@ -410,5 +414,9 @@ void _nmod_poly_mat_mulmid_vandermonde2(nmod_poly_mat_t res,
                                         const nmod_poly_mat_t pmat1, slong len1,
                                         const nmod_poly_mat_t pmat2, slong len2,
                                         slong nlo, slong nhi);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

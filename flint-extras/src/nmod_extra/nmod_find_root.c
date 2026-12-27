@@ -20,6 +20,10 @@
 /*------------------------------------------------------------*/
 ulong nmod_find_root(ulong n, nmod_t mod)
 {
+    /* the order of an element is at most mod.n - 1 */
+    if (n >= mod.n - 1)
+        return 0;
+
     for (ulong q = 2; q < mod.n; q++)
     {
         ulong k = 1;

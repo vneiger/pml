@@ -23,7 +23,7 @@ Each run also writes `build/<module>/tune/measurements.csv`, every
 timing it made, and ends with a report of the knobs it set (old and new
 values). The values of the previous `params.h` that no tuner of the run sets
 are kept, so a second run, or a run of one tuner with `TUNE_ONLY`, does not
-drop them.
+drop them. A run that is interrupted or fails leaves this file as it was.
 
 The tables of the matrix products come from square matrices of dimension 6
 to 1024, each dimension up to the length where one call takes `TUNE_MAXCALL`
@@ -79,8 +79,10 @@ a variable, which the tuners change between timings (`pml_knob_set`). The
 installed library is not affected.
 
 Consequence for the code: a registered knob may only appear in ordinary
-expressions, not in `#if`, an array size, a `case` label or a static
-initializer; the tuning build does not compile otherwise. A table of knobs
+expressions, not in the size of a static array, a `case` label or a static
+initializer: the tuning build does not compile otherwise. It must not appear in
+`#if` either: there the tuning build does compile, but takes the knob as 0, as
+any identifier that is not a macro, without a warning. A table of knobs
 is declared `PML_TUNE_STATIC const` (`static const`, except in the tuning
 build, where it is built at each call), as the dispatch tables of
 `nmod_poly_mat_multiply` and `_nmod_poly_mat_mulmid` (`impl.h`). A knob that selects

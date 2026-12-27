@@ -10,7 +10,6 @@
     <https://www.gnu.org/licenses/>.
 */
 
-#include <stdlib.h>
 #include <flint/flint.h>
 #include <flint/fmpz.h>
 
@@ -60,17 +59,17 @@ void fmpz_multimod_naive_init(fmpz_multimod_naive_t mmod, nn_srcptr primes, ulon
         // every 64-bit word in the input will be sliced into 3x24 bits 
         // NB: could do better, we don't use all 3x24 = 72 bits.
         // instead, could slice 3x64 bits into 8x24 (instead of 9x24 here)
-        if (max_prime < (1L << 30))
+        if (max_prime < (UWORD(1) << 30))
         {
             ulong len;
             ulong two_24, two_48;
 
-            two_24 = (1L << 24) % primes[i];
-            two_48 = (1L << 48) % primes[i];
+            two_24 = (UWORD(1) << 24) % primes[i];
+            two_48 = (UWORD(1) << 48) % primes[i];
             
             len = 3 * mmod->num_limbs; 
             len = ((len + 3) >> 2) << 2; // must be a multiple of 4
-            mmod->powers_of_two[i] = (nn_ptr) aligned_alloc(32, len * sizeof(ulong));
+            mmod->powers_of_two[i] = (nn_ptr) flint_aligned_alloc(32, len * sizeof(ulong));
             v = mmod->powers_of_two[i];
 
             /* Powers of 2^FLINT_BITS, 2^24*2^FLINT_BITS, 2^48*2^FLINT_BITS modulo p */

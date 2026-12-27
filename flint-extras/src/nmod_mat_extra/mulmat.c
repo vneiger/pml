@@ -159,8 +159,9 @@ _mulmat_chains(nmod_mat_mulmat_t Q, const _nmod_mat_multi_krylov_table_t T,
 }
 
 /* table T with the basis monomials of Q (state MS_BASIS, row: index) */
-static void
-_mulmat_basis_table(_nmod_mat_multi_krylov_table_t T, const nmod_mat_mulmat_t Q)
+void
+_nmod_mat_mulmat_basis_table(_nmod_mat_multi_krylov_table_t T,
+        const nmod_mat_mulmat_t Q)
 {
     slong t, x;
 
@@ -268,39 +269,23 @@ _mulmat_set_F(nmod_mat_mulmat_t Q, const _nmod_mat_multi_krylov_table_t T,
     {
         x = _nmod_mat_multi_krylov_table_find(T, e, i);
         if (x >= 0 && T->state[x] == MS_BASIS)
-        {
             nmod_mat_entry(Q->F, i, T->row[x]) = 1;
-            continue;
-        }
+    }
 
-        for (j = 0; j < n; j++)
-        {
-            if (lpos[j] != i)
-                continue;
-            for (k = 0; k < r && lexp[j * r + k] == 0; k++)
-                ;
-            if (k == r)
-                break;
-        }
-
-        FLINT_ASSERT(j < n);
-        if (D > 0)
-            _nmod_vec_set(nmod_mat_entry_ptr(Q->F, i, 0), nmod_mat_entry_ptr(N, j, 0), D);
+    /* the generators of degree 0 */
+    for (j = 0; j < n; j++)
+    {
+        for (k = 0; k < r && lexp[j * r + k] == 0; k++)
+            ;
+        if (k == r && D > 0)
+            _nmod_vec_set(nmod_mat_entry_ptr(Q->F, lpos[j], 0),
+                          nmod_mat_entry_ptr(N, j, 0), D);
     }
 }
 
 /* ------------------------------------------------------------------ */
 /* from the leading monomials of a Groebner basis                     */
 /* ------------------------------------------------------------------ */
-
-static slong
-_npar(const slong * e, slong r)
-{
-    slong k, c = 0;
-    for (k = 0; k < r; k++)
-        c += (e[k] > 0);
-    return c;
-}
 
 int
 _nmod_mat_mulmat_set_staircase(nmod_mat_mulmat_t Q,
@@ -408,7 +393,7 @@ _nmod_mat_mulmat_set_staircase(nmod_mat_mulmat_t Q,
             e[k]++;
             c = _nmod_mat_multi_krylov_table_insert(T, e, posx);
             T->cnt[c]++;
-            if (T->cnt[c] < _npar(e, r))
+            if (T->cnt[c] < _nmod_mat_multi_krylov_nparents(e, r))
                 continue;
             if (T->state[c] == MS_GEN)
             {
@@ -499,7 +484,7 @@ _mulmat_border_init(_mulmat_border_struct * B, const nmod_mat_mulmat_t Q,
     B->blist = B->home + ntg;
     B->lmof = B->blist + ntg;
 
-    _mulmat_basis_table(T, Q);
+    _nmod_mat_mulmat_basis_table(T, Q);
 
     nbd = 0;
     for (k = 0; k < r; k++)

@@ -66,31 +66,53 @@ void _nmod_poly_mat_evaluate_mul_columns(nmod_mat_t R, const nmod_poly_mat_t P,
     nmod_mat_poly_clear(Pc);
 }
 
+/* V = [E[0] | ... | E[d-1]], and vpts[b] is the point of the column b of V:
+ * vpts[k n + j] = pts[k], where n is the number of columns of the E[k] */
+static void _stack_columns(nmod_mat_t V, nn_ptr vpts, const ulong * pts,
+                           const nmod_mat_struct * E, slong d)
+{
+    for (slong k = 0; k < d; k++)
+    {
+        const slong n = E[k].c;
+        nmod_mat_t Vk;
+        nmod_mat_window_init(Vk, V, 0, k * n, V->r, (k + 1) * n);
+        nmod_mat_set(Vk, E + k);
+        nmod_mat_window_clear(Vk);
+        for (slong j = 0; j < n; j++)
+            vpts[k * n + j] = pts[k];
+    }
+}
+
 void _nmod_poly_mat_pmintbasis_krylov_leaf(nmod_poly_mat_t P,
                                            slong * shift,
                                            const ulong * pts,
                                            const nmod_mat_struct * E,
                                            slong d)
 {
-    const slong m = P->r;
     const slong n = (d > 0) ? E[0].c : 0;
     nmod_mat_t V;
-    nn_ptr vpts;
+    nmod_mat_init(V, P->r, n * d, P->modulus);
+    nn_ptr vpts = _nmod_vec_init(n * d + 1);
 
-    /* V = [E_0 | ... | E_{d-1}], column k n + j at the point pts[k] */
-    nmod_mat_init(V, m, n * d, P->modulus);
-    vpts = _nmod_vec_init(n * d + 1);
-    for (slong k = 0; k < d; k++)
-    {
-        nmod_mat_t Vk;
-        nmod_mat_window_init(Vk, V, 0, k * n, m, (k + 1) * n);
-        nmod_mat_set(Vk, E + k);
-        nmod_mat_window_clear(Vk);
-        for (slong j = 0; j < n; j++)
-            vpts[k * n + j] = pts[k];
-    }
-
+    _stack_columns(V, vpts, pts, E, d);
     _nmod_poly_mat_interpolant_basis_krylov_leaf(P, shift, V, vpts);
+
+    _nmod_vec_clear(vpts);
+    nmod_mat_clear(V);
+}
+
+void _nmod_poly_mat_pmintbasis_residual_coeffs(nmod_mat_t R,
+                                               const nmod_poly_mat_t P,
+                                               const ulong * pts,
+                                               const nmod_mat_struct * E,
+                                               slong d)
+{
+    nmod_mat_t V;
+    nmod_mat_init(V, P->c, R->c, P->modulus);
+    nn_ptr vpts = _nmod_vec_init(R->c + 1);
+
+    _stack_columns(V, vpts, pts, E, d);
+    _nmod_poly_mat_evaluate_mul_columns(R, P, V, vpts);
 
     _nmod_vec_clear(vpts);
     nmod_mat_clear(V);
@@ -160,7 +182,7 @@ void _nmod_poly_mat_pmintbasis(nmod_poly_mat_t intbas,
        operations. With few columns (n^2 <= m and 16 n <= m up to 52 bits,
        fewer above: _nmod_poly_mat_evaluate_mul_columns_wanted), they are
        computed from the coefficients of P1, deg(P1) + 1 products by
-       [E_{d1} | ... | E_{d-1}] (_nmod_poly_mat_evaluate_mul_columns),
+       [E_{d1} | ... | E_{d-1}] (_nmod_poly_mat_pmintbasis_residual_coeffs),
        otherwise with one evaluation of P1 per point. The residual step
        alone (2026-11-17, Ice Lake, Cascade Lake, Apple M4; m = 16 to 256,
        n up to m/8, deg(P1) = n d2 / m and 4 times smaller or larger): up to
@@ -177,23 +199,11 @@ void _nmod_poly_mat_pmintbasis(nmod_poly_mat_t intbas,
     const int coeffs = _nmod_poly_mat_evaluate_mul_columns_wanted(m, n, intbas->modulus);
     if (coeffs)
     {
-        nmod_mat_t Ecat, W;
-        nn_ptr cpts = _nmod_vec_init(FLINT_MAX(n * d2, 1));
-        nmod_mat_init(Ecat, m, n * d2, intbas->modulus);
+        /* the R_i are windows of Rcat = [R_0 | ... | R_{d2-1}] */
         nmod_mat_init(Rcat, m, n * d2, intbas->modulus);
-        for (slong idx = 0; idx < d2; idx++)
-        {
-            nmod_mat_window_init(W, Ecat, 0, idx * n, m, (idx + 1) * n);
-            nmod_mat_set(W, E + (d1 + idx));
-            nmod_mat_window_clear(W);
-            for (slong j = 0; j < n; j++)
-                cpts[idx * n + j] = pts[d1 + idx];
-        }
-        _nmod_poly_mat_evaluate_mul_columns(Rcat, P1, Ecat, cpts);
+        _nmod_poly_mat_pmintbasis_residual_coeffs(Rcat, P1, pts + d1, E + d1, d2);
         for (slong idx = 0; idx < d2; idx++)
             nmod_mat_window_init(R + idx, Rcat, 0, idx * n, m, (idx + 1) * n);
-        nmod_mat_clear(Ecat);
-        _nmod_vec_clear(cpts);
     }
     else
     {

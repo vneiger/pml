@@ -49,14 +49,12 @@
 #include "nmod_poly_mat_multiply.h"
 
 #include "nmod_poly_mat_approximant.h"
-// #include "nmod_poly_mat_interpolant.h"
+#include "nmod_poly_mat_interpolant.h"
 
 #include "nmod_poly_mat_determinant.h"
 
 #include "nmod_poly_mat_inverse.h"
 #include "nmod_poly_mat_linsolve.h"
-
-// #include "nmod_poly_mat_linearization.h"
 
 #include "nmod_poly_mat_kernel.h"
 #include "nmod_poly_mat_relation_basis.h"

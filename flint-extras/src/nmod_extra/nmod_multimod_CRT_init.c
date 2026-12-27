@@ -24,6 +24,10 @@ void nmod_multimod_CRT_init(nmod_multimod_CRT_t C, ulong modulus, ulong num_prim
 {
     PML_ASSERT(num_primes <= 4);
 
+    // default value set to 4
+    if (num_primes == 0)
+        num_primes = 4;
+
     C->num_primes = num_primes;
     C->p = modulus;
     nmod_init(&C->mod, modulus);
@@ -43,13 +47,8 @@ void nmod_multimod_CRT_init(nmod_multimod_CRT_t C, ulong modulus, ulong num_prim
     nmod_init(&C->mod_primes[2], PRIME2);
     nmod_init(&C->mod_primes[3], PRIME3);
 
-// default value set to 4
-    if (num_primes == 0)
-        num_primes = 4;
-    
-
 #if PML_HAVE_AVX2
-    if (modulus < (1L << 50)) // small modulus: case use SIMD floating-point representation 
+    if (modulus < (UWORD(1) << 50)) // small modulus: use SIMD floating-point representation
     {
         C->pinv = 1 / (double)modulus;
 

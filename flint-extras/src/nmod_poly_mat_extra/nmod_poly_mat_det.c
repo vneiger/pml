@@ -67,8 +67,7 @@ slong _nmod_poly_mat_upper_triangularize_iter(nmod_poly_struct * diag, nmod_poly
             udet = -udet;
     }
 
-    // read the diagonal through view rather than mat, since with FLINT < 3.3
-    // the rows of mat have not been permuted
+    // read the diagonal
     _nmod_poly_mat_window_resize_columns(view, n - view->c);
     if (udet != 0 && nmod_poly_is_zero(nmod_poly_mat_entry(view, 0, 0)))
         udet = 0;
@@ -570,10 +569,10 @@ void nmod_poly_mat_determinant(nmod_poly_t det, const nmod_poly_mat_t pmat)
     const int unbalanced = (n * d > 3 * D);
 
     /* evaluation / interpolation: small dimension, large degree, balanced
-     * degrees, provided the n^2 (D+1) stored evaluations fit in 256 MiB */
+     * degrees (the evaluations are stored by chunks of points, in at most
+     * max(n^2 (d+1), 2^22) words, see nmod_poly_mat_det_geometric) */
     if (!unbalanced
         && n <= 24 && (d >= 100 || (n <= 12 && d >= 30) || (n <= 8 && d >= 20))
-        && (ulong) n * n * (D + 1) <= (UWORD(1) << 25)
         && nmod_poly_mat_det_geometric(det, pmat))
         return;
 

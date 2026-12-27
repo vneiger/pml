@@ -20,6 +20,7 @@
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_relation_basis.h"
 #include "nmod_poly_mat_extra/impl.h"
+#include "window_test_utils.h"
 
 /* dimension of the span of the x^e F[i,:] mod moduli, e >= 0: the degree of
  * the determinant of any basis of the module of relations */
@@ -94,7 +95,7 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
     {
         slong m, n, i, j, k, dim, sumdeg, dmax;
         ulong p;
-        nmod_poly_mat_t F, P, Q;
+        nmod_poly_mat_t F, P, Q, wholeF, wholeP, wholeQ;
         nmod_poly_struct * moduli;
         slong * shift, * rdeg, * rdeg2;
         int use_shift, kind, meth;
@@ -117,9 +118,10 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
         }
         p = n_randprime(state, 2 + n_randint(state, (iter % 3 == 0) ? 4 : 62), 1);
 
-        nmod_poly_mat_init(F, m, n, p);
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(Q, m, m, p);
+        /* input and outputs: sometimes windows of larger matrices */
+        _window_test_init(F, wholeF, m, n, p, n_randint(state, 3) == 0);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(Q, wholeQ, m, m, p, n_randint(state, 3) == 0);
         moduli = flint_malloc((n + 1) * sizeof(nmod_poly_struct));
         shift = flint_malloc(3 * (m + 1) * sizeof(slong));
         rdeg = shift + m + 1;
@@ -267,13 +269,31 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
                         TEST_FUNCTION_FAIL("method %d: rdeg, Popov (iter %wd)\n", meth, iter);
         }
 
+        /* same basis when a constant is added to the shift; without rdeg, its
+         * entries can go up to WORD_MAX */
+        if (use_shift)
+        {
+            k = shift[0];
+            for (i = 1; i < m; i++)
+                k = FLINT_MAX(k, shift[i]);
+            for (i = 0; i < m; i++)
+                rdeg2[i] = WORD_MAX - (k - shift[i]);
+            nmod_poly_mat_congruence_basis(P, NULL, F, moduli, rdeg2, POPOV);
+            if (!nmod_poly_mat_equal(P, Q))
+                TEST_FUNCTION_FAIL("shift up to WORD_MAX (iter %wd, m = %wd, n = %wd, kind %d)\n", iter, m, n, kind);
+        }
+
+        if (!_window_test_unchanged(F, wholeF) || !_window_test_unchanged(P, wholeP)
+            || !_window_test_unchanged(Q, wholeQ))
+            TEST_FUNCTION_FAIL("entries outside of a window (iter %wd, m = %wd, n = %wd)\n", iter, m, n);
+
         for (j = 0; j < n; j++)
             nmod_poly_clear(moduli + j);
         flint_free(moduli);
         flint_free(shift);
-        nmod_poly_mat_clear(F);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(Q);
+        nmod_poly_mat_clear(wholeF);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeQ);
     }
 
     /* medium sizes (D up to 600): the default against the Popov basis by
@@ -282,7 +302,7 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
     {
         slong m, n, i, j, dim, sumdeg;
         ulong p;
-        nmod_poly_mat_t F, P, Q;
+        nmod_poly_mat_t F, P, Q, wholeF, wholeP, wholeQ;
         nmod_poly_struct * moduli;
         slong * shift, * rdeg;
         int kind, stype;
@@ -313,9 +333,10 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
                 nmod_poly_randtest_monic(moduli + j, state, 31 + n_randint(state, 120));
         }
 
-        nmod_poly_mat_init(F, m, n, p);
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(Q, m, m, p);
+        /* input and outputs: sometimes windows of larger matrices */
+        _window_test_init(F, wholeF, m, n, p, n_randint(state, 3) == 0);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(Q, wholeQ, m, m, p, n_randint(state, 3) == 0);
         for (i = 0; i < m; i++)
             for (j = 0; j < n; j++)
                 nmod_poly_rand(nmod_poly_mat_entry(F, i, j), state, nmod_poly_degree(moduli + j));
@@ -352,13 +373,17 @@ TEST_FUNCTION_START(nmod_poly_mat_congruence_basis, state)
             if (rdeg[i] != shift[i] + nmod_poly_degree(nmod_poly_mat_entry(Q, i, i)))
                 TEST_FUNCTION_FAIL("medium: degrees (iter %wd)\n", iter);
 
+        if (!_window_test_unchanged(F, wholeF) || !_window_test_unchanged(P, wholeP)
+            || !_window_test_unchanged(Q, wholeQ))
+            TEST_FUNCTION_FAIL("medium: entries outside of a window (iter %wd, m = %wd, n = %wd)\n", iter, m, n);
+
         for (j = 0; j < n; j++)
             nmod_poly_clear(moduli + j);
         flint_free(moduli);
         flint_free(shift);
-        nmod_poly_mat_clear(F);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(Q);
+        nmod_poly_mat_clear(wholeF);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeQ);
     }
 
     TEST_FUNCTION_END(state);

@@ -14,10 +14,12 @@
 
 #include "nmod_vec_extra.h"
 #include "fmpz_extra.h"
+#include "moduli_test_utils.h"
 
 
 /*--------------------------------------------------------------*/
 /* computes a CRT with num_primes of n_bits size                */
+/* (n_bits = 0: of 29 and of 60 bits)                           */
 /*--------------------------------------------------------------*/
 int check_fmpz_CRT_naive_CRT(ulong num_primes, ulong n_bits, flint_rand_t state)
 {
@@ -29,7 +31,7 @@ int check_fmpz_CRT_naive_CRT(ulong num_primes, ulong n_bits, flint_rand_t state)
     residues = _nmod_vec_init(num_primes);
     fmpz_init(comb);
 
-    nmod_vec_primes(primes, num_primes, n_bits);
+    _moduli_test_primes(primes, num_primes, n_bits, state);
     for (ulong i = 0; i < num_primes; i++)
     	residues[i] = n_randint(state, primes[i]);
 
@@ -72,6 +74,9 @@ TEST_FUNCTION_START(fmpz_CRT_naive_CRT, state)
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 50\n", num_primes);
         result = check_fmpz_CRT_naive_CRT(num_primes, 29, state);
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29\n", num_primes);
+        /* moduli of 29 and of 60 bits */
+        result = check_fmpz_CRT_naive_CRT(num_primes, 0, state);
+        if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 29 and 60\n", num_primes);
     }
 
     TEST_FUNCTION_END(state);

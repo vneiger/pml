@@ -90,7 +90,7 @@ nmod_poly_mat_compress_columns(nmod_poly_mat_t pmat,
         for (slong b = 0; b < pmat->c; b++)
         {
             nmod_poly_struct * h = nmod_poly_mat_entry(pmat, i, b);
-            const slong e = (orders[b] + d - 1) / d;
+            const slong e = orders[b] / d + (orders[b] % d != 0);
             slong len = 0, filled = 0;
 
             for (slong k = 0; k < e; k++)
@@ -147,7 +147,7 @@ nmod_poly_mat_compress_rows(nmod_poly_mat_t pmat,
 
     for (slong a = 0; a < pmat->r; a++)
     {
-        const slong e = (orders[a] + d - 1) / d;
+        const slong e = orders[a] / d + (orders[a] % d != 0);
 
         /* final lengths, then one allocation per entry */
         for (slong j = 0; j < n; j++)

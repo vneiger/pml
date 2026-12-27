@@ -112,10 +112,9 @@ void nmod_mat_multi_krylov_get_mpoly(nmod_mpoly_struct * G,
  * ::nmod_mat_mulmat_probably_commute for an optional randomized check),
  * and the functions which take `Q` as input raise an exception or give an
  * output which is not specified (see @ref MultiKrylov). An exception is
- * raised if `ctx` does not have between `1` and `FLINT_BITS - 1`
- * variables, if `m < 1`, if a shift entry is negative or a shift is given
- * with `MOD_ORD_POT`, or if the first exponent of a coordinate does not
- * fit in an `slong`.
+ * raised if `ctx` has no variables, if `m < 1`, if a shift entry is
+ * negative or a shift is given with `MOD_ORD_POT`, or if the first
+ * exponent of a coordinate does not fit in an `slong`.
  *
  * Algorithm: the standard monomials are enumerated in increasing order
  * (a monomial whose divisors `X^e eps_i / X_k` are all standard is

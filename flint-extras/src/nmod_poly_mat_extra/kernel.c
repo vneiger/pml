@@ -24,6 +24,28 @@
 #include "nmod_poly_mat_multiply.h"
 #include "nmod_poly_mat_utils.h"
 #include "impl.h"    /* for _slong_comparator, views */
+#include "nmod_mat_extra/krylov_impl.h"  /* for _nmod_mat_krylov_normalize_shift */
+
+/* ker holds in its first nullity rows a left kernel basis of a matrix whose
+ * rows were reversed: reverses these rows, their entries in shift, and the
+ * columns, and updates the pivot indices pivind accordingly */
+static void _kernel_mirror(nmod_poly_mat_t ker, slong * pivind, slong * shift, slong nullity)
+{
+    const slong m = ker->c;
+
+    nmod_poly_mat_t kernz;
+    nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, m);
+    nmod_poly_mat_invert_rows(kernz, shift);
+    nmod_poly_mat_invert_columns(kernz, NULL);
+    nmod_poly_mat_window_clear(kernz);
+
+    for (slong i = 0; i < (nullity + 1) / 2; i++)
+    {
+        const slong p = pivind[i];
+        pivind[i] = m - 1 - pivind[nullity - 1 - i];
+        pivind[nullity - 1 - i] = m - 1 - p;
+    }
+}
 
 slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
                            slong * pivind,
@@ -33,7 +55,14 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
                            orientation_t orient)
 {
     if (form > POPOV)
-        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_kernel). form > POPOV not implemented.");
+        flint_throw(FLINT_ERROR, "Exception (nmod_poly_mat_kernel). form > POPOV not implemented.\n");
+
+    {
+        const slong dim = (orient == ROW_LOWER || orient == ROW_UPPER) ? pmat->r : pmat->c;
+        if (ker->r != dim || ker->c != dim)
+            flint_throw(FLINT_ERROR, "nmod_poly_mat_kernel: ker must be pmat->r x pmat->r "
+                                     "(left kernel) or pmat->c x pmat->c (right kernel)\n");
+    }
 
     slong nullity = -1;
 
@@ -102,19 +131,7 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
         nmod_poly_mat_init_set(mat_i, pmat);
         nmod_poly_mat_invert_rows(mat_i, _shift);
         nullity = nmod_poly_mat_kernel_zls_approx(ker, _pivind, _shift, mat_i);
-        nmod_poly_mat_t kernz;
-        nmod_poly_mat_window_init(kernz, ker, 0, 0, nullity, ker->c);
-        nmod_poly_mat_invert_rows(kernz, _shift);
-        nmod_poly_mat_invert_columns(kernz, NULL);
-        for (slong i = 0; i < nullity/2; i++)
-        {
-            slong tmp = ker->c - 1 - _pivind[i];
-            _pivind[i] = ker->c - 1 - _pivind[nullity - 1 - i];
-            _pivind[nullity - 1 - i] = tmp;
-        }
-        if (nullity % 2)
-            _pivind[nullity/2] = ker->c - 1 - _pivind[nullity/2];
-        nmod_poly_mat_window_clear(kernz);
+        _kernel_mirror(ker, _pivind, _shift, nullity);
         nmod_poly_mat_clear(mat_i);
     }
 
@@ -127,22 +144,8 @@ slong nmod_poly_mat_kernel(nmod_poly_mat_t ker,
         nmod_poly_mat_init(ker_it, ker->c, ker->r, ker->modulus);
         nmod_poly_mat_transpose(mat_it, pmat);
         nmod_poly_mat_invert_rows(mat_it, _shift);
-        
         nullity = nmod_poly_mat_kernel_zls_approx(ker_it, _pivind, _shift, mat_it);
-        nmod_poly_mat_t kernz;
-        nmod_poly_mat_window_init(kernz, ker_it, 0, 0, nullity, ker_it->c);
-        nmod_poly_mat_invert_rows(kernz, _shift);
-        nmod_poly_mat_invert_columns(kernz, NULL);
-        for (slong i = 0; i < nullity/2; i++)
-        {
-            slong tmp = ker_it->c - 1 - _pivind[i];
-            _pivind[i] = ker_it->c - 1 - _pivind[nullity - 1 - i];
-            _pivind[nullity - 1 - i] = tmp;
-        }
-        if (nullity % 2)
-            _pivind[nullity/2] = ker_it->c - 1 - _pivind[nullity/2];
-        nmod_poly_mat_window_clear(kernz);
-
+        _kernel_mirror(ker_it, _pivind, _shift, nullity);
         nmod_poly_mat_transpose(ker, ker_it);
         nmod_poly_mat_clear(ker_it);
         nmod_poly_mat_clear(mat_it);
@@ -183,6 +186,9 @@ slong nmod_poly_mat_kernel_via_approx(nmod_poly_mat_t ker,
     const slong n = pmat->c;
     const slong d = nmod_poly_mat_degree(pmat);
 
+    if (ker->r != m || ker->c != m)
+        flint_throw(FLINT_ERROR, "nmod_poly_mat_kernel_via_approx: ker must be pmat->r x pmat->r\n");
+
     /* pmat == 0 => kernel is identity*/
     if (d == -1)
     {
@@ -207,7 +213,7 @@ slong nmod_poly_mat_kernel_via_approx(nmod_poly_mat_t ker,
         /* could use: const slong r = nmod_mat_rank(coeff0);                */
         /* but let's call more directly its core computation                */
         /* (this uses pivind as temporary of length m for row permutation)  */
-        const slong r = nmod_mat_lu(pivind, coeff0, 1);
+        const slong r = nmod_mat_lu(pivind, coeff0, 0);
         nmod_mat_clear(coeff0);
         if (r == m)
             return 0;
@@ -471,6 +477,56 @@ static slong _kernel_zls_zero_rows(nmod_poly_mat_t ker,
 /* Zhou-Labahn-Storjohann                                     */
 /*------------------------------------------------------------*/
 
+/* See [note:shift_gaps]. Replaces the shift s by a shift t with the same kernel
+ * bases, in which the gaps larger than bmax + 1 between the sorted entries are
+ * reduced to bmax + 1, where bmax is the sum of the n largest entries of rdeg.
+ * Returns an array containing s then t, for _kernel_shift_restore_gaps. If the
+ * amplitude of s is too small for such a gap, does nothing and returns NULL.
+ * Requires 1 <= n <= m, where m is the length of shift and rdeg. */
+static slong * _kernel_shift_reduce_gaps(slong * shift, const slong * rdeg, slong m, slong n)
+{
+    /* no large gap if max(shift) - min(shift) <= max(rdeg) + 1 */
+    slong smin = shift[0], smax = shift[0], dmax = rdeg[0];
+    for (slong i = 1; i < m; i++)
+    {
+        smin = FLINT_MIN(smin, shift[i]);
+        smax = FLINT_MAX(smax, shift[i]);
+        dmax = FLINT_MAX(dmax, rdeg[i]);
+    }
+    if (smax - smin <= dmax + 1)
+        return NULL;
+
+    slong * s0 = FLINT_ARRAY_ALLOC(2 * m, slong);
+    slong * t0 = s0 + m;
+    slong bmax = 0;
+    for (slong i = 0; i < m; i++)
+        t0[i] = rdeg[i];
+    qsort(t0, m, sizeof(slong), _slong_comparator);
+    for (slong i = m - n; i < m; i++)
+        bmax += t0[i];
+    for (slong i = 0; i < m; i++)
+        s0[i] = shift[i];
+    _nmod_mat_krylov_normalize_shift(t0, s0, m, bmax);
+    for (slong i = 0; i < m; i++)
+        shift[i] = t0[i];
+    return s0;
+}
+
+/* Given s0 returned by _kernel_shift_reduce_gaps, and the shifted row degree
+ * of the first k rows of a kernel basis for the reduced shift t, writes in
+ * shift the one for the input shift s (the pivot index and the pivot degree
+ * are the same for both shifts), and frees s0. Does nothing if s0 is NULL. */
+static void _kernel_shift_restore_gaps(slong * shift, const slong * pivind, slong k,
+                                       slong * s0, slong m)
+{
+    if (s0 == NULL)
+        return;
+    const slong * t0 = s0 + m;
+    for (slong i = 0; i < k; i++)
+        shift[i] = s0[pivind[i]] + (shift[i] - t0[pivind[i]]);
+    flint_free(s0);
+}
+
 /* Follows the description of Zhou-Labahn-Storjohann algorithm in [LNVZ22, Algo.1]  */
 /* [LNVZ22] Labahn-Neiger-Vu-Zhou, Proceedings ISSAC 2022, arxiv.org/pdf/2202.09329 */
 slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
@@ -480,6 +536,9 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
 {
     const slong m = pmat->r;
     const slong n = pmat->c;
+
+    if (ker->r != m || ker->c != m)
+        flint_throw(FLINT_ERROR, "nmod_poly_mat_kernel_zls_approx: ker must be pmat->r x pmat->r\n");
 
     /* empty matrices, or single row/column vectors that are zero */
     if (m == 0 || n == 0
@@ -592,6 +651,9 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
 
     /* from here on, pmat has no zero row: buf = rdeg(pmat) >= 0 */
 
+    /* from here on, shift has no very large gap (see [note:shift_gaps]) */
+    slong * s0 = _kernel_shift_reduce_gaps(shift, buf, m, n);
+
     /* diff_shift = min(shift - buf) (see [note:diff_shift]) */
     slong diff_shift = shift[0] - buf[0];
     for (slong i = 1; i < m; i++)
@@ -662,6 +724,7 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
 
         if (sum_pivdeg == sum_pmatdeg)  /* condition [2.] */
         {
+            _kernel_shift_restore_gaps(shift, pivind, nullity, s0, m);
             flint_free(buf);
             return nullity;
         }
@@ -699,6 +762,7 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
         nmod_poly_mat_clear(residual);
         nmod_poly_mat_window_clear(approx);
         nmod_poly_mat_clear(ker2);
+        _kernel_shift_restore_gaps(shift, pivind, nullity, s0, m);
         flint_free(buf);
         return nullity;
     }
@@ -753,6 +817,7 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
     nmod_poly_mat_clear(residual);
     nmod_poly_mat_clear(ker2);
     nmod_poly_mat_clear(prod);
+    _kernel_shift_restore_gaps(shift, pivind, nullity + nullity2, s0, m);
     flint_free(buf);
 
     return nullity + nullity2;
@@ -877,6 +942,35 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
  * them to its recursive calls). If |N| < 2n, the kernel of pmat[N,:] is
  * computed by the column split, which at small degrees can be slower than a
  * single approximant basis (see the TODO on the threshold of the split).
+ */
+
+/** Large gaps in the shift.
+ *
+ * [note:shift_gaps]
+ * Let bmax be the sum of the min(m, n) largest row degrees of pmat (zero rows
+ * counting as 0). For any shift s, the s-pivot degrees delta of a kernel basis
+ * of pmat satisfy |delta| <= bmax: with pi the pivot index of the s-Popov
+ * kernel basis P and pi' its complement, deg(det(P[:,pi])) = |delta| (P[:,pi]
+ * is column reduced, with column degree delta), and this degree is at most
+ * that of a nonzero minor pmat[pi',J] (complementary minors of a unimodular
+ * completion of P), hence at most the sum of the row degrees of pmat[pi',:].
+ *
+ * Let t be the shift obtained from s by replacing the gaps larger than
+ * bmax + 1 between its sorted entries by bmax + 1: the order of the entries,
+ * and their differences up to bmax + 1, are kept. Let P be a kernel basis in
+ * t-ordered weak Popov form, with pivot index pi_i and pivot degree
+ * delta_i <= bmax for row i. For each j,
+ * - if t_j <= t_{pi_i}, then t_{pi_i} - t_j <= s_{pi_i} - s_j, and the degree
+ *   bound on P[i,j] for t implies the one for s;
+ * - if t_j > t_{pi_i} + delta_i, then P[i,j] = 0;
+ * - otherwise 0 < t_j - t_{pi_i} <= delta_i < bmax + 1, so no gap was reduced
+ *   between these two entries, and s_j - s_{pi_i} = t_j - t_{pi_i}.
+ * So P is in s-ordered weak Popov form with the same pivots (and s-Popov if it
+ * is t-Popov). Only its shifted row degree differs: s_{pi_i} + delta_i instead
+ * of t_{pi_i} + delta_i.
+ *
+ * The cost depends on sum(t) (see [note:choice_of_order]), so working with t
+ * makes it independent of how large the gaps of s are.
  */
 
 /** Minimizing the shift, and early exit.

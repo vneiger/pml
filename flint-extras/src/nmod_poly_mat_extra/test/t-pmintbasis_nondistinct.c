@@ -40,6 +40,7 @@
 #include "nmod_poly_mat_forms.h"
 #include "testing_collection.h"
 #include "interpolant_test_utils.h"
+#include "window_test_utils.h"
 
 
 /* d points drawn from a pool of `pool_size` distinct values (with
@@ -70,6 +71,7 @@ static ulong * make_nondistinct_pts(slong d, slong pool_size, ulong prime, flint
     return pts;
 }
 
+/* the outputs are windows of larger matrices when d is odd */
 static int core_test(slong m, ulong prime, const nmod_mat_struct * E,
                      const ulong * pts, slong d, const slong * shift0)
 {
@@ -81,13 +83,13 @@ static int core_test(slong m, ulong prime, const nmod_mat_struct * E,
     nmod_mat_poly_t intbasmp;
     nmod_mat_poly_init(intbasmp, m, m, prime);
     nmod_mat_poly_mintbasis(intbasmp, sh_m, pts, E, d);
-    nmod_poly_mat_t intbas_m;
-    nmod_poly_mat_init(intbas_m, m, m, prime);
+    nmod_poly_mat_t intbas_m, whole_m;
+    _window_test_init(intbas_m, whole_m, m, m, prime, d % 2);
     nmod_poly_mat_set_from_mat_poly(intbas_m, intbasmp);
     nmod_mat_poly_clear(intbasmp);
 
-    nmod_poly_mat_t intbas_pm;
-    nmod_poly_mat_init(intbas_pm, m, m, prime);
+    nmod_poly_mat_t intbas_pm, whole_pm;
+    _window_test_init(intbas_pm, whole_pm, m, m, prime, d % 2);
     nmod_poly_mat_pmintbasis(intbas_pm, sh_pm, pts, E, d);
 
     int res = 1;
@@ -121,8 +123,11 @@ static int core_test(slong m, ulong prime, const nmod_mat_struct * E,
                 res = 0;
     }
 
-    nmod_poly_mat_clear(intbas_m);
-    nmod_poly_mat_clear(intbas_pm);
+    if (!_window_test_unchanged(intbas_m, whole_m) || !_window_test_unchanged(intbas_pm, whole_pm))
+        res = 0;
+
+    nmod_poly_mat_clear(whole_m);
+    nmod_poly_mat_clear(whole_pm);
     flint_free(sh_m);
     flint_free(sh_pm);
 

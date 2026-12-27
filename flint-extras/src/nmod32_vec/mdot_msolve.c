@@ -57,8 +57,8 @@ void _nmod32_vec_mdot_msolve_native_avx2(n32_ptr mv, n32_srcptr mat, n32_srcptr 
 
     //mask pour recuperer les parties basses
     __m256i mask = AVX2SET1_64(MONE32);
-    const long quo = LENGTHQ8(len);
-    const long rem = LENGTHR8(len);
+    const slong quo = LENGTHQ8(len);
+    const slong rem = LENGTHR8(len);
 
     unsigned int i,j;
     ulong acc4x64[8];
@@ -78,7 +78,7 @@ void _nmod32_vec_mdot_msolve_native_avx2(n32_ptr mv, n32_srcptr mat, n32_srcptr 
         acc_low=AVX2SETZERO();
         acc_high=AVX2SETZERO();
 
-        const long bs = quo;
+        const slong bs = quo;
         /* Accumulation */
         for(i = 0 ; i < bs; ++i){
 
@@ -88,28 +88,28 @@ void _nmod32_vec_mdot_msolve_native_avx2(n32_ptr mv, n32_srcptr mat, n32_srcptr 
             /* four 32-bits mul, higher parts */
             prod1=AVX2MUL(mat8,vec8);
             prod2= AVX2MUL(AVX2SRLI_64(mat8,32),AVX2SRLI_64(vec8,32));
-            res1 = prod1 + prod2;
+            res1 = AVX2ADD_64(prod1, prod2);
             mat_cp+=8;
             vec_cp+=8;
             mat8=AVX2LOADU(mat_cp);
             vec8=AVX2LOADU(vec_cp);
             prod1=AVX2MUL(mat8,vec8);
             prod2= AVX2MUL(AVX2SRLI_64(mat8,32),AVX2SRLI_64(vec8,32));
-            res1 += prod1 + prod2;
+            res1 = AVX2ADD_64(res1, AVX2ADD_64(prod1, prod2));
             mat_cp+=8;
             vec_cp+=8;
             mat8=AVX2LOADU(mat_cp);
             vec8=AVX2LOADU(vec_cp);
             prod1=AVX2MUL(mat8,vec8);
             prod2= AVX2MUL(AVX2SRLI_64(mat8,32),AVX2SRLI_64(vec8,32));
-            res1 += prod1 + prod2;
+            res1 = AVX2ADD_64(res1, AVX2ADD_64(prod1, prod2));
             mat_cp+=8;
             vec_cp+=8;
             mat8=AVX2LOADU(mat_cp);
             vec8=AVX2LOADU(vec_cp);
             prod1=AVX2MUL(mat8,vec8);
             prod2= AVX2MUL(AVX2SRLI_64(mat8,32),AVX2SRLI_64(vec8,32));
-            res1 += prod1 + prod2;
+            res1 = AVX2ADD_64(res1, AVX2ADD_64(prod1, prod2));
             mat_cp+=8;
             vec_cp+=8;
 
@@ -132,9 +132,9 @@ void _nmod32_vec_mdot_msolve_native_avx2(n32_ptr mv, n32_srcptr mat, n32_srcptr 
 
         mv[j]=acc64%PRIME;
 
-        long tmp = 0;
-        for(long k = 0; k < rem; k++){
-            tmp += ((long)mat_cp[k] * (long)vec_cp[k]) % PRIME;
+        ulong tmp = 0;
+        for(slong k = 0; k < rem; k++){
+            tmp += ((ulong) mat_cp[k] * vec_cp[k]) % PRIME;
         }
         mv[j] = (mv[j] + tmp) % PRIME;
     }

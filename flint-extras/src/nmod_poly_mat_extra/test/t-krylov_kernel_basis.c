@@ -20,6 +20,7 @@
 #include "nmod_mat_extra/krylov_impl.h"
 #include "nmod_poly_mat_forms.h"
 #include "nmod_poly_mat_relation_basis.h"
+#include "window_test_utils.h"
 
 /* whether every row p of P satisfies sum_c p_c(M) applied to V_c = 0 */
 static int
@@ -120,7 +121,7 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         slong m, D, i, r, rnaive, sumdeg, nb, t, k;
         ulong p;
         nmod_mat_t V, M, B, R, Rel;
-        nmod_poly_mat_t P, P2;
+        nmod_poly_mat_t P, P2, wholeP, wholeP2;
         slong * shift, * rows, * exps, * deltas, * beta, * sizes;
         ulong * eig;
         int use_shift, use_jordan, res;
@@ -143,8 +144,9 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         nmod_mat_init(M, D, D, p);
         nmod_mat_init(B, D, D, p);
         nmod_mat_init(R, m, D, p);
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(P2, m, m, p);
+        /* outputs: sometimes windows of larger matrices */
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(P2, wholeP2, m, m, p, n_randint(state, 3) == 0);
 
         shift = flint_malloc((m + 1) * sizeof(slong));
         beta = flint_malloc((m + 1) * sizeof(slong));
@@ -350,13 +352,16 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
                 TEST_FUNCTION_FAIL("degree bounds: different basis\n");
         }
 
+        if (!_window_test_unchanged(P, wholeP) || !_window_test_unchanged(P2, wholeP2))
+            TEST_FUNCTION_FAIL("entries outside of a window: m = %wd, D = %wd\n", m, D);
+
         _nmod_mat_krylov_op_clear(op);
         nmod_mat_clear(V);
         nmod_mat_clear(M);
         nmod_mat_clear(B);
         nmod_mat_clear(R);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(P2);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeP2);
         flint_free(shift);
         flint_free(beta);
         flint_free(deltas);
@@ -384,7 +389,7 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         nn_ptr top;
         nmod_poly_struct * f;
         nmod_poly_t rem;
-        nmod_poly_mat_t F, P, P2, PF;
+        nmod_poly_mat_t F, P, P2, PF, wholeP, wholeP2;
         nmod_mat_t V, M, Mtop, B;
         _nmod_mat_krylov_op_t op;
 
@@ -468,8 +473,8 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         }
         use_shift = n_randint(state, 5) != 0;
 
-        nmod_poly_mat_init(P, m, m, p);
-        nmod_poly_mat_init(P2, m, m, p);
+        _window_test_init(P, wholeP, m, m, p, n_randint(state, 3) == 0);
+        _window_test_init(P2, wholeP2, m, m, p, n_randint(state, 3) == 0);
         nmod_poly_mat_init(PF, m, nb, p);
         nmod_poly_init(rem, p);
         nmod_mat_init(M, D, D, p);
@@ -538,6 +543,9 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
                 TEST_FUNCTION_FAIL("diag companion, degree bounds: different basis\n");
         }
 
+        if (!_window_test_unchanged(P, wholeP) || !_window_test_unchanged(P2, wholeP2))
+            TEST_FUNCTION_FAIL("diag companion: entries outside of a window: m = %wd, D = %wd\n", m, D);
+
         for (b = 0; b < nb; b++)
             nmod_poly_clear(f + b);
         flint_free(f);
@@ -549,8 +557,8 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
         _nmod_vec_clear(top);
         nmod_poly_clear(rem);
         nmod_poly_mat_clear(F);
-        nmod_poly_mat_clear(P);
-        nmod_poly_mat_clear(P2);
+        nmod_poly_mat_clear(wholeP);
+        nmod_poly_mat_clear(wholeP2);
         nmod_poly_mat_clear(PF);
         nmod_mat_clear(V);
         nmod_mat_clear(M);

@@ -297,7 +297,8 @@ nmod_mat_poly_zero(nmod_mat_poly_t matp)
 #define nmod_mat_poly_is_zero(matp) \
     ((matp)->length == 0)
 
-/** Sets `matp` to the identity matrix polynomial */
+/** Sets `matp` to the identity matrix polynomial. If `matp` has no row or no
+ * column, this is the zero matrix polynomial, of length 0. */
 NMOD_MAT_POLY_INLINE void
 nmod_mat_poly_one(nmod_mat_poly_t matp)
 {
@@ -306,6 +307,7 @@ nmod_mat_poly_one(nmod_mat_poly_t matp)
     _nmod_mat_poly_set_length(matp, 1);
     nmod_mat_poly_coeff_attach(cmat, matp, 0);
     nmod_mat_one(cmat);
+    _nmod_mat_poly_normalise(matp); /* no row or no column, or modulus 1 */
 }
 
 /** Tests whether `matp` is one (i.e., if square, the identity matrix
@@ -314,8 +316,10 @@ NMOD_MAT_POLY_INLINE int
 nmod_mat_poly_is_one(const nmod_mat_poly_t matp)
 {
     nmod_mat_t cmat;
-    if (matp->length != 1)
+    if (matp->length > 1)
         return 0;
+    if (matp->length == 0) /* the zero matrix polynomial */
+        return matp->r == 0 || matp->c == 0 || matp->mod.n == 1;
     nmod_mat_poly_coeff_attach(cmat, matp, 0);
     return nmod_mat_is_one(cmat);
 }
@@ -472,11 +476,11 @@ NMOD_MAT_POLY_INLINE int nmod_mat_poly_equal(const nmod_mat_poly_t A, const nmod
  */
 //@{
 
-/** Tests whether `matp` is a constant matrix, that is, of degree 0 */
+/** Tests whether `matp` is a constant matrix, that is, zero or of degree 0 */
 NMOD_MAT_POLY_INLINE int
 nmod_mat_poly_is_constant(const nmod_mat_poly_t matp)
 {
-    return matp->length == 0;
+    return matp->length <= 1;
 }
 
 /** Truncates `matp` to the given `order` and normalises it. If `order` is
@@ -777,37 +781,6 @@ void nmod_mat_poly_mbasis_resupdate(nmod_mat_poly_t appbas,
                                     slong * shift,
                                     const nmod_mat_poly_t matp,
                                     slong order);
-
-
-
-
-/** Main `mbasis` function which chooses the most efficient variant depending
- * on the parameters (dimensions and order).
- *
- * \todo integrate
- * \todo current choice is not perfectly tuned
- *    - might be wrong for a very small number of columns (but this is not the
- *    best algorithm in that case; one should rely on partial linearization,
- *    not implemented yet)
- *    - might be wrong for large orders (but one should call `pmbasis` in this case)
- *    - might not be right when the shift is far from uniform (todo: perform
- *    some tests; again, this is not the best known algorithm in this case)
- */
-//inline void mbasis(
-//                   nmod_poly_mat_t appbas,
-//                   slong * shift,
-//                   const nmod_mat_poly_t pmat,
-//                   slong order
-//                  )
-//{
-//    if (pmat.NumCols() > pmat.NumRows()/2 + 1)
-//        mbasis_resupdate(appbas, pmat, order, shift);
-//    else
-//        mbasis_rescomp(appbas, pmat, order, shift);
-//    // To understand the threshold (cdim > rdim/2 + 1), see the complexities
-//    // mentioned above for these two variants of mbasis
-//}
-// TODO general version with choice
 
 /** Main `mbasis` function: chooses between @ref nmod_mat_poly_mbasis_rescomp
  * and @ref nmod_mat_poly_mbasis_resupdate depending on the dimensions `m x n`

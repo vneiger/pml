@@ -89,6 +89,60 @@ _linearize_round_trips(slong m, slong n, ulong prime, int rows, flint_rand_t sta
     return result;
 }
 
+/* Linearization of a matrix whose entries may be longer than the orders, into a
+ * window of a larger matrix: compared with the definition, the coefficients
+ * beyond the orders being ignored; the other entries of the larger matrix must
+ * not change. */
+static int
+_linearize_truncation(slong m, slong n, ulong prime, int rows, flint_rand_t state)
+{
+    const slong norders = rows ? m : n;
+    slong * orders = flint_malloc(FLINT_MAX(1, norders) * sizeof(slong));
+    slong D = 0;
+
+    for (slong b = 0; b < norders; b++)
+    {
+        orders[b] = n_randint(state, 4) ? n_randint(state, 20) : 0;
+        D += orders[b];
+    }
+
+    nmod_poly_mat_t F;
+    nmod_mat_t C, ref, W;
+    nmod_poly_mat_init(F, m, n, prime);
+    nmod_poly_mat_randtest(F, state, n_randint(state, 26));
+    nmod_mat_init(C, (rows ? D : m) + 2, (rows ? n : D) + 3, prime);
+    nmod_mat_randtest(C, state);
+    nmod_mat_init_set(ref, C);
+    nmod_mat_window_init(W, C, 1, 2, C->r - 1, C->c - 1);
+
+    if (rows)
+        nmod_poly_mat_linearize_rows(W, F, orders);
+    else
+        nmod_poly_mat_linearize_columns(W, F, orders);
+
+    slong off = 0;
+    for (slong b = 0; b < norders; b++)
+        for (slong k = 0; k < orders[b]; k++, off++)
+            for (slong t = 0; t < (rows ? n : m); t++)
+            {
+                if (rows)
+                    nmod_mat_entry(ref, 1 + off, 2 + t)
+                        = nmod_poly_get_coeff_ui(nmod_poly_mat_entry(F, b, t), k);
+                else
+                    nmod_mat_entry(ref, 1 + t, 2 + off)
+                        = nmod_poly_get_coeff_ui(nmod_poly_mat_entry(F, t, b), k);
+            }
+    const int result = nmod_mat_equal(C, ref);
+
+    nmod_mat_window_clear(W);
+    nmod_mat_clear(ref);
+    nmod_mat_clear(C);
+    nmod_poly_mat_clear(F);
+    flint_free(orders);
+
+    return result;
+}
+
 TEST_FUNCTION_START(nmod_poly_mat_linearize, state)
 {
     int i;
@@ -100,7 +154,8 @@ TEST_FUNCTION_START(nmod_poly_mat_linearize, state)
         const slong n = n_randint(state, 12);
 
         for (int rows = 0; rows < 2; rows++)
-            if (!_linearize_round_trips(m, n, prime, rows, state))
+            if (!_linearize_round_trips(m, n, prime, rows, state)
+                    || !_linearize_truncation(m, n, prime, rows, state))
                 TEST_FUNCTION_FAIL("%s, prime = %wu, m = %wd, n = %wd\n",
                                    rows ? "rows" : "columns", prime, m, n);
     }

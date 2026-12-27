@@ -46,7 +46,7 @@ int verify_hermite_form(const nmod_poly_mat_t hnf, const slong * pivind, const n
     // empty matrices are fine (checked by is_hermite, but done here otherwise
     // tsf does not pass test on tsf_deg >= 0)
     if (mat->r == 0 || mat->c == 0)
-        return 1;
+        return (rk == 0);
 
     // 1. unimodular transformation
     // upper bound on degree of determinant
@@ -88,6 +88,14 @@ int verify_hermite_form(const nmod_poly_mat_t hnf, const slong * pivind, const n
     // 3. hnf is in Hermite form
     // first prune zero rows since this is a requirement of is_hermite
     // (note that zero rows are necessarily the ones at rk ... rdim-1)
+    for (slong i = rk; i < hnf->r; i++)
+        for (slong j = 0; j < hnf->c; j++)
+            if (! nmod_poly_is_zero(nmod_poly_mat_entry(hnf, i, j)))
+            {
+                printf("~~~ upper, rowwise ~~~ INCORRECT: nonzero row beyond the rank\n");
+                nmod_poly_mat_clear(tmp);
+                return 0;
+            }
     // TODO later simplify, once pruning zero rows  in algorithms
     // + verify [bottom part of tsf] * mat == 0
     nmod_poly_mat_clear(tmp);
@@ -162,9 +170,9 @@ int verify_matrix_rank_profile(const nmod_poly_mat_t mat, const slong * mrp)
             }
     slong * pivind = flint_malloc(mat->r * sizeof(slong));
     nmod_poly_mat_t sub;
-    for (slong i = 0; i < mat->r; i++)
+    for (slong i = 0; i <= mat->r; i++)
     {
-        for (slong j = 0; j < mat->c; j++)
+        for (slong j = 0; j <= mat->c; j++)
         {
             // create submatrix
             nmod_poly_mat_init(sub, i, j, mat->modulus);
@@ -210,6 +218,13 @@ int verify_rrp_against_weak_popov(const nmod_poly_mat_t mat, const slong * rrp, 
     return res;
 }
 
+// forget the values left by the previous algorithm
+static void reset_profile(slong * vec, slong len)
+{
+    for (slong i = 0; i < len; i++)
+        vec[i] = -2;
+}
+
 // test one given input for hermite form
 int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t state)
 {
@@ -228,10 +243,12 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
     nmod_poly_mat_init(tsf, mat->r, mat->r, mat->modulus);
 
     int verif_hnf, verif_mrp;
+    int res = 1; // conjunction of all verifications
 
     { // maxdeg, atomic
         nmod_poly_mat_set(hnf, mat);
         nmod_poly_mat_one(tsf);
+        reset_profile(pivind, max_rank);
         timeit_t t0, t1;
         timeit_start(t0);
 #ifdef NOTRANS
@@ -257,6 +274,7 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
 #endif /* ifdef NOTRANS */
         if (!verif_hnf)
             printf("HNF -- maxdeg-atomic -- failure.\n");
+        res = res && verif_hnf;
         timeit_stop(t0);
         if (time)
             flint_printf("-- time (verif): %wd ms\n", t0->wall);
@@ -265,6 +283,8 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
     { // revlex, xgcd
         nmod_poly_mat_set(hnf, mat);
         nmod_poly_mat_one(tsf);
+        reset_profile(pivind, max_rank);
+        reset_profile(mrp, mat->r);
         timeit_t t0, t1;
         timeit_start(t0);
 #ifdef NOTRANS
@@ -291,8 +311,9 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
         if (!verif_hnf)
             printf("HNF -- revlex-xgcd -- HNF failure.\n");
         verif_mrp = verify_matrix_rank_profile(mat, mrp);
-        if (!verif_hnf)
+        if (!verif_mrp)
             printf("HNF -- revlex-xgcd -- matrix rank profile failure.\n");
+        res = res && verif_hnf && verif_mrp;
         timeit_stop(t0);
         if (time)
             flint_printf("-- time (verif): %wd ms\n", t0->wall);
@@ -303,6 +324,8 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
       // -- expect errors if former not computed
         nmod_poly_mat_set(hnf, mat);
         nmod_poly_mat_one(tsf);
+        reset_profile(pivind, max_rank);
+        reset_profile(mrp2, mat->r);
         timeit_t t0, t1;
         timeit_start(t0);
 #ifdef NOTRANS
@@ -334,6 +357,7 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
                 verif_mrp = 0;
         if (!verif_mrp)
             printf("HNF -- lex-xgcd -- matrix rank profile failure.\n");
+        res = res && verif_hnf && verif_mrp;
         timeit_stop(t0);
         if (time)
             flint_printf("-- time (verif): %wd ms\n", t0->wall);
@@ -342,6 +366,8 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
     { // Kannan-Bachem's algorithm
         nmod_poly_mat_set(hnf, mat);
         nmod_poly_mat_one(tsf);
+        reset_profile(pivind, max_rank);
+        reset_profile(mrp2, mat->r);
         timeit_t timer;
         timeit_start(timer);
 #ifdef NOTRANS
@@ -366,6 +392,7 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
                 verif_mrp = 0;
         if (!verif_mrp)
             printf("HNF -- revlex-xgcd-delayedzero-ur -- matrix rank profile failure.\n");
+        res = res && verif_hnf && verif_mrp;
         timeit_stop(timer);
         if (time)
             flint_printf("-- time (verif): %wd ms\n", timer->wall);
@@ -375,12 +402,26 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
         slong * rrp = flint_malloc(FLINT_MAX(1, max_rank) * sizeof(slong));
         nmod_poly_mat_set(hnf, mat);
         nmod_poly_mat_one(tsf);
+        reset_profile(pivind, max_rank);
+        reset_profile(rrp, max_rank);
         timeit_t t0, t1;
         timeit_start(t0);
 #ifdef NOTRANS
         slong rk = nmod_poly_mat_uref_matrixgcd_iter(hnf, NULL, pivind, rrp, NULL);
 #else
-        slong rk = nmod_poly_mat_uref_matrixgcd_iter(hnf, tsf, pivind, rrp, NULL);
+        slong udet = 1;
+        slong rk = nmod_poly_mat_uref_matrixgcd_iter(hnf, tsf, pivind, rrp, &udet);
+        // udet must be the determinant of the transformation
+        nmod_poly_t det;
+        nmod_poly_init(det, mat->modulus);
+        nmod_poly_mat_det(det, tsf);
+        if ((udet != 1 && udet != -1) || det->length != 1
+            || det->coeffs[0] != ((udet == 1) ? 1 : mat->modulus - 1))
+        {
+            printf("HNF -- matrix-gcd -- udet failure.\n");
+            res = 0;
+        }
+        nmod_poly_clear(det);
 #endif /* ifdef NOTRANS */
         timeit_stop(t0);
         if (rk <= 0 && !nmod_poly_mat_is_zero(mat))
@@ -411,10 +452,41 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
             verif_hnf = verify_rrp_against_weak_popov(mat, rrp, rk);
         if (!verif_hnf)
             printf("HNF -- matrix-gcd -- failure.\n");
+        res = res && verif_hnf;
         timeit_stop(t0);
         if (time)
             flint_printf("-- time (verif): %wd ms\n", t0->wall);
         flint_free(rrp);
+    }
+
+    // the functions which directly give the Hermite form, without
+    // transformation nor rank profiles: they must agree, since the Hermite
+    // form is unique (hnf is that of nmod_poly_mat_hnf_ur_maxdeg_atomic)
+    {
+        nmod_poly_mat_t hnf2;
+        nmod_poly_mat_init(hnf2, mat->r, mat->c, mat->modulus);
+        nmod_poly_mat_set(hnf, mat);
+        slong rk = nmod_poly_mat_hnf_ur_maxdeg_atomic(hnf, NULL, pivind);
+        for (int algo = 0; algo < 4; algo++)
+        {
+            slong rk2;
+            nmod_poly_mat_set(hnf2, mat);
+            if (algo == 0)
+                rk2 = nmod_poly_mat_hnf_ur_revlex_xgcd(hnf2, NULL, pivind, NULL);
+            else if (algo == 1)
+                rk2 = nmod_poly_mat_hnf_ur_lex_xgcd(hnf2, NULL, pivind, NULL);
+            else if (algo == 2)
+                rk2 = nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(hnf2, NULL, pivind, NULL);
+            else
+                rk2 = nmod_poly_mat_hnf_ur_matrixgcd_iter(hnf2, NULL, pivind, NULL, NULL);
+            // negative rank: no generic column rank profile, checked above
+            if (!(algo == 3 && rk2 < 0) && (rk2 != rk || !nmod_poly_mat_equal(hnf2, hnf)))
+            {
+                printf("HNF -- without transformation, algorithm %d -- failure.\n", algo);
+                res = 0;
+            }
+        }
+        nmod_poly_mat_clear(hnf2);
     }
 
     nmod_poly_mat_clear(hnf);
@@ -423,7 +495,7 @@ int core_test_hermite_form(const nmod_poly_mat_t mat, int time, flint_rand_t sta
     flint_free(mrp);
     flint_free(mrp2);
 
-    return verif_hnf;
+    return res;
 }
 
 //** Test against the whole testing collection */
@@ -503,8 +575,8 @@ TEST_FUNCTION_START(nmod_poly_mat_hnf, state)
         for (i = 0; i < 100 * flint_test_multiplier(); i++)
         {
             ulong nbits = 2 + n_randint(state, 63);
-            ulong rdim = 1 + n_randint(state, 10);
-            ulong cdim = 1 + n_randint(state, 10);
+            ulong rdim = n_randint(state, 11);
+            ulong cdim = n_randint(state, 11);
             ulong deg = n_randint(state, 40);
 
             slong prime = n_randprime(state, nbits, 1);

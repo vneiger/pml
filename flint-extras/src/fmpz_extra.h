@@ -25,6 +25,21 @@
 extern "C" {
 #endif
 
+/** \brief Multimodular reduction and Chinese remaindering, word-size moduli
+ *
+ * These functions are only used by ::fmpz_mat_mul_multimod, and not in the main
+ * algorithms of PML (polynomial matrices). FLINT has equivalents:
+ * `fmpz_comb_init`, `fmpz_multi_mod_ui`, `fmpz_multi_CRT_ui`, and
+ * `fmpz_multi_mod_t`, `fmpz_multi_CRT_t` for moduli of any size.
+ *
+ * Comparison of `fmpz_multimod_CRT_*` with `fmpz_comb_*` and `fmpz_multi_*_ui`
+ * on 30 cases, with 5 to 4000 primes of 29 to 63 bits (December 2026, FLINT
+ * 3.7.0-dev, one x86-64 machine with AVX-512). FLINT is
+ * - up to 20 times faster for the initialization;
+ * - 1.02 to 4.2 times faster for Chinese remaindering;
+ * - 1.05 to 2.2 times faster for the reduction, except in 3 cases, where PML is
+ *   1.05 to 1.2 times faster.
+ */
 
 /* ------------------------------------------------------------ */
 /* ------------------------------------------------------------ */

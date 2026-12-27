@@ -45,8 +45,8 @@ uint _nmod32_vec_dot_msolve_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, ui
     RED_64 = (RED_64*2) % PRIME;
 
     __m256i mask = AVX2SET1_64(MONE32);
-    const long quo = LENGTHQ8(len);
-    const long rem = LENGTHR8(len);
+    const slong quo = LENGTHQ8(len);
+    const slong rem = LENGTHR8(len);
 
     ulong acc4x64[8];
     ulong acc64;
@@ -59,7 +59,7 @@ uint _nmod32_vec_dot_msolve_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, ui
     __m256i acc_low = AVX2SETZERO();
     __m256i acc_high = AVX2SETZERO();
 
-    long i = 0;
+    slong i = 0;
     for( ; i < quo; ++i)
     {
         __m256i v1 = AVX2LOADU(vec1_cp);
@@ -113,9 +113,9 @@ uint _nmod32_vec_dot_msolve_avx2(n32_srcptr vec1, n32_srcptr vec2, slong len, ui
 
     uint res = acc64 % PRIME;
 
-    long tmp = 0;
-    for(long k = 0; k < rem; k++)
-        tmp += ((long)vec1_cp[k] * (long)vec2_cp[k]) % PRIME;
+    ulong tmp = 0;
+    for(slong k = 0; k < rem; k++)
+        tmp += ((ulong) vec1_cp[k] * vec2_cp[k]) % PRIME;
 
     res = (res + tmp) % PRIME;
 

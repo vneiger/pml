@@ -35,7 +35,7 @@ void nmod_poly_mat_mul_waksman(nmod_poly_mat_t C, const nmod_poly_mat_t A,  cons
     if (C == A || C == B)
     {
         nmod_poly_mat_t T;
-        nmod_poly_mat_init(T, m, n, mod);
+        nmod_poly_mat_init(T, m, p, mod);
         nmod_poly_mat_mul_waksman(T, A, B);
         nmod_poly_mat_swap_entrywise(C, T);
         nmod_poly_mat_clear(T);
