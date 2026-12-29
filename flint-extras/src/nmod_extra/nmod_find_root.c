@@ -16,6 +16,7 @@
 
 /*------------------------------------------------------------*/
 /* finds an element of order larger than n, for mod.n prime   */
+/* (otherwise, the output may be a non-invertible element)    */
 /* returns 0 if there is none, that is, if n >= mod.n - 1     */
 /*------------------------------------------------------------*/
 ulong nmod_find_root(ulong n, nmod_t mod)
