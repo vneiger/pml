@@ -10,12 +10,16 @@
     <https://www.gnu.org/licenses/>.
 */
 
+#include <stdlib.h>  /* for qsort */
+
 #include <flint/fmpz_mat.h>
 #include <flint/fmpz_vec.h>
 #include <flint/nmod_poly.h>
 #include "nmod_poly_extra.h"
 #include "nmod_poly_mat_utils.h"
 #include "nmod_poly_mat_forms.h"
+#include "nmod_poly_mat_extra/impl.h"
+#include "nmod_mat_poly_extra/impl.h"  /* _nmod_mat_poly_shift_perm */
 
 /*------------------------------------------------------------*/
 /*------------------------------------------------------------*/
@@ -163,16 +167,22 @@ void nmod_poly_mat_rand_popov(nmod_poly_mat_t mat,
         uniform_shift = flint_calloc(sdim, sizeof(slong));
     const slong * sshift = (shift) ? shift : uniform_shift;
 
-    // Note: if pivind == NULL, `mat` must be square, this is not checked
-    // TODO why this? could take "generic" pivot indices?
-    slong * iota = NULL;
+    /* pivind == NULL: the pivot index of a generic matrix F of these
+     * dimensions, i.e. the indices of the dim largest shifts, the last ones
+     * among equal shifts. Indeed (row-wise), the shifted pivot index J of the
+     * row space of F is the set J of dim columns which maximizes deg(det(F_J))
+     * + sum(shift[J]), the last one in case of equality, and the degrees of
+     * the maximal minors of a generic matrix are all equal */
+    slong * perm = NULL;
     if (pivind == NULL)
     {
-        iota = flint_malloc(dim * sizeof(slong));
-        for (slong i = 0; i < dim; i++)
-            iota[i] = i;
+        perm = flint_malloc(sdim * sizeof(slong));
+        for (slong j = 0; j < sdim; j++)
+            perm[j] = j;
+        _nmod_mat_poly_shift_perm(perm, sshift, sdim);
+        qsort(perm + sdim - dim, dim, sizeof(slong), _slong_comparator);
     }
-    const slong * ppivind = (pivind) ? pivind : iota;
+    const slong * ppivind = (pivind) ? pivind : perm + sdim - dim;
 
     if (orient == ROW_LOWER)
         _nmod_poly_mat_rand_popov_row_lower(mat, state, ppivind, pivdeg, sshift);
@@ -182,5 +192,5 @@ void nmod_poly_mat_rand_popov(nmod_poly_mat_t mat,
         flint_throw(FLINT_ERROR, "not implemented yet\n");
 
     flint_free(uniform_shift);
-    flint_free(iota);
+    flint_free(perm);
 }

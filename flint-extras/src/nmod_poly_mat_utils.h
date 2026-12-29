@@ -643,10 +643,13 @@ void _nmod_poly_mat_rand_popov_col_upper(nmod_poly_mat_t mat,
  * `pivind` and `pivdeg`; the orientation is specified by the input `orient`.
  * The input requirements depend on the orientation, see the documentation of
  * ::nmod_poly_mat_rand_popov_row_lower or ::nmod_poly_mat_rand_popov_col_upper
- * . Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and if `mat` is
- * square, `pivind` can be `NULL` (note that if it is not, the input
- * requirement means that it has to be the list of successive integers
- * [0,1,2,..], of the right length).
+ * . Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and `pivind` can
+ * be `NULL`, which means the pivot indices of a generic matrix for this
+ * shift. For an `m x n` matrix, row-wise, these are the indices of the `m`
+ * columns with the largest shifts, the rightmost ones among columns with
+ * equal shifts (thus the last `m` columns if `shift` is `NULL`); column-wise,
+ * the same with rows, the bottommost ones among rows with equal shifts. If
+ * `mat` is square, these are `0,1,2,...`, the only possible pivot indices.
  * \todo ROW_UPPER / COL_LOWER not implemented
  **/
 void nmod_poly_mat_rand_popov(nmod_poly_mat_t mat,

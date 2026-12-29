@@ -52,10 +52,26 @@ static int _randtest_check_popov(const nmod_poly_mat_t mat, const slong * pivind
     int res = 1;
     nmod_poly_mat_pivot_profile(ind, deg, mat, shift, orient);
     for (slong k = 0; k < dim; k++)
-        if (ind[k] != (pivind ? pivind[k] : k) || deg[k] != pivdeg[k])
+        if (ind[k] != pivind[k] || deg[k] != pivdeg[k])
             res = 0;
     flint_free(ind);
     return res;
+}
+
+/* the pivot indices used for pivind == NULL, from their definition: j is one
+ * of them if fewer than dim indices have a larger shift, or the same shift and
+ * a larger index */
+static void _randtest_generic_pivind(slong * ind, slong dim, const slong * shift, slong sdim)
+{
+    slong k = 0;
+    for (slong j = 0; j < sdim; j++)
+    {
+        slong count = 0;
+        for (slong i = 0; i < sdim; i++)
+            count += (shift[i] > shift[j] || (shift[i] == shift[j] && i > j));
+        if (count < dim)
+            ind[k++] = j;
+    }
 }
 
 int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slong nrows, slong ncols, slong len)
@@ -83,6 +99,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
     slong * rpivdeg = flint_malloc(nrows * sizeof(slong));
     slong * cpivind = flint_malloc(ncols * sizeof(slong));
     slong * cpivdeg = flint_malloc(ncols * sizeof(slong));
+    slong * gpivind = flint_malloc(FLINT_MIN(nrows, ncols) * sizeof(slong));
     for (slong i = 0; i < nrows/2; i++)
     {
         rpivind[i] = i;
@@ -242,39 +259,46 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
                 return 1;
         }
 
-        // general interface with square case, to test NULL arguments
-        if (ncols == nrows)
+        // general interface with pivind == NULL (generic pivot indices)
+        if (nrows <= ncols)
         {
-            if (verbose) flint_printf("\nUniformly random square matrix, row-wise 0-Popov, with general interface:\n");
+            if (verbose) flint_printf("\nUniformly random matrix, row-wise 0-Popov, generic pivots:\n");
             nmod_poly_mat_rand_popov(mat, state, NULL, rpivdeg, NULL, ROW_LOWER);
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!_randtest_check_popov(mat, NULL, rpivdeg, NULL, ROW_LOWER))
+            _randtest_generic_pivind(gpivind, nrows, urshift, ncols);
+            if (!_randtest_check_popov(mat, gpivind, rpivdeg, NULL, ROW_LOWER))
                 return 1;
 
-            if (verbose) flint_printf("\nUniformly random square matrix, row-wise shifted-Popov, with general interface:\n");
+            if (verbose) flint_printf("\nUniformly random matrix, row-wise shifted-Popov, generic pivots:\n");
             nmod_poly_mat_rand_popov(mat, state, NULL, rpivdeg, rshift, ROW_LOWER);
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!_randtest_check_popov(mat, NULL, rpivdeg, rshift, ROW_LOWER))
+            _randtest_generic_pivind(gpivind, nrows, rshift, ncols);
+            if (!_randtest_check_popov(mat, gpivind, rpivdeg, rshift, ROW_LOWER))
                 return 1;
+        }
 
-            if (verbose) flint_printf("\nUniformly random square matrix, column-wise 0-Popov, with general interface:\n");
+        if (ncols <= nrows)
+        {
+            if (verbose) flint_printf("\nUniformly random matrix, column-wise 0-Popov, generic pivots:\n");
             nmod_poly_mat_rand_popov(mat, state, NULL, cpivdeg, NULL, COL_UPPER);
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!_randtest_check_popov(mat, NULL, cpivdeg, NULL, COL_UPPER))
+            _randtest_generic_pivind(gpivind, ncols, ucshift, nrows);
+            if (!_randtest_check_popov(mat, gpivind, cpivdeg, NULL, COL_UPPER))
                 return 1;
 
-            if (verbose) flint_printf("\nUniformly random square matrix, column-wise shifted-Popov, with general interface:\n");
+            if (verbose) flint_printf("\nUniformly random matrix, column-wise shifted-Popov, generic pivots:\n");
             nmod_poly_mat_rand_popov(mat, state, NULL, cpivdeg, cshift, COL_UPPER);
             //nmod_poly_mat_print_pretty(mat, "x");
             if (verbose) nmod_poly_mat_degree_matrix_print_pretty(mat);
 
-            if (!_randtest_check_popov(mat, NULL, cpivdeg, cshift, COL_UPPER))
+            _randtest_generic_pivind(gpivind, ncols, cshift, nrows);
+            if (!_randtest_check_popov(mat, gpivind, cpivdeg, cshift, COL_UPPER))
                 return 1;
         }
     }
@@ -286,6 +310,7 @@ int check_rand_form(slong field_prime, slong iterations, flint_rand_t state, slo
     flint_free(rpivdeg);
     flint_free(cpivind);
     flint_free(cpivdeg);
+    flint_free(gpivind);
     flint_free(urshift);
     flint_free(ucshift);
     flint_free(rshift);
