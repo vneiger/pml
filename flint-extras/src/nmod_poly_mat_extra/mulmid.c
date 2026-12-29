@@ -802,9 +802,9 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->automatic = (method < 0);
     pre->fft = NULL;
 
-    /* for the stored transforms only: a longer pmat1 calls
-     * nmod_poly_mat_mulmid, on the whole requested window (len1 may be
-     * WORD_MAX, if no bound is known) */
+    /* for the stored transforms only: a pmat1 which is longer, once
+     * truncated at nhi, calls nmod_poly_mat_mulmid, on the whole requested
+     * window (len1 may be WORD_MAX, if no bound is known) */
     nhi = FLINT_MIN(nhi, FLINT_MAX(FLINT_MIN(len1, nhi) + len2 - 1, 0));
 
     if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= nhi
@@ -864,10 +864,13 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
 {
     nhi = FLINT_MIN(nhi, pre->nhi);
 
+    /* length of pmat1, whose coefficients from nhi on do not contribute */
+    const slong maxlen1 = nmod_poly_mat_max_length(pmat1);
+    const slong len1 = FLINT_MIN(maxlen1, nhi);
+
     /* without stored transforms, or with the automatic choice, when the
      * plain middle product is expected to be faster for the rows of pmat1
      * and its length (see _nmod_poly_mat_mulmid_precomp_right_stored) */
-    const slong len1 = nmod_poly_mat_max_length(pmat1);
     if (pre->fft == NULL || nhi <= pre->nlo || len1 > pre->len1
         || (pre->automatic
             && !_nmod_poly_mat_mulmid_precomp_right_stored(pre->kind, pmat1->r, pmat1->c,
@@ -883,17 +886,26 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
     /* the window of the stored plan */
     nhi = FLINT_MIN(nhi, pre->len1 + nmod_poly_mat_max_length(pre->pmat2) - 1);
 
-    if (res == pmat1)
-    {
-        nmod_poly_mat_t tmp;
+    /* pmat1 truncated by a view, without copying its coefficients */
+    const int truncate = (len1 < maxlen1);
+    const int alias = (res == pmat1);
+    nmod_poly_mat_t view1, tmp;
+    if (truncate)
+        _nmod_poly_mat_view_init_coeffs(view1, pmat1, 0, len1);
+    if (alias)
         nmod_poly_mat_init(tmp, pmat1->r, pre->pmat2->c, pmat1->modulus);
-        _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(tmp, pmat1, pre->fft, nhi - pre->shift);
+
+    _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(alias ? tmp : res,
+                                                      truncate ? view1 : pmat1,
+                                                      pre->fft, nhi - pre->shift);
+
+    if (truncate)
+        _nmod_poly_mat_view_clear(view1);
+    if (alias)
+    {
         nmod_poly_mat_swap_entrywise(res, tmp);
         nmod_poly_mat_clear(tmp);
-        return;
     }
-
-    _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(res, pmat1, pre->fft, nhi - pre->shift);
 }
 
 void nmod_poly_mat_mulmid_precomp_right_clear(nmod_poly_mat_mulmid_precomp_right_t pre)

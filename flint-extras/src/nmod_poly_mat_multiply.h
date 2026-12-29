@@ -174,10 +174,11 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
  * - `pmat2` must not be modified or cleared while the precomputation is in
  *   use (it is read again by the products that do not use stored transforms)
  * - in ::nmod_poly_mat_mulmid_precomp_right, `res` may alias `pmat1` but not
- *   `pmat2`; if `pmat1` has an entry longer than `len1`, or if `nhi` is
- *   larger than at initialization (it is then reduced to that value), the
- *   result is still correct (::nmod_poly_mat_mulmid is called in the first
- *   case)
+ *   `pmat2`; the coefficients of `pmat1` from `nhi` on are ignored, since
+ *   they do not contribute to the result; if `pmat1`, thus truncated, has an
+ *   entry longer than `len1`, the result is still correct
+ *   (::nmod_poly_mat_mulmid is called); `nhi` must be at most the one given at
+ *   initialization (a larger value is replaced by it)
  * - memory: the stored transforms take about np * N doubles per entry of
  *   pmat2, where N is the transform length (about len1 + length(pmat2), or
  *   less for a window, see ::_nmod_poly_mat_mulmid_sd_fft_direct) and np the
@@ -187,7 +188,7 @@ void _nmod_poly_mat_mulmid(nmod_poly_mat_t res,
 typedef struct
 {
     const nmod_poly_mat_struct * pmat2;
-    slong len1;     /* bound on the lengths of the entries of pmat1 */
+    slong len1;     /* bound on the lengths of the entries of pmat1 (truncated at nhi) */
     slong nlo;
     slong nhi;
     slong shift;    /* coefficients of pmat2 dropped below shift */
