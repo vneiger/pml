@@ -291,11 +291,11 @@ With stored transforms, an iteration costs about $n m^2 n_p N$ pointwise
 products, plus the transforms of the $n m$ entries of the left operands, for
 $N - d$ new coefficients; the truncated inverse costs about $m^\omega M(N -
 d)$, once. For one row, the best $N$ is the smallest power of two $N \ge
-\max(16, 2 d)$, so that the order is about $d$; with more rows the transforms
-of $C$ are reused more and longer orders pay: $N \ge 2 d f$ with $f = 2$ up to
-4 rows, 4 up to 16, 8 above. Without stored transforms, each product transforms
-$C$ again (or multiplies short polynomials), and the default order is $8
-\operatorname{length}(A)$.
+\max(16, 2 d)$, so that the order is between $d$ and $3 d$; with more rows the
+transforms of $C$ are reused more and longer orders pay: $N \ge 2 d f$ with $f
+= 2$ up to 4 rows, 4 up to 16, 8 above. Without stored transforms, each product
+transforms $C$ again (or multiplies short polynomials), and the default order
+is $8 \operatorname{length}(A)$.
 
 Products of short polynomials (as the middle products use for short operands)
 are faster for small degrees and dimensions. The thresholds depend on the
@@ -312,7 +312,7 @@ does not store transforms: they would be used only once.
 This was measured in 2026-11 on an Intel Xeon (AVX-512), against a version with
 no stored transforms and with order $8 \operatorname{length}(A)$, for one row
 and $\mathit{prec} = 2 m d + 1$, $m = 2$ to 256, $d = 1$ to 4096, primes of 20
-to 60 bits. With the rule above, the stored transforms are 1.5 to 6 times
+to 60 bits. With the rule above, the stored transforms are 1.5 to 7 times
 faster from $d^2 m$ of a few thousands on (e.g. $m = 64$, $d = 32$: 0.18 s
 against 1.24 s for a 60-bit prime; geometric mean of the ratios over the grid
 1.6 to 2.0), and lose at most 10% to 20% near the thresholds; for 2 to 64 rows,

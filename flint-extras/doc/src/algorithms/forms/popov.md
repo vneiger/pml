@@ -51,8 +51,8 @@ This takes $O(k(e+1))$ row operations for each row, with $k$ the number of rows
 and $e$ the degree of the row of $U$: fast when $U$ has small degree, quadratic
 in the degree in general.
 
-For this structure of $U$ and this iterative normalization, in the unshifted
-case, see e.g. [@SS11, Section 2].
+In the unshifted case, see e.g. [@SS11, Section 2] for the structure of $U$,
+and [@MS03, Section 7] for the iterative normalization.
 
 ## Estimate of the cost {#cost}
 

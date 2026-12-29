@@ -17,10 +17,12 @@ These functions are for creating random matrices. They take as input `mat`,
 already allocated with some row and column dimensions, and fill them with
 random entries with some constraints: prescribed rank, row echelon form, ...
 
-For the echelon forms, the pivot indices are chosen at random: they are the
-first `rank` entries of a random permutation of the column indices (of the row
-indices for the column echelon forms), sorted. An exception is raised if the
-specified rank is not possible.
+For a row echelon form, the first `rank` rows are nonzero, with increasing
+pivot indices, and the other rows are zero. The column echelon forms are the
+transposes of row echelon forms. The pivot indices are chosen at random: they
+are the first `rank` entries of a random permutation of the column indices (of
+the row indices for the column echelon forms), sorted. An exception is raised
+if the specified rank is not possible.
 
 ::: function
 void nmod_mat_randrank_dense(nmod_mat_t mat, flint_rand_t state, slong rank)
@@ -177,10 +179,10 @@ column dimensions.
 ## Characteristic polynomial {#characteristic-polynomial}
 
 Characteristic polynomial $\det(xI - A)$ of a square matrix $A$, for a prime
-modulus, through the determinant of a smaller polynomial matrix (see
-[](nmod_poly_mat_determinant)). The `_lnz` family uses the Labahn-Neiger-Zhou
-determinant [@LNZ17], after a reduction by linear algebra; it may fail on
-non-generic matrices, and choosing another method then is left to the caller.
+modulus. The function below reduces the problem, by linear algebra, to the
+determinant of a smaller polynomial matrix of larger degree, computed by
+`nmod_poly_mat_determinant`. It may fail on non-generic matrices, and choosing
+another method then is left to the caller.
 
 ::: summary algorithms/krylov/charpoly :::
 
@@ -190,7 +192,8 @@ int _nmod_mat_charpoly_lnz_block_krylov(nmod_poly_t cp, const nmod_mat_t A, slon
 Sets `cp` to the characteristic polynomial $\det(xI - A)$ of the $n \times n$
 matrix `A`, for a prime modulus, through a block Krylov reduction followed by a
 polynomial matrix determinant. Let $k = \lceil n / \ell \rceil$, where $\ell$
-is `nlevels` first clamped to $[1, n]$.
+is `nlevels` first clamped to $[1, n]$. An exception is raised if `A` is not
+square. For $n = 0$, `cp` is 1.
 
 If $k = n$ (in particular if `nlevels <= 1`), there is no reduction, and the
 function returns 1. Otherwise, the Krylov matrix $K$ of the first $k$ unit
@@ -226,16 +229,19 @@ diagonal (with blocks larger than $k$), or companion matrices (when $k \ge 2$),
 and for any matrix with more than $k$ invariant factors. When $K$ has at least
 two nontrivial blocks of columns ($n - k > k$), the rank of the first one is
 checked before computing the next ones, which detects most structured cases at
-little cost.
+little cost. Over a small field, $K$ is often singular also for random
+matrices: measured for $n = 100$, about 70% of them for $p = 2$, 17% for $p =
+7$, 1% for $p = 101$.
 
-Cost: $n^2 (n - k)$ operations for the Krylov matrix (as $q$ products by `A` of
-$n \times k$ matrices), $(n-k)^3/3 + (n-k)^2 k + (n-k) k^2$ for the
-coefficients $z_{j,i}$ by linear system solving, and then the determinant of
-$P$. On random matrices, the latter dominates for small `nlevels` (e.g. 2 or 4)
-while it is negligible for `nlevels` around 64, which is the fastest choice in
-practice: for $n \ge 20$ and `nlevels = 64`, this is 1.1 to 4 times faster than
-FLINT's `nmod_mat_charpoly` for a 60-bit prime, and 3 to 11 times faster for a
-20-bit prime (Intel Xeon with AVX-512, dimension up to 1024).
+Cost: $n^2 (n - k)$ operations for the Krylov matrix (at most $q - 1$ products
+by `A` of $n \times k$ matrices, and one of an $n \times r$ matrix),
+$(n-k)^3/3 + (n-k)^2 k + (n-k) k^2$ for the coefficients $z_{j,i}$ by linear
+system solving, and then the determinant of $P$. On random matrices, the latter
+dominates for small `nlevels` (e.g. 2 or 4) while it is negligible for
+`nlevels` around 64, which is the fastest choice in practice: for $n \ge 20$
+and `nlevels = 64`, this is 1.1 to 4 times faster than FLINT's
+`nmod_mat_charpoly` for a 60-bit prime, and 3 to 11 times faster for a 20-bit
+prime (Intel Xeon with AVX-512, dimension up to 1024).
 :::
 :::
 
@@ -267,16 +273,19 @@ of $s$ matter.
 
 ### Krylov basis {#krylov-basis}
 
-If $V_i M^e$ is a linear combination of the rows which precede it, then so is
-$V_i M^{e+1}$ (staircase property, [@JNSV17, Lemma 7.14]). Hence the row rank
-profile of the Krylov matrix (its first $r$ linearly independent rows, $r$
-being its rank) consists of the rows $(i, e)$ with $e < \delta_i$, for some
-integers $\delta_i$ called the *minimal degrees*, with $\delta_0 + \cdots +
-\delta_{m-1} = r \le D$, provided that the degree bounds are *valid*: $\delta_i
-\le \beta_i$ for all $i$, that is, each $V_i M^{\beta_i}$ is a linear
-combination of the rows which precede it. The bounds $\beta_i = D$ are always
-valid (Cayley-Hamilton), and so is the degree of the minimal polynomial of $M$.
-These rows form the *Krylov basis*.
+Consider all the pairs $(i, e)$ with $0 \le i < m$ and $e \ge 0$. If $V_i M^e$
+is a linear combination of the rows of the pairs which precede $(i, e)$, then
+the same holds for $V_i M^{e+1}$ and $(i, e+1)$ (staircase property, [@JNSV17,
+Lemma 7.14]). Let $\delta_i$ be the smallest $e$ such that $V_i M^e$ is a
+linear combination of the rows which precede it; these integers are called the
+*minimal degrees*. The rows $(i, e)$ with $e < \delta_i$ form the *Krylov
+basis*: they are a basis of the span of all the rows, and $\delta_0 + \cdots +
+\delta_{m-1} = r \le D$, $r$ being the dimension of this span.
+
+The degree bounds are *valid* if $\delta_i \le \beta_i$ for all $i$. Then the
+Krylov matrix has rank $r$, and the Krylov basis is its row rank profile (its
+first $r$ linearly independent rows). The bounds $\beta_i = D$ are always valid
+(Cayley-Hamilton), and so is the degree of the minimal polynomial of $M$.
 
 ### Kernel {#krylov-kernel}
 
@@ -375,6 +384,11 @@ vectors $p$ of $m$ polynomials such that $p F_{*,b} = 0 \bmod f_b$ for $0 \le b
 ### Conventions {#krylov-conventions}
 
 - The modulus must be prime.
+- The outputs cannot alias the inputs.
+- All the matrices must have the same modulus (not checked). An exception is
+  raised if the dimensions of the inputs and outputs are not compatible, if the
+  number of blocks or chains is negative, or if a size is not positive. The
+  entries of `eig` are reduced modulo the modulus of `V`.
 - `shift == NULL` means the zero shift; `degrees == NULL` means $\beta_i = D$
   for all $i$. Except for the Krylov matrix functions, degree bounds larger
   than $D$ are replaced by $D$, and the bounds must be valid; the kernel
@@ -558,6 +572,9 @@ of [](nmod_poly_mat_forms#matrix-forms)). For $r = 1$, TOP with shift $s$ gives
 the priority $(s_i + e, i)$ of [](nmod_mat_extra#krylov), and POT the
 Hermite-type shift.
 
+An exception is raised if `ord` or `mord` is not one of these values. The
+modulus $p$ must be prime (not checked).
+
 Size of the integers: an exception is raised if the sum of the entries of some
 $s_i$ exceeds `WORD_MAX / 2`, and the total degrees of the input polynomials,
 if any, are assumed to be at most `WORD_MAX / 2`; then no overflow occurs.
@@ -587,7 +604,8 @@ not commute") after freeing its memory, `res` (and `Q` for the functions which
 set one) being unchanged; or it returns an output which is not specified. Which
 of the two happens is not specified either (the state can only be met on the
 rows computed speculatively, see
-[](algorithms/krylov/multivariate#non-commuting)): the exception proves that
+[](algorithms/krylov/multivariate#non-commuting), and on random matrices it is
+rare unless the field is very small): the exception proves that
 the matrices do not commute, while a normal return does not prove that they
 commute. For multiplication matrices, see `nmod_mat_mulmat_probably_commute`
 for a randomized check.
@@ -611,11 +629,12 @@ Result of the multivariate Krylov functions (see
 - `m`: number of positions;
 - `D`: dimension;
 - `rank`: size $\delta$ of the monomial basis;
-- `bexp`: exponents of the basis monomials, `rank * nvars` entries;
+- `bexp`: exponents of the basis monomials, `rank` $\times$ `nvars`, row-major:
+  the exponent of $X_k$ in $b_t$ is `bexp[t * nvars + k]`;
 - `bpos`: positions of the basis monomials, `rank` entries;
 - `B`: their rows, `rank` $\times$ `D`;
 - `nlm`: number of minimal monomials not in the basis;
-- `lexp`: their exponents, `nlm * nvars` entries;
+- `lexp`: their exponents, `nlm` $\times$ `nvars`, row-major (as `bexp`);
 - `lpos`: their positions, `nlm` entries;
 - `R`: relations, `nlm` $\times$ `rank` ($0 \times 0$ for the function
   `nmod_mat_multi_krylov_basis`).
@@ -643,7 +662,8 @@ Computes the monomial basis and the minimal monomials not in it (see
 [](nmod_mat_extra#multi-krylov)) for the `nvars` commuting $D \times D$
 matrices `M[0], ..., M[nvars-1]` and the $m \times D$ matrix `F`, for the order
 given by `ord`, `mord` and `shift`, and stores them in `res` (`R` is set to $0
-\times 0$), with the modulus of `F`. The `M[k]` must have the modulus of `F`.
+\times 0$), with the modulus of `F`. The `M[k]` must have the modulus of `F`
+(not checked).
 An exception is raised if `nvars < 1`, if a matrix `M[k]` is not $D \times D$,
 if a shift entry is negative, if a shift is given with `mord == MOD_ORD_POT`,
 or if the matrices are found not to commute (see
@@ -730,7 +750,8 @@ The fields are:
 - `nvars`: number of variables $r$;
 - `m`: number of positions;
 - `D`: dimension: number of basis monomials;
-- `exp`: exponents of the basis monomials, `D * nvars` entries;
+- `exp`: exponents of the basis monomials, `D` $\times$ `nvars`, row-major: the
+  exponent of $X_k$ in $s_t$ is `exp[t * nvars + k]`;
 - `pos`: positions of the basis monomials, `D` entries;
 - `nchains`: number of chains of each variable, `nvars` entries;
 - `sizes`: sizes of the chains of $X_k$ at `k * D` (`nchains[k]` of them);
@@ -879,7 +900,10 @@ The kernel of [](nmod_mat_extra#multi-krylov) for commuting matrices $M_0,
 and a row is multiplied by $M_k$ in $O(D)$ operations ($O(D^{3/2})$ for the
 Kronecker products). The output is that of `nmod_mat_multi_krylov_kernel` for
 the matrices $M_k$ described below, with the same orders (`ord`, `mord`,
-`shift`), the same exceptions, and the modulus of `F`, which must be prime.
+`shift`), the same exceptions, and the modulus of `F`, which must be prime (not
+checked); an exception is also raised if the dimensions or the moduli of the
+inputs do not match, or if `exps == NULL` and a block has size larger than
+one.
 
 The functions with `ideal` in their name take $m = 1$ and the row `F` given
 below: the syzygies then form an ideal of $\K[X_0, \ldots, X_{r-1}]$, whose
@@ -1011,6 +1035,8 @@ monomials outside the ideal generated by the `ngens` monomials whose exponent
 vectors are the rows of `gens` (`ngens` $\times$ `nvars`, row-major,
 nonnegative entries). Returns `-1` (and writes nothing) if this set is
 infinite, that is, if the generators do not include a power of each variable.
+An exception is raised if `nvars < 1`, if `ngens < 0` or if an exponent is
+negative.
 
 ::: details
 Cost `O(D ngens nvars^2)` operations on integers, where `D` is the number of

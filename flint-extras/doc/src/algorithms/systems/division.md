@@ -247,7 +247,9 @@ values:
 
 - `method`: 0 for the series solution with the rows of $A$ grouped by quotient
   length, 1 for one series solution for all rows, 2 for the schoolbook (if
-  `rshift` is constant; otherwise the same as 0); a negative value for the
+  `rshift` is constant; otherwise the same as 0, as well as when
+  `_nmod_poly_mat_divrem_right` computes a column reduced form of `B`); a
+  negative value for the
   default rule;
 - `rem`, for the series solution: 0 for a full product $Q B$, 1 for one low
   product at the largest column degree of $B$, 2 for one low product per group

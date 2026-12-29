@@ -11,7 +11,9 @@ Determinant algorithms for square polynomial matrices over `nmod`, for a prime
 modulus.
 
 In all functions, `det` is the output determinant and `pmat` is the input
-square matrix; `det` cannot alias an entry of `pmat`.
+square matrix; `det` cannot alias an entry of `pmat`. An exception is raised if
+`pmat` is not square, except by `nmod_poly_mat_det_iter` and
+`_nmod_poly_mat_upper_triangularize_iter`, which do not test it.
 
 ::: summary algorithms/forms/determinant :::
 
@@ -20,7 +22,8 @@ square matrix; `det` cannot alias an entry of `pmat`.
 ::: function
 slong _nmod_poly_mat_upper_triangularize_iter(nmod_poly_struct * diag, nmod_poly_mat_t mat)
 
-Mulders-Storjohann triangularization of the square matrix `mat`, in place, by
+Mulders-Storjohann triangularization [@MS03] of the square matrix `mat`, in
+place, by
 unimodular row operations (iterative triangularization via weak Popov forms of
 leading submatrices). If `mat` is nonsingular, this returns the determinant (+1
 or -1) of the transformation and swaps into `diag[i]` the `i`-th diagonal entry
@@ -66,12 +69,13 @@ int nmod_poly_mat_det_geometric(nmod_poly_t det, const nmod_poly_mat_t pmat)
 Determinant by evaluation at the points $1, r^2, r^4, \ldots$ of a geometric
 progression, computation of the determinants of the evaluated constant
 matrices, and interpolation. The number of points is $D + 1$, where $D =
-\min(|\rdeg(F)|, |\cdeg(F)|)$, with $F$ being `pmat`, is an upper bound on
-$\deg(\det(F))$. This requires a prime modulus $p$ with $p \ge 10 (D+1)$ (see
-`NMOD_POLY_CAN_USE_GEOMETRIC`): if this is not satisfied, the function returns
-0 and `det` is left unchanged; otherwise, the function returns 1. Exception: if
-`pmat` has a zero row or a zero column, `det` is set to zero and 1 is returned,
-whatever the modulus.
+\min(|\rdeg(F)|, |\cdeg(F)|)$, with $F$ being `pmat` ($|\rdeg(F)|$ and
+$|\cdeg(F)|$ being the sums of the row degrees and of the column degrees), is
+an upper bound on $\deg(\det(F))$. This requires a prime modulus $p$ with $p
+\ge 10 (D+1)$ (see `NMOD_POLY_CAN_USE_GEOMETRIC`): if this is not satisfied,
+the function returns 0 and `det` is left unchanged; otherwise, the function
+returns 1. Exception: if `pmat` has a zero row or a zero column, `det` is set
+to zero and 1 is returned, whatever the modulus.
 
 ::: details
 The evaluations are computed by chunks of points, as in
@@ -105,7 +109,8 @@ approach reusing $K$ (see `_nmod_poly_mat_row_basis_zl`). See
 [](algorithms/forms/determinant#lnz).
 
 As for the Hermite diagonal, inputs with unbalanced degrees (e.g. one row of
-much higher degree) are slow.
+much higher degree) are slow, since the kernel basis computation then treats
+the long rows through many recursive calls.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): as for
 `nmod_poly_mat_hnf_diagonal_lnz`, the conditions only involve degrees and
@@ -137,11 +142,12 @@ choice is as follows:
 - expansion by minors for $n \le 5$;
 - determinant of a constant matrix if $d = 0$;
 - zero if $F$ has a zero row or column;
-- for $d = 1$, writing $F = x A + B$: characteristic polynomial of $-A^{-1} B$
-  if $A$ is invertible, or reversed characteristic polynomial of $-B^{-1} A$ if
-  $B$ is invertible (for a characteristic matrix $x I - M$, calling a
-  characteristic polynomial function directly avoids the factorization of $A =
-  I$);
+- for $d = 1$, writing $F = x A + B$: $\det(A)$ times the characteristic
+  polynomial of $-A^{-1} B$ if $A$ is invertible, otherwise $\det(B)$ times the
+  reversed characteristic polynomial of $-B^{-1} A$ if $B$ is invertible, and
+  the algorithms below if both are singular (for a characteristic matrix $x I -
+  M$, calling a characteristic polynomial function directly avoids the
+  factorization of $A = I$);
 - otherwise, the transpose is used if it has smaller sum of row degrees, and
   then, with $D = \min(|\rdeg(F)|, |\cdeg(F)|)$:
   - evaluation / interpolation at a geometric progression for $n \le 24$ and

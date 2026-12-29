@@ -67,9 +67,9 @@ dimensions of the modified coefficient are indeed `r x c`.
 NMOD_MAT_POLY_ALIGN
 
 Alignment, in bytes, of the entry array of each coefficient: 64. A cache line
-on current hardware: with it, and since the row stride is the number of
-columns, a vector load or store of 8 words taken at an index multiple of 8
-inside a coefficient never straddles two cache lines.
+on x86 (half of one on Apple silicon): with it, and since the row stride is the
+number of columns, a vector load or store of 8 words taken at an index multiple
+of 8 inside a coefficient never straddles two cache lines.
 :::
 
 ::: function
@@ -146,7 +146,7 @@ Implementation note: the `alloc` matrix coefficients are not initialized.
 void nmod_mat_poly_set(nmod_mat_poly_t matp1, const nmod_mat_poly_t matp2)
 
 Sets `matp1` to equal `matp2`. It is assumed that these matrices have identical
-dimensions and modulus.
+dimensions and modulus. Supports aliasing.
 :::
 
 ::: function
@@ -158,7 +158,8 @@ Initialises `matp` using an already initialised modulus `mod`.
 ::: function
 void nmod_mat_poly_set_mod(nmod_mat_poly_t matp, const nmod_t mod)
 
-Set the modulus to `mod`.
+Set the modulus to `mod`. The coefficients are not modified: they must be
+reduced modulo the new modulus.
 :::
 
 ::: function
@@ -166,7 +167,8 @@ void nmod_mat_poly_realloc(nmod_mat_poly_t matp, slong alloc)
 
 Reallocates `matp` to the given length `alloc`. If the current `length` is more
 than `alloc`, the polynomial is truncated and normalised. If `alloc` is zero,
-the polynomial is cleared.
+the polynomial is set to zero and its memory is released (it can still be
+used).
 :::
 
 ::: function
@@ -323,8 +325,9 @@ of the matrix polynomial `matp`.
 ::: function
 int nmod_mat_poly_equal(const nmod_mat_poly_t A, const nmod_mat_poly_t B)
 
-Function to test whether two matrix polynomials are equal. Compare coefficient
-by coefficient up to the longer of the two lengths (missing coefficients on the
+Returns 1 if `A` and `B` have the same dimensions and the same coefficients,
+and 0 otherwise. The moduli are not compared. Compare coefficient by
+coefficient up to the longer of the two lengths (missing coefficients on the
 shorter side are implicitly zero).
 :::
 
@@ -358,14 +361,15 @@ than copied.
 void nmod_mat_poly_shift_left(nmod_mat_poly_t smatp, const nmod_mat_poly_t matp, slong n)
 
 Sets `smatp` to `matp` shifted left by `n` coeffs. Zero coefficients are
-inserted.
+inserted. Supports aliasing between `smatp` and `matp`.
 :::
 
 ::: function
 void nmod_mat_poly_permute_rows(nmod_mat_poly_t matp, const slong * perm_act, slong * perm_store)
 
 Permute rows of a matrix polynomial `matp` according to `perm_act`, and
-propagate the action on `perm_store`. That is, performs for each appropriate
+propagate the action on `perm_store`; `perm_store` may be `NULL` if this is not
+wanted. That is, performs for each appropriate
 index `i`, the operations
 
 - `perm_store[i] <- perm_store[perm_act[i]]`
@@ -421,7 +425,9 @@ already be initialized with dimensions `mat1->r x mat2->c`.
 ::: function
 void nmod_mat_poly_evaluate_nmod(nmod_mat_t eval, const nmod_mat_poly_t matp, ulong pt)
 
-Evaluate the matrix polynomial at a point in `nmod`.
+Sets `eval` to the evaluation of the matrix polynomial `matp` at the point `pt`
+in `nmod`. The output `eval` must already be initialized with dimensions
+`matp->r x matp->c`.
 :::
 
 ## Set from constant matrix and polynomial matrix {#set-from}
@@ -459,15 +465,16 @@ initialized with the same modulus and dimensions as `cmat`.
 void nmod_mat_poly_set_trunc_from_poly_mat(nmod_mat_poly_t matp, const nmod_poly_mat_t pmat, slong order)
 
 Set from the matrix with polynomial entries `pmat`, truncated at the specified
-`order` (a nonnegative integer).
+`order` (a nonnegative integer). This assumes `matp` is already initialized
+with the same modulus and dimensions as `pmat`.
 
 ::: details
 This conversion is a transposition: writing $n = rc$ for the number of matrix
 entries, the input is an $n \times \mathit{order}$ array stored by rows (one
 contiguous coefficient array per polynomial entry) and the output is an
 $\mathit{order} \times n$ array stored by rows (one contiguous entry array per
-coefficient). It is performed by blocks, so that every cache line touched is
-read, respectively written, in full.
+coefficient). It is performed by blocks, so that several consecutive words of
+each cache line are read, respectively written, at each visit.
 
 The naive element-by-element loop uses 8 bytes of each cache line it touches on
 one of the two sides before moving on, so as soon as that side stops fitting in
@@ -492,7 +499,8 @@ words, a plain loop is used.
 ::: function
 void nmod_mat_poly_set_from_poly_mat(nmod_mat_poly_t matp, const nmod_poly_mat_t pmat)
 
-Set from the matrix with polynomial entries `pmat`.
+Set from the matrix with polynomial entries `pmat`. This assumes `matp` is
+already initialized with the same modulus and dimensions as `pmat`.
 :::
 
 ## M-Basis algorithm (uniform approximant order) {#mbasis}
@@ -506,8 +514,10 @@ integer `orders = (order,...,order)`. They iterate from 1 to `order`, computing
 at each step a basis at order 1 and using it to update the output `appbas`: see
 [](algorithms/bases/mbasis).
 
-At the end of the computation, the vector `shift` contains the shifted row
-degree of `appbas`, for the input shift.
+The output `appbas` must be initialized with dimensions $m \times m$, for
+`matp` of size $m \times n$. At the end of the computation, the vector `shift`,
+which cannot be `NULL`, contains the shifted row degree of `appbas`, for the
+input shift.
 
 The order is nonnegative (checked with `FLINT_ASSERT`). For order 0, as when
 `matp` is zero modulo `x^order`, the output is the identity and `shift` is
@@ -532,7 +542,8 @@ Complexity: `matp` is $m \times n$.
 - `order` calls to constant nullspace with dimension $m \times n$, each one
   gives a constant matrix $K$ which is generically $(m-n) \times m$ (may have
   more rows in exceptional cases);
-- `order` products $(X\,\mathrm{Id} + K) \cdot \mathtt{appbas}$ to update the
+- `order` products by `appbas` of the $m \times m$ matrix formed by the rows of
+  $K$ and by $X$ times the unit vectors of the pivot rows, to update the
   approximant basis;
 - `order` computations of "coefficient $k$ of
   $\mathtt{appbas} \cdot \mathtt{matp}$" to find residuals.
@@ -566,10 +577,11 @@ Complexity: `matp` is $m \times n$.
 
 - `order` calls to constant nullspace with dimension $m \times n$, each one
   gives a constant matrix $K$ which is generically $(m-n) \times m$;
-- `order` products $(X\,\mathrm{Id} + K) \cdot \mathtt{appbas}$ to update the
+- `order` products by `appbas` of the $m \times m$ matrix formed by the rows of
+  $K$ and by $X$ times the unit vectors of the pivot rows, to update the
   approximant basis;
-- $\mathit{order}-1$ products $(X\,\mathrm{Id} + K) \cdot$ (matrix of degree
-  less than $\mathit{order}-\mathit{ord}$) to update the residual, for
+- $\mathit{order}-1$ products of the same matrix by a matrix of degree less
+  than $\mathit{order}-\mathit{ord}$, to update the residual, for
   $\mathit{ord} = 1, \ldots, \mathit{order}-1$.
 
 Assuming cubic matrix multiplication over the field, and since $K$ is the
@@ -598,22 +610,23 @@ and $m \ge 3$, and `nmod_mat_poly_mbasis_resupdate` otherwise; see
 ## M-IntBasis algorithm (uniform number of interpolation points) {#mintbasis}
 
 The functions here compute a `shift`-minimal ordered weak Popov interpolant
-basis for `(E,pts)`: for $E = (E_1,\ldots,E_d)$ in $\K^{m \times n}$ and points
-$\mathit{pts} = (\mathit{pts}_1,\ldots,\mathit{pts}_d)$ in $\K$, this is a
-basis of
+basis for `(E,pts)`: for $E = (E_0,\ldots,E_{d-1})$ in $\K^{m \times n}$ and
+points $\mathit{pts} = (\mathit{pts}_0,\ldots,\mathit{pts}_{d-1})$ in $\K$,
+this is a basis of
 
 $$ \{ p \in \K[x]^{1 \times m} \mid
-      p(\mathit{pts}_k) E_k = 0 \text{ for } 1 \le k \le d \}. $$
+      p(\mathit{pts}_k) E_k = 0 \text{ for } 0 \le k < d \}. $$
 
 This is the point-evaluation analogue of `mbasis` (see
 [](nmod_mat_poly#mbasis)): the same iterative construction, with "coefficient
 of $PF$" (order truncation) replaced by "evaluation $P(\mathit{pts}_k) E_k$"
 (interpolation). See [](algorithms/bases/interpolant).
 
-There is no assumption that the points are pairwise distinct, even though, for
-now, applications of the non-distinct case are not included in PML.
+No assumption is made on the points: they may be repeated, possibly with
+different matrices.
 
-- The length of `pts` is at least `d`.
+- The length of `pts` is at least `d`, and the points must be reduced modulo
+  the modulus.
 - `E` is a plain, flat array of `nmod_mat_struct` (`nmod_mat_struct *`), a
   container for a sequence of `d` constant matrices; its length is also at
   least `d`.
@@ -621,8 +634,9 @@ now, applications of the non-distinct case are not included in PML.
   than being read off from `pts` or `E`: `d <= (actual length of pts)` and
   `d <= (actual length of E)`.
 
-At the end of the computation, the vector `shift` contains the shifted row
-degree of `intbas`, for the input shift.
+The output `intbas` must be initialized with dimensions $m \times m$. At the
+end of the computation, the vector `shift`, which cannot be `NULL`, contains
+the shifted row degree of `intbas`, for the input shift.
 
 The number of points `d` is nonnegative (checked with `FLINT_ASSERT`). For
 `d = 0` the output is the identity, `shift` is unchanged, and `pts` and `E` are
@@ -655,14 +669,15 @@ Complexity: `E` is $d$ points $m \times n$,
 - $d$ calls to constant nullspace with dimension $m \times n$, each one gives a
   constant matrix $K$ which is generically $(m-n) \times m$ (may have more rows
   in exceptional cases);
-- $d$ products `((X-pts[k]) Id + K) * intbas` to update the interpolant basis
-  (note the `(X-pts[k])` recentering, not plain `X` as in the degree-bump of
-  `mbasis`: interpolant validity at a new point has no order-truncation-style
-  absorbing property, so the degree-1 correction cannot be chosen freely the
-  way that of `mbasis` can); the part `K * intbas` is one matrix product per
-  iteration, of the nullspace (without its identity part) by the pivot rows of
-  `intbas`, with all their coefficients (scalar times row operations instead
-  when the rank of the residual is small);
+- $d$ products by `intbas` of the $m \times m$ matrix formed by the rows of $K$
+  and by `X-pts[k]` times the unit vectors of the pivot rows, to update the
+  interpolant basis (note the `(X-pts[k])` recentering, not plain `X` as in the
+  degree-bump of `mbasis`: interpolant validity at a new point has no
+  order-truncation-style absorbing property, so the degree-1 correction cannot
+  be chosen freely the way that of `mbasis` can); the part `K * intbas` is one
+  matrix product per iteration, of the nullspace (without its identity part) by
+  the pivot rows of `intbas`, with all their coefficients (scalar times row
+  operations instead when the rank of the residual is small);
 - $d$ evaluations of `intbas` at `pts[k]` plus $d$ products
   `intbas(pts[k])*E_k` to find residuals.
 

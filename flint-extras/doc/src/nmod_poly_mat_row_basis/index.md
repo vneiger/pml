@@ -48,7 +48,7 @@ Computes a row basis `rbas` of `pmat` (see [](#conventions)), and if `lfac` is
 not `NULL`, the corresponding left factor. This is the general interface.
 
 The computed row basis is not necessarily reduced: the full row rank case
-returns `pmat`, and the Zhou-Labahn approach often returns a non-reduced basis.
+returns `pmat`, and the Zhou-Labahn approach may return a non-reduced basis.
 In particular, `nmod_poly_mat_row_basis_left_factor` may not apply to it: the
 left factor should be obtained through `lfac`.
 
@@ -174,10 +174,9 @@ in its row-wise / transposed version. See
 The row degree of the computed row basis is bounded entrywise by the
 nonnegative tuple $t = -\cdeg_{-s}(C)$, where $C$ is the left factor; once
 sorted increasingly, $t$ is bounded entrywise by the $r$ largest entries of $s$
-(sorted increasingly). However, this row basis is often not reduced (about two
-thirds of the tested random inputs with more rows than columns), so that
-`nmod_poly_mat_row_basis_left_factor` may not apply to it: the left factor
-should be obtained through `lfac`.
+(sorted increasingly). However, this row basis is not always reduced, in
+particular over small fields, so that `nmod_poly_mat_row_basis_left_factor` may
+not apply to it: the left factor should be obtained through `lfac`.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): these are
 the conditions of `_nmod_poly_mat_row_basis_zl` with the shift `rdeg(pmat)`,
@@ -211,8 +210,8 @@ most $n$ + `bsize` rows, and the row bases have degree at most `deg(pmat)`).
 int _nmod_poly_mat_row_basis_certify_unimodular(const nmod_poly_mat_t pmat, const slong * shift, slong sum_t)
 
 Unimodularity certificate for row bases. Let `pmat` ($m \times n$) have full
-column rank (assumed, not checked; in particular $m \ge n$), let `shift` be
-such that `shift[i] >= deg(pmat[i,:])` for all `i`, and let `sum_t` be the sum
+column rank (assumed, not checked; in particular $m \ge n$), let `shift` be any
+shift of length $m$, and let `sum_t` be the sum
 of the `shift`-row degree of a `shift`-reduced left kernel basis of `pmat`.
 Then, by Plücker duality between this kernel basis and the left factor of
 `pmat`, for any row basis `R` of `pmat`, `deg(det(R)) = w + |shift| - sum_t`
@@ -250,7 +249,9 @@ with zero rows given degree 0), and optionally a precomputed kernel basis: if
 left kernel basis of `pmat` (for example, a `shift`-ordered weak Popov one),
 and `ker_rdeg` must be its `shift`-row degree; if `ker` is `NULL`, then
 `ker_rdeg` and `nullity` are ignored and this kernel basis is computed by
-`nmod_poly_mat_kernel_zls_approx`.
+`nmod_poly_mat_kernel_zls_approx`. If `check_unimodular` is nonzero, step 2 of
+the algorithm is done, otherwise it is skipped. The conditions on `ker` and
+`ker_rdeg` are not checked.
 
 ::: details
 The algorithm is described in [](algorithms/bases/row-basis#zhou-labahn); its

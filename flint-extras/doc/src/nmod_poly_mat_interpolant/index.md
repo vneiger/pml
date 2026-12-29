@@ -17,22 +17,17 @@ functions below must include `pml/nmod_poly_mat_interpolant.h`.
 
 ## Definition {#definition}
 
-Consider:
-
-- an $m \times n$ matrix of univariate polynomials, given as $d$ matrices
-  $E = (E_1,\ldots,E_d)$ in $\K^{m \times n}$ (the coefficients of $E$ at $d$
-  specific points $\mathrm{pts} = (\mathrm{pts}_1,\ldots,\mathrm{pts}_d)$, not
-  the coefficients of a polynomial matrix in the usual monomial basis),
-- the points $\mathrm{pts}$ themselves.
-
-There is no assumption such as pairwise distinct points even though, for now,
-applications of the non-distinct case are not included in PML.
+Consider $d$ matrices $E = (E_0,\ldots,E_{d-1})$ in $\K^{m \times n}$ and $d$
+points $\mathrm{pts} = (\mathrm{pts}_0,\ldots,\mathrm{pts}_{d-1})$ in $\K$;
+typically, $E_k = F(\mathrm{pts}_k)$ for some $m \times n$ polynomial matrix
+$F$. No assumption is made on the points: they may be repeated, possibly with
+different matrices.
 
 Then an *interpolant basis* for $(E,\mathrm{pts})$ is a matrix over the
 univariate polynomials whose rows form a basis for the following module:
 
 $$ \{ p \in \K[X]^{1 \times m} \mid p(\mathrm{pts}_k) E_k = 0
-      \text{ for } 1 \le k \le d \}. $$
+      \text{ for } 0 \le k < d \}. $$
 
 Note that such a matrix is square, $m \times m$, and nonsingular.
 
@@ -41,9 +36,10 @@ This is the point-evaluation analogue of an approximant basis (see
 truncation) with "evaluation $P(\mathrm{pts}_k) E_k$" (interpolation) in the
 same definition recovers interpolant bases from approximant bases, and the same
 iterative/divide-and-conquer algorithmic scheme applies to both
-[@HNS19, Section 3.2]. When the points are pairwise distinct,
-$I_{\mathrm{pts}}(F(\mathrm{pts}_1),\ldots,F(\mathrm{pts}_d))$ coincides with
-the approximant module $A_M(F)$ for $M = \prod_k (X - \mathrm{pts}_k)$.
+[@HNS19, Section 3.2]. When the points are pairwise distinct and $E_k =
+F(\mathrm{pts}_k)$ for a polynomial matrix $F$, this module is the set of the
+vectors $p$ such that $p F = 0 \bmod M$, for $M = \prod_k (X -
+\mathrm{pts}_k)$.
 
 **Shifted minimal interpolant basis.** Starting from the definition of an
 interpolant basis, consider further a degree shift $s$ (a list of $m$
@@ -60,9 +56,11 @@ interpolant bases (the basis elements are the rows of the output matrix).
 
 Most functions below use the following parameters:
 
-- `intbas` (output): the output interpolant basis (cannot alias `E`);
-- `pts` (input): the `d` interpolation points; the length of `pts` is at least
-  `d`;
+- `intbas` (output): the output interpolant basis (cannot alias `E`),
+  initialized with dimensions $m \times m$ where the matrices $E_k$ are all $m
+  \times n$, and with the same modulus;
+- `pts` (input): the `d` interpolation points, reduced modulo the modulus; the
+  length of `pts` is at least `d`;
 - `E` (input): a plain, flat array of `nmod_mat_struct` (`nmod_mat_struct *`),
   a container for a sequence of constant matrices (the coefficients of $E$ at
   the points `pts`, not in the monomial basis); its length is also at least
@@ -72,7 +70,7 @@ Most functions below use the following parameters:
   `d <= (actual length of E)`;
 - `shift` (input and output): in input, the shift; in output, the shifted row
   degree of `intbas` (list of integers, length must be the number of rows of
-  `E`).
+  the matrices $E_k$; it cannot be `NULL`).
 
 `pts` and `E` may be longer than `d`, extra data is ignored by convention.
 
@@ -100,12 +98,12 @@ ordered weak Popov form. This is the counterpart for points of
 otherwise, in particular if the dimensions of `intbas` are not the right ones.
 
 - `intbas`: interpolant basis.
-- `pts`: the `d` interpolation points.
+- `pts`: the `d` interpolation points, reduced modulo the modulus.
 - `E`: the input sequence, representing `d` constant matrices (see
   [](#conventions)).
 - `d`: number of points to actually consider, such that
   `d <= (actual length of pts)` and `d <= (actual length of E)`.
-- `shift`: shift.
+- `shift`: shift, or `NULL` for the zero shift.
 - `orient`: indicates the definition of pivots; it must be `ROW_LOWER` or
   `ROW_UPPER` (an exception is thrown otherwise).
 
@@ -169,7 +167,8 @@ algorithm PM-IntBasis (see [](#pmintbasis)).
 
 ::: details
 Falls back to `nmod_poly_mat_mintbasis` for few points: a threshold depending
-on the dimensions, see [](algorithms/bases/interpolant#base-case).
+on the dimensions, the modulus and the machine, see
+[](algorithms/bases/interpolant#base-case).
 
 **Residual.** With `P1` the first basis, for the first `d1` points, and
 `d2 = d - d1`, the residual here is `d2` evaluate-then-multiply operations,
@@ -182,14 +181,14 @@ per point.
 
 **Krylov leaves.** As in `pmbasis` (see [](nmod_poly_mat_approximant#pmbasis)),
 at each node of the recursion, with `E_k` of size $m \times n$ and $d$ points
-at this node, if $n < m$ and $n d \le c m / n^{1/3}$, the basis of this node is
-computed directly by `nmod_poly_mat_interpolant_basis_krylov`, on the
-$m \times nd$ matrix `[E_0 | ... | E_{d-1}]` with each point repeated $n$
-times. The output is then `shift`-Popov if such a leaf is used at the top of
-the recursion, and `shift`-ordered weak Popov (with the same `shift`-row
-degree) in any case. This also holds for the functions in
-[](#pmintbasis-geometric). The value of $c$ is given in
-[](algorithms/bases/interpolant#krylov-leaves).
+at this node, if $n < m$ and $n d \le c m / n^{1/3}$ (for the same constant $c$
+depending on $m$ as in `pmbasis`), the basis of this node is computed directly
+by `nmod_poly_mat_interpolant_basis_krylov`, on the $m \times nd$ matrix `[E_0
+| ... | E_{d-1}]` with each point repeated $n$ times. The output is then
+`shift`-Popov if such a leaf is used at the top of the recursion, and
+`shift`-ordered weak Popov (with the same `shift`-row degree) in any case. This
+also holds for the functions in [](#pmintbasis-geometric). The value of $c$ is
+given in [](algorithms/bases/interpolant#krylov-leaves).
 :::
 :::
 
@@ -200,8 +199,9 @@ specialized to geometric points $\mathrm{pts}_k = r^{2k}$ ($r$ is a field
 element; its order governs whether the points are distinct, see the functions
 below) via FLINT's Bostan-Schost fast geometric-progression
 evaluate/interpolate machinery (`nmod_geometric_progression_t`, in
-`nmod_poly.h`). One such structure is built once, at the top of the whole
-recursion, and reused (at varying, always-shorter requested lengths). Two other
+`nmod_poly.h`). To evaluate the first basis at the points of the second half,
+one such structure is built once, at the top of the whole recursion, and reused
+(at varying, always-shorter requested lengths). Two other
 ways to compute the residual of a node are preferred when they are faster (the
 rules are in [](algorithms/bases/interpolant#geometric-choice)):
 
@@ -223,7 +223,9 @@ Computes a `shift`-ordered weak Popov interpolant basis for `(E,r,d)`, where
 (`E_k` stored as the entry `E[k]`, see [](#conventions)), using the algorithm
 PM-IntBasis specialized to geometric points (see [](#pmintbasis-geometric)).
 
-Any nonzero `r` is accepted, even over a small field. If `pts` is non-null it
+Any nonzero `r` (reduced modulo the modulus) is accepted, even over a small
+field. An exception is thrown for `r = 0`, unless `d = 0` or the matrices `E_k`
+have no column. If `pts` is non-null it
 is filled with the `d` points actually used ($r^{2k}$ in `pts[k]`).
 
 ::: details
@@ -257,7 +259,7 @@ What is needed is $\rho = r^2$ of order at least $d$, giving $d$ distinct
 points; since $\operatorname{ord}(r^2)$ is $\operatorname{ord}(r)$ divided by
 $\gcd(2,\operatorname{ord}(r))$, i.e. at worst halved, an $r$ of order at least
 $2d-1$ suffices. Such an $r$ is obtained from `nmod_find_root`, called with
-$2d$ and documented to return an element of order at least $2d$. This is
+$2d$ and documented to return an element of order larger than $2d$. This is
 cheaper than a genuine primitive root, since unlike `n_primitive_root_prime` it
 needs no factoring of $p-1$.
 
@@ -305,19 +307,21 @@ The input of `nmod_poly_mat_pmintbasis`, `d` matrices `E_k` of size
 $m \times n$ at the points `pts_k`, is the matrix `V = [E_0 | ... | E_{d-1}]`
 with each point repeated $n$ times.
 
-- `P` (output): interpolant basis, initialized with dimensions $m \times m$.
+- `P` (output): interpolant basis, initialized with dimensions $m \times m$ (an
+  exception is thrown otherwise).
 - `rdeg` (output): the `shift`-row degree of `P` (length $m$), or `NULL`; it
   may alias `shift`.
 - `V` (input): the $m \times D$ matrix of values.
-- `pts` (input): the $D$ points, one per column of `V`.
+- `pts` (input): the $D$ points, one per column of `V`, reduced modulo the
+  modulus.
 - `shift` (input): input shift (length $m$), or `NULL` for the zero shift.
 - `form` (input): required form for the output basis (see `poly_mat_form_t`),
-  at most `POPOV`.
+  at most `POPOV` (an exception is thrown otherwise).
 
 ::: details
 The columns of $V$ are sorted by point, and the algorithm is a divide and
 conquer on $D$ (see [](algorithms/bases/interpolant#general)), with $d$ the
-number of distinct points and $n$ the largest number of columns at one point:
+number of distinct points:
 
 - when every point has the same number of columns, `nmod_poly_mat_pmintbasis`
   (with its Krylov leaves, see [](algorithms/bases/interpolant#krylov-leaves));
@@ -361,8 +365,9 @@ for each column $b$ of the $m \times D$ matrix $V$, by linear algebra on the
 Krylov matrix of $V$ with respect to the $D \times D$ diagonal matrix
 $\diag(\mathrm{pts})$.
 
-The output `P` must be initialized with dimensions $m \times m$;
-`shift == NULL` means the zero shift; the modulus must be prime.
+The output `P` must be initialized with dimensions $m \times m$ (an exception
+is thrown otherwise); `shift == NULL` means the zero shift; the modulus must be
+prime.
 
 ::: details
 See [](nmod_mat_extra#krylov) for Krylov matrices, and

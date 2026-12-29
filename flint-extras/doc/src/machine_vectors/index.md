@@ -45,13 +45,15 @@ Returns $a + b \bmod n$, assuming $a, b$ reduced modulo $n$. Defined when
 ::: function
 vec4d vec4d_load_unaligned_nn_ptr(nn_ptr a)
 
-Loads a `vec4n` from `a` and converts it to `double`.
+Loads a `vec4n` from `a` and converts it to `double`; the entries must be less
+than $2^{52}$.
 :::
 
 ::: function
 void vec4d_store_unaligned_nn_ptr(nn_ptr dest, vec4d a)
 
-Converts a `vec4d` to `vec4n` and stores it.
+Converts a `vec4d` to `vec4n` and stores it; the entries must be integers in
+$[0, 2^{52})$.
 :::
 
 ## AVX-only additions {#avx}

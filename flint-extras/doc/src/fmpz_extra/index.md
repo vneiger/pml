@@ -23,6 +23,10 @@ Comparison of `fmpz_multimod_CRT_*` with `fmpz_comb_*` and `fmpz_multi_*_ui` on
 - 1.05 to 2.2 times faster for the reduction, except in 3 cases, where PML is
   1.05 to 1.2 times faster.
 
+This was measured when the leaves of the subproduct trees could have up to 399
+primes; with at most 200 primes, as now, the Chinese remaindering of PML is up
+to 1.5 times faster for 201 to 599 primes.
+
 ::: summary algorithms/low-level/multimodular :::
 
 ## Multimodular reduction, naive algorithms {#multimod-naive}
@@ -41,8 +45,7 @@ moduli). The fields are:
 - `num_limbs`: number of limbs of `prod`;
 - `powers_of_two`: `powers_of_two[i]` contains powers of two modulo
   `primes[i]`;
-- `small_moduli`: whether all primes are less than $2^{30}$;
-- `prime_bit_length`: not used.
+- `small_moduli`: whether all primes are less than $2^{30}$.
 :::
 
 ::: function
@@ -83,7 +86,7 @@ The fields are:
 - `inverses`: $1 / \prod_{j \ne i}$ `primes[j]` modulo `primes[i]`;
 - `coefficients`: `coefficients[i][j]` = `i`-th limb of $\prod_{k \ne j}$
   `primes[k]`;
-- `temp`: temporary space for reconstruction (not used);
+
 - `mod`: `mod[i]` = $\Z/$`primes[i]`$\Z$;
 - `num_primes`: number of primes;
 - `num_limbs`: number of limbs of `prod`.
@@ -92,7 +95,9 @@ The fields are:
 ::: function
 void fmpz_CRT_naive_init(fmpz_CRT_naive_t mmod, nn_srcptr primes, ulong num_primes)
 
-Prepares the vectors of coefficients and inverses.
+Prepares the vectors of coefficients and inverses. The moduli must be nonzero
+and pairwise coprime (not necessarily prime), and there must be at least one.
+An exception is raised if they are not pairwise coprime.
 :::
 
 ::: function
@@ -104,13 +109,16 @@ Clears all memory.
 ::: function
 void fmpz_CRT_naive_combine(fmpz_t A, nn_srcptr m, const fmpz_CRT_naive_t mCRT)
 
-Computes `A = sum_i m[i] * prod_{j != i} primes[j]`.
+Computes `A = sum_i m[i] * prod_{j != i} primes[j]`. Each `m[i]` must have at
+most `mCRT->prime_bit_length` bits. The result is not reduced modulo the
+product of the primes.
 :::
 
 ::: function
 void fmpz_CRT_naive_CRT(fmpz_t A, nn_srcptr m, const fmpz_CRT_naive_t mCRT)
 
-Computes `A` such that `A mod primes[j] = m[j]` for all `j`.
+Computes `A` such that `A mod primes[j] = m[j]` for all `j`, with $0 \le A$
+less than the product of the primes; `m[j]` must be reduced modulo `primes[j]`.
 
 ::: details
 See [](algorithms/low-level/multimodular#crt-naive).
@@ -122,9 +130,9 @@ See [](algorithms/low-level/multimodular#crt-naive).
 ::: macro
 MULTIMOD_CRT_LEAF_SIZE
 
-Threshold for the size of the leaves in `fmpz_multimod_CRT_init`, which is
-`200`. With fewer than 400 primes, there is a single leaf: only the naive
-algorithms are used.
+Maximum number of primes in a leaf in `fmpz_multimod_CRT_init`, which is `200`.
+With at most 200 primes, there is a single leaf: only the naive algorithms are
+used.
 :::
 
 ::: type
@@ -148,8 +156,10 @@ naive algorithms, word-size moduli). The fields are:
 ::: function
 void fmpz_multimod_CRT_init(fmpz_multimod_CRT_t mmod, nn_srcptr primes, ulong num_primes)
 
-Prepares the vectors of coefficients and inverses, for the `num_primes` moduli
-given in `primes`, `num_primes >= 1`.
+Prepares the leaves and the trees for the `num_primes` moduli given in
+`primes`. The moduli must be nonzero and pairwise coprime (not necessarily
+prime), and there must be at least one. An exception is raised if they are not
+pairwise coprime.
 :::
 
 ::: function
@@ -161,13 +171,15 @@ Clears all memory used by `mmod`.
 ::: function
 void fmpz_multimod_CRT_reduce(ulong * out, const fmpz_t A, const fmpz_multimod_CRT_t mmod)
 
-Computes `out[i] = A mod primes[i]` for all `i`.
+Computes `out[i] = A mod primes[i]` for all `i`, `primes` being those given to
+`fmpz_multimod_CRT_init`.
 :::
 
 ::: function
 void fmpz_multimod_CRT_CRT(fmpz_t A, nn_srcptr m, const fmpz_multimod_CRT_t mmod)
 
-Computes `A` such that `A mod primes[j] = m[j]` for all `j`.
+Computes `A` such that `A mod primes[j] = m[j]` for all `j`, with $0 \le A$
+less than the product of the primes; `m[j]` must be reduced modulo `primes[j]`.
 
 ::: details
 See [](algorithms/low-level/multimodular#tree).
@@ -181,5 +193,6 @@ void fmpz_multi_CRT_combine(fmpz_t output, const fmpz_multi_CRT_t P, fmpz * inpu
 Helper function. Similar to FLINT's `fmpz_multi_CRT_precomp`, except that we do
 not multiply by cofactors at the leaves. The result is still reduced modulo the
 product of moduli (except by `fmpz_multi_CRT_combine` when there is a single
-modulus, in which case `output` is a copy of the input).
+modulus, in which case `output` is a copy of the input). `outputs` must have
+length `P->localsize`, with initialized entries.
 :::

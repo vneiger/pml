@@ -44,7 +44,8 @@ see [](nmod_poly_mat_forms#matrix-forms)), which is unique, of the module of
 vectors $p$ of $m$ polynomials such that
 $V_0 p_0(M) + \cdots + V_{m-1} p_{m-1}(M) = 0$, where $V$ is $m \times D$ and
 $M$ is $D \times D$ (see [](nmod_mat_extra#krylov)). The output `P` must be
-initialized with dimensions $m \times m$. Returns 1, or 0 if the degree bounds
+initialized with dimensions $m \times m$ (an exception is thrown otherwise).
+Returns 1, or 0 if the degree bounds
 `degrees` are found not to be valid (`P` is then undefined). The other
 arguments and the conditions on them are as in `nmod_mat_krylov_kernel`, which
 gives the same basis in compact form.
@@ -99,7 +100,8 @@ Computes a `shift`-ordered weak Popov basis `P` of this module, or the
 `WEAK_POPOV`, `ORD_WEAK_POPOV`, the basis is `shift`-ordered weak Popov, which
 implies these forms. Rows, `ROW_LOWER` pivots.
 
-- `P` (output): basis, initialized with dimensions $m \times m$.
+- `P` (output): basis, initialized with dimensions $m \times m$ (an exception
+  is thrown otherwise); it cannot alias `F`.
 - `rdeg` (output): the `shift`-row degree of `P` (length $m$), or `NULL`; it
   may alias `shift`.
 - `F` (input): input polynomial matrix, $m \times n$.
@@ -107,7 +109,7 @@ implies these forms. Rows, `ROW_LOWER` pivots.
   zero).
 - `shift` (input): input shift (length $m$), or `NULL` for the zero shift.
 - `form` (input): required form for the output basis (see `poly_mat_form_t`),
-  at most `POPOV`.
+  at most `POPOV` (an exception is thrown otherwise).
 
 The modulus of the coefficients must be prime.
 
@@ -122,16 +124,16 @@ degree of $f_j$ and $D$ their sum:
   columns, basis $P_2$ for this residual and the shift $\rdeg(P_1)$, product
   $P_2 P_1$. The columns are taken by increasing degree of the modulus, except
   for moduli forming a divisibility chain: with a shift of amplitude at least
-  the degree of the moduli concerned (Hermite type), by decreasing degree; and
-  if $n > m$, the $m$ largest moduli first: if the pivot degrees of their basis
-  add up to the sum of their degrees, which holds for generic $F$, this is the
-  basis for all the columns;
-- a node with $n < m$ columns, moduli of total degree $D$ and $m_z$ nonzero
+  the sum of the degrees of the $\min(m, n)$ largest moduli (Hermite type), by
+  decreasing degree; and if $n > m$, the $m$ largest moduli first: if the pivot
+  degrees of their basis add up to the sum of their degrees, which holds for
+  generic $F$, this is the basis for all the columns;
+- a node with $n < m$ columns, moduli of total degree $D'$ and $m_z$ nonzero
   rows of $F$, the shift having amplitude $a$ on these rows, is solved by
-  `nmod_poly_mat_congruence_basis_krylov` if $D \le c m_z$, with $c = 32$ if
-  $a \ge D$ (Hermite type), $c = 10$ if $2 D \le a m_z < m_z D$ (spread shift,
-  such as $(0, 1, \ldots, m-1)$ for large $m$) and the modulus has at most 52
-  bits with AVX-512 IFMA, 32 bits otherwise (the sizes where FLINT's
+  `nmod_poly_mat_congruence_basis_krylov` if $D' \le c m_z$, with $c = 32$ if
+  $a \ge D'$ (Hermite type), $c = 10$ if $2 D' \le a m_z < m_z D'$ (spread
+  shift, such as $(0, 1, \ldots, m-1)$ for large $m$) and the modulus has at
+  most 52 bits with AVX-512 IFMA, 32 bits otherwise (the sizes where FLINT's
   `nmod_mat_mul` has its fast kernel), $c = 6$ otherwise (these are the default
   values);
 - a node with one column is solved through an approximant basis of

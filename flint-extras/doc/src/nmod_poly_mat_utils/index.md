@@ -17,7 +17,7 @@ void _nmod_poly_mat_window_resize_columns(nmod_poly_mat_t window, slong c)
 The input `window` is some window `(r1,c1,r2,c2)` of some polynomial matrix
 `mat`. This function changes it into the window `(r1,c1,r2,c2+c)` of the same
 `mat`. The provided `c` can be positive or negative and must be such that the
-latter window is a valid window of `mat`: `0 <= c2+c <= mat->c`.
+latter window is a valid window of `mat`: `c1 <= c2+c <= mat->c`.
 :::
 
 ## Unimodular matrices {#unimodular}
@@ -44,6 +44,11 @@ int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_ran
 Same as `nmod_poly_mat_is_unimodular`, with a randomized test via evaluation
 (not reliable for small fields).
 
+The randomized test returns 0 only if `pmat` is not unimodular. If `pmat` is
+not unimodular, it returns 1 with probability at most $(d-1)/(p-1)$, where $p$
+is the modulus and $d \ge 1$ the degree of the determinant (never if the
+determinant is zero).
+
 ::: details
 Two random distinct points are picked, and the determinants of the evaluations
 of `pmat` at these points are computed. The function returns 1 if they are
@@ -64,7 +69,8 @@ rank.
 These functions return this rank at a point, which is a cheap lower bound on
 the rank of `pmat` (and is equal to it with high probability for a random point
 in a large field). The evaluation at $0$ only reads the constant coefficients,
-and the evaluation at an arbitrary point costs one Horner evaluation per entry;
+and the evaluation at an arbitrary point costs one polynomial evaluation per
+entry;
 then the rank of the $m \times n$ constant matrix is computed. The point $0$ is
 frequently special, e.g. approximant bases are rank deficient at $0$ (note that
 similarly, $1$ is frequently special: interpolant bases at geometric
@@ -77,9 +83,11 @@ involved).
 NMOD_POLY_MAT_SOME_POINT
 
 Fixed evaluation point used by `nmod_poly_mat_rank_at_some_point`, reduced
-modulo the modulus. This is the 64-bit golden ratio constant
-`UWORD(0x9e3779b97f4a7c15)` (the integer part of $2^{64} / \phi$, also used in
-multiplicative hashing); it is only meant to be an arbitrary-looking point.
+modulo the modulus. This is `UWORD(0x9e3779b97f4a7943)`, the largest prime $c$
+below the 64-bit golden ratio constant (the integer part of $2^{64} / \phi$)
+such that $(c-1)/2$ is also prime. Thus, for a prime modulus, it is $0$ only
+modulo $c$, and $1$ only modulo $2$ and $(c-1)/2$; otherwise it is only meant
+to be an arbitrary-looking point.
 :::
 
 ::: function
@@ -257,6 +265,10 @@ Permute rows of a polynomial matrix `mat` according to `perm_act`, and
 propagate the action on `perm_store`. Namely, performs for each appropriate
 index `i`, the operations `perm_store[i] <- perm_store[perm_act[i]]` and
 `rows[i] <- rows[perm_act[i]]`.
+
+`perm_act` must be a permutation of `0,...,mat->r-1`. `perm_store` can be
+`NULL`, in which case it is ignored; otherwise it must have length `mat->r` and
+cannot alias `perm_act`.
 :::
 
 ::: function
@@ -266,6 +278,10 @@ Permute columns of a polynomial matrix `mat` according to `perm_act`, and
 propagate the action on `perm_store`. Namely, performs for each appropriate
 index `i` and `j`, the operations `perm_store[j] <- perm_store[perm_act[j]]`
 and `rows[i][j] <- rows[i][perm_act[j]]`.
+
+`perm_act` must be a permutation of `0,...,mat->c-1`. `perm_store` can be
+`NULL`, in which case it is ignored; otherwise it must have length `mat->c` and
+cannot alias `perm_act`.
 :::
 
 ## Shifts (multiplication by powers of the variable) {#shifts}
@@ -290,9 +306,9 @@ parameter `c` may alias `a` and/or `b`.
 For entries such that `length(a) <= k`, there is no addition: the coefficients
 of `b` are copied into the coefficients of degree `k` and more of `c` (this is
 the typical use, for building a polynomial matrix chunk by chunk as in $x$-adic
-lifting or Newton iteration, with `c` aliasing `a`). In that case, the cost per
-entry is linear in `k - length(a) + length(b)`, instead of `k + length(b)` for
-a left shift followed by an addition.
+lifting or Newton iteration, with `c` aliasing `a`). In that case, when `c`
+aliases `a`, the cost per entry is linear in `k - length(a) + length(b)`,
+instead of `k + length(b)` for a left shift followed by an addition.
 :::
 :::
 
@@ -307,9 +323,9 @@ are copied).
 ::: function
 void nmod_poly_mat_shift_right_trunc(nmod_poly_mat_t res, const nmod_poly_mat_t pmat, slong k, slong len)
 
-Computes `res = (pmat div x^k) mod x^len`. The output parameter `res` may alias
-`pmat`. The integer `k` is assumed nonnegative (not checked); if `len` is
-nonpositive, `res` is zero.
+Computes `res = (pmat div x^k) mod x^len`. The output parameter `res` must have
+the same dimensions as `pmat`, and may alias it. The integer `k` is assumed
+nonnegative (not checked); if `len` is nonpositive, `res` is zero.
 :::
 
 ## Reverse {#reverse}
@@ -393,7 +409,8 @@ of $P$ "at infinity" up to that order.
 
 Functions for generating a random polynomial matrix of given dimensions and
 degree; the degree bound can either be a list of bounds for the degree of each
-row (respectively, of each column), or a matrix of bounds.
+row (respectively, of each column), or a matrix of bounds. These bounds are
+given as lengths, i.e. strict bounds on the degrees; they must be nonnegative.
 
 ::: function
 void nmod_poly_mat_rand_row_degree(nmod_poly_mat_t mat, flint_rand_t state, const slong * rlen)
@@ -466,10 +483,13 @@ Fills polynomial matrix `mat` with random dense polynomial entries such that
 `pivind` and `pivdeg`; the orientation is specified by the input `orient`. The
 input requirements depend on the orientation, see the documentation of
 `_nmod_poly_mat_rand_popov_row_lower` or `_nmod_poly_mat_rand_popov_col_upper`.
-Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and if `mat` is square,
-`pivind` can be `NULL` (note that if it is not, the input requirement means
-that it has to be the list of successive integers `[0,1,2,..]`, of the right
-length).
+Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and `pivind` can be
+`NULL`, which means the pivot indices of a generic matrix for this shift. For
+an $m \times n$ matrix, row-wise, these are the indices of the $m$ columns with
+the largest shifts, the rightmost ones among columns with equal shifts (thus
+the last $m$ columns if `shift` is `NULL`); column-wise, the same with rows,
+the bottommost ones among rows with equal shifts. If `mat` is square, these are
+$0, 1, 2, \ldots$, the only possible pivot indices.
 
 The orientations `ROW_UPPER` and `COL_LOWER` are not implemented: an exception
 is raised.
@@ -487,10 +507,7 @@ Two main representations are used for polynomial matrices:
   of type `nmod_mat_poly_t`.
 
 In the latter representation, the array of matrices has length `degree(mat)+1`;
-in particular, the zero matrix may be represented by an array of length 0. Note
-also the following requirement: in the second representation, all the matrix
-coefficients have the same row and column dimensions; this is currently assumed
-to hold, and is not checked by the algorithms.
+in particular, the zero matrix may be represented by an array of length 0.
 
 The following functions perform conversions from the second type to the first
 one, with two variants: either the degree is deduced from the input, or a
@@ -500,7 +517,8 @@ user-provided truncation order is used.
 void nmod_poly_mat_set_trunc_from_mat_poly(nmod_poly_mat_t pmat, const nmod_mat_poly_t matp, slong order)
 
 Set from polynomial with matrix coefficients `matp`, truncated at the specified
-`order` (a nonnegative integer).
+`order` (a nonnegative integer). `pmat` must be already initialized with the
+dimensions and modulus of `matp`.
 
 ::: details
 This is the transposition of the conversion in the other direction
@@ -537,7 +555,8 @@ sweeping the stores is right everywhere, and on Apple silicon it is what the
 ::: function
 void nmod_poly_mat_set_from_mat_poly(nmod_poly_mat_t pmat, const nmod_mat_poly_t matp)
 
-Set from polynomial with matrix coefficients `matp`.
+Set from polynomial with matrix coefficients `matp`. `pmat` must be already
+initialized with the dimensions and modulus of `matp`.
 :::
 
 ## Linearization by blocks of columns or rows {#linearization}

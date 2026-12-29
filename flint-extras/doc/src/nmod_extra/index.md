@@ -13,7 +13,8 @@ A few extra functionalities for $\F_p$.
 ::: function
 ulong nmod_find_root(ulong n, nmod_t mod)
 
-Finds an element of order at least `n`. Returns 0 if not found.
+Finds an element of order larger than `n`, `mod.n` being prime. Returns 0 if
+there is none, that is, if `n >= mod.n - 1`.
 :::
 
 ## CRT and multimod {#crt}

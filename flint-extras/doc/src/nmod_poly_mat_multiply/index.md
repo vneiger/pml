@@ -19,16 +19,19 @@ parameters, are `nmod_poly_mat_multiply` and `nmod_poly_mat_mulmid`.
 NMOD_POLY_CAN_USE_VANDERMONDE1(modn, len)
 
 For `nmod_poly_mat_mul_vandermonde1`, we need $0, \ldots, \mathit{len}-1$ to be
-distinct points in $\Z/\mathit{modn}\Z$. The test is `modn >= len`.
+distinct points in $\Z/\mathit{modn}\Z$ with invertible differences; for
+`modn` prime, this is `modn >= len`, which is the test (for a composite `modn`,
+this test is not sufficient).
 :::
 
 ::: macro
 NMOD_POLY_CAN_USE_VANDERMONDE2(modn, len)
 
-For `nmod_poly_mat_mul_vandermonde2`, we need $1^2, 2^2, \ldots,
-\mathit{len}^2$ to be distinct points in $\Z/\mathit{modn}\Z$, and 2 to be
-invertible; for `modn` prime, this is `modn` odd and `modn >= 2*len`, which is
-the test. (The parity test only excludes `modn == 2`, `len <= 1`.)
+For `nmod_poly_mat_mul_vandermonde2`, which uses the points $\pm 1, \ldots,
+\pm P$ with $P = \lceil \mathit{len} / 2 \rceil$, we need $1^2, 2^2, \ldots,
+P^2$ to be distinct points in $\Z/\mathit{modn}\Z$ with invertible differences,
+and 2 to be invertible; for `modn` prime, this is `modn` odd and `modn > len`,
+which is the test (for a composite `modn`, this test is not sufficient).
 :::
 
 ::: macro
@@ -54,16 +57,17 @@ With `len == max_length(A) + max_length(B) - 1`:
   points $0, 1, 2, \ldots, \mathit{len}-1$ (for $\Z/p\Z$, equivalent to
   cardinality `>= len`, see `NMOD_POLY_CAN_USE_VANDERMONDE1`);
 - `nmod_poly_mat_mul_vandermonde2` requires that the field contains distinct
-  points $1^2, 2^2, \ldots, \mathit{len}^2$ and has characteristic $\ne 2$ (for
-  $\Z/p\Z$, equivalent to `p` odd and `p >= 2 * len`, see
-  `NMOD_POLY_CAN_USE_VANDERMONDE2`).
+  points $1^2, 2^2, \ldots, P^2$, with $P = \lceil \mathit{len} / 2 \rceil$,
+  and has characteristic $\ne 2$ (for $\Z/p\Z$, equivalent to `p` odd and `p >
+  len`, see `NMOD_POLY_CAN_USE_VANDERMONDE2`).
 :::
 
 ::: function
 void nmod_poly_mat_mul_waksman(nmod_poly_mat_t C, const nmod_poly_mat_t A, const nmod_poly_mat_t B)
 
 Multiplication for polynomial matrices: sets `C = A * B`, using Waksman's
-algorithm. Output can alias input. Requires an odd modulus, see
+algorithm [@Wak1970], which does about half of the polynomial products of the
+cubic algorithm. Output can alias input. Requires an odd modulus, see
 `NMOD_POLY_MAT_CAN_USE_WAKSMAN`.
 :::
 
@@ -73,12 +77,13 @@ void _nmod_poly_mat_mul_geometric_precomp(nmod_poly_mat_t res, const nmod_poly_m
 
 Multiplication for polynomial matrices, using evaluation-interpolation at
 geometric progression ([](algorithms/multiplication/evaluation#geometric)).
-Output can alias input.
+Output can alias input; the modulus must be prime; multithreaded (FLINT thread
+pool).
 
 In `_nmod_poly_mat_mul_geometric_precomp`, `G` is precomputed to support
 evaluation and interpolation with `G->len >= len1+len2-1`. The other variant
-computes `G`, assuming this is feasible (not checked), see
-`NMOD_POLY_CAN_USE_GEOMETRIC`.
+computes `G`, assuming this is feasible (not checked: an exception is raised
+otherwise), see `NMOD_POLY_CAN_USE_GEOMETRIC`.
 :::
 
 ::: function
@@ -87,20 +92,22 @@ void nmod_poly_mat_mul_sd_fft_direct(nmod_poly_mat_t C, const nmod_poly_mat_t A,
 Multiplication for polynomial matrices, using FLINT's `fft_small`
 evaluation-interpolation with the naive matrix multiplication algorithm
 performed directly on the transforms ([](algorithms/multiplication/fft)): sets
-`C = A * B`. Output can alias input. Works for any modulus via a multi-modular
-strategy.
+`C = A * B`. Output can alias input; multithreaded (FLINT thread pool). Works
+for any modulus via a multi-modular strategy.
 
 This falls back on `nmod_poly_mat_mul` if FLINT was built without `fft_small`.
 
 ::: details
 The main computation is done modulo 1 to 4 50-bit FFT primes, the number of
 which depends on the modulus, on the inner dimension and on the lengths of the
-operands; this is followed by CRT. In terms of memory, it takes about
-`(rdim*idim + idim*cdim + rdim*cdim) * nprimes * 2^depth` doubles, where
-`2^depth` is the transform length, up to a soft budget beyond which the rows of
-`A` are processed by groups; that budget is the larger of a fixed floor and
-twice the size of the operands and the result, and the storage is retained
-across calls.
+operands; this is followed by CRT (or a single transform modulo $p$ itself,
+without CRT, when $p$ is a prime of 20 to 50 bits with $p - 1$ divisible by a
+large enough power of two). In terms of memory, it takes about `(rdim*idim +
+idim*cdim + rdim*cdim) * nprimes * 2^depth` doubles, where `2^depth` is the
+transform length, up to a soft budget beyond which the rows of `A`, and if
+needed the columns of `B`, are processed by groups; that budget is the larger
+of a fixed floor and twice the size of the operands and the result, and the
+storage is retained across calls.
 :::
 :::
 
@@ -109,7 +116,8 @@ void nmod_poly_mat_mul_sd_fft_matmul(nmod_poly_mat_t C, const nmod_poly_mat_t A,
 
 Multiplication for polynomial matrices, using FLINT's `fft_small`
 evaluation-interpolation and calling `nmod_mat_mul` on the evaluations
-([](algorithms/multiplication/fft)): sets `C = A * B`. Output can alias input.
+([](algorithms/multiplication/fft)): sets `C = A * B`. Output can alias input;
+multithreaded (FLINT thread pool).
 
 This falls back on `nmod_poly_mat_mul` if FLINT was built without `fft_small`.
 
@@ -132,20 +140,23 @@ operands and the result, and the storage is retained across calls.
 void nmod_poly_mat_multiply(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2)
 
 General interface: sets `res = pmat1 * pmat2`, picks an algorithm depending on
-parameters ([](algorithms/multiplication/choice#products)).
+parameters ([](algorithms/multiplication/choice#products)). Output can alias
+input. Works for any modulus.
 
 A short operand times a long one with few columns (or rows) is computed by
-slices of the long operand, so that the transforms are only a few times longer
-than the short operand (see [](algorithms/multiplication/choice#slices)).
+slices of the long operand, so that the transforms are shorter than without
+slices, and often only a few times longer than the short operand (see
+[](algorithms/multiplication/choice#slices)).
 :::
 
 ## Middle products {#middle-products}
 
 All functions for middle products below compute `res <- (pmat1 * pmat2 mod
-x^nhi) div x^nlo`, i.e., they set `res` to the first `nhi - nlo` middle
-coefficients `[nlo, nhi)` of the product `pmat1 * pmat2`. Input `len1` and
-`len2` is such that `pmat1` has length `<= len1` and `pmat2` has length `<=
-len2`. Output can alias input.
+x^nhi) div x^nlo`, i.e., they set `res` to the `nhi - nlo` middle coefficients
+`[nlo, nhi)` of the product `pmat1 * pmat2`; this requires `nlo >= 0` and `nhi
+>= 0` (not checked), and `res` is zero if `nlo >= nhi`. Input `len1` and `len2`
+is such that `pmat1` has length `<= len1` and `pmat2` has length `<= len2`.
+Output can alias input.
 
 ::: function
 void nmod_poly_mat_mulmid(nmod_poly_mat_t res, const nmod_poly_mat_t pmat1, const nmod_poly_mat_t pmat2, slong nlo, slong nhi)
@@ -198,7 +209,7 @@ The precomputation, for a fixed right operand `pmat2`. The fields are:
 - `pmat2`: a pointer to the right operand, which must not be modified or
   cleared while the precomputation is in use (it is read again by the products
   that do not use stored transforms);
-- `len1`: bound on the lengths of the entries of `pmat1`;
+- `len1`: bound on the lengths of the entries of `pmat1`, truncated at `nhi`;
 - `nlo` and `nhi`: the window;
 - `shift`: coefficients of `pmat2` dropped below `shift`;
 - `len2`: length of `pmat2`, without the coefficients dropped;
@@ -252,10 +263,11 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res, const nmod_poly_mat
 Middle product `res = (pmat1 * pmat2 mod x^nhi) div x^nlo`, with `pmat2` and
 `nlo` those of the precomputation.
 
-`res` may alias `pmat1` but not `pmat2`; if `pmat1` has an entry longer than
-`len1`, or if `nhi` is larger than at initialization (it is then reduced to
-that value), the result is still correct (`nmod_poly_mat_mulmid` is called in
-the first case).
+`res` may alias `pmat1` but not `pmat2`. The coefficients of `pmat1` from `nhi`
+on are ignored, since they do not contribute to the result; if `pmat1`, thus
+truncated, has an entry longer than `len1`, the result is still correct
+(`nmod_poly_mat_mulmid` is called). `nhi` must be at most the one given at
+initialization (a larger value is replaced by it).
 :::
 
 ::: function
@@ -311,7 +323,8 @@ void _nmod_poly_mat_mulmid_sd_fft_matmul(nmod_poly_mat_t res, const nmod_poly_ma
 Middle product via the `fft_small` transforms, as the multiplications
 `nmod_poly_mat_mul_sd_fft_direct` and `nmod_poly_mat_mul_sd_fft_matmul` but
 with the plan built for the window `[nlo, nhi)` of the convolution and only
-that window reconstructed.
+that window reconstructed. Without `fft_small`, these functions call
+`_nmod_poly_mat_mulmid_naive`.
 
 No constraint on `len1`, `len2` (entries of `pmat1`, `pmat2` have length at
 most `len1`, `len2`). Output may alias input; multithreaded.
@@ -474,9 +487,9 @@ len2 - 1`:
 - `_nmod_poly_mat_mulmid_vandermonde1` requires that $0, 1, \ldots, P-1$ be
   distinct with invertible differences (prime modulus,
   `NMOD_POLY_CAN_USE_VANDERMONDE1(modn, P)`);
-- `_nmod_poly_mat_mulmid_vandermonde2` requires that $1^2, 2^2, \ldots, P^2$ be
-  distinct with invertible differences, and 2 be invertible (odd prime modulus,
-  `NMOD_POLY_CAN_USE_VANDERMONDE2(modn, P)`).
+- `_nmod_poly_mat_mulmid_vandermonde2` requires that $1^2, 2^2, \ldots, \lceil
+  P / 2 \rceil^2$ be distinct with invertible differences, and 2 be invertible
+  (odd prime modulus, `NMOD_POLY_CAN_USE_VANDERMONDE2(modn, P)`).
 
 ::: details
 The cost is that of the product of the shorter operand, of length `ls`, by a

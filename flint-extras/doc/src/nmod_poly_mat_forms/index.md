@@ -54,7 +54,8 @@ whether to consider upper or lower forms: an enumeration with the values
 
 `ROW_LOWER` and `COL_UPPER` are related by means of matrix transposition.
 `ROW_LOWER` and `ROW_UPPER` are related by means of inverting both rows and
-columns (i.e. pre- and post-multiplying by the antidiagonal identity matrix).
+columns (i.e. pre- and post-multiplying by the antidiagonal identity matrix),
+and the entries of the shift.
 
 More details regarding shifted forms (see
 [](nmod_poly_mat_forms#matrix-forms)):
@@ -96,10 +97,10 @@ In particular, for the zero shift `shift = [0,...,0]`, these notions of
 shifted degree of a vector and of shifted row/column degree of a matrix
 coincide with the usual non-shifted notions defined above.
 
-The functions below which involve a `shift` among their parameters do not
-check whether `shift` has the right length. Most functions accept that `NULL`
-is provided as input for the shift, this is understood as the uniform shift
-`[0,...,0]` of the right length.
+The functions below which involve a `shift` among their parameters do not check
+whether `shift` has the right length. They all accept that `NULL` is provided
+as input for the shift, this is understood as the uniform shift `[0,...,0]` of
+the right length.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): for the
 functions of this group, the condition is
@@ -182,8 +183,9 @@ the sum does not overflow.
 
 Four orientations are possible, see `orientation_t`. Here we describe shifted
 pivot index, degree, and pivot profile assuming orientation row-wise and lower
-(`ROW_LOWER`). The translation of these definitions to the other cases is
-straightforward.
+(`ROW_LOWER`). The definitions for the other cases are similar: the pivot index
+is the largest index for `ROW_LOWER` and `COL_UPPER`, and the smallest one for
+`ROW_UPPER` and `COL_LOWER`.
 
 For a given shift and a given polynomial row vector, its *shifted pivot index*
 is the largest index corresponding to an entry which reaches the shifted
@@ -197,10 +199,10 @@ tuple of the shifted pivot indices (resp. degrees) of the rows of this matrix.
 The shifted pivot profile consists of both the shifted pivot index and the
 shifted pivot degree.
 
-The functions below which involve a `shift` among their parameters do not
-check whether `shift` has the right length. Most functions accept that `NULL`
-is provided as input for the shift, this is understood as the uniform shift
-`[0,...,0]` of the right length.
+The functions below which involve a `shift` among their parameters do not check
+whether `shift` has the right length. They all accept that `NULL` is provided
+as input for the shift, this is understood as the uniform shift `[0,...,0]` of
+the right length.
 
 Note: for `ROW_UPPER`/`COL_LOWER`, the zero vector has pivot index equal to
 the length of this vector.
@@ -223,7 +225,9 @@ with the degree of this vector. Returns 0 if the vector is zero, 1 otherwise.
 ulong nmod_poly_mat_pivot_index(slong * pivind, const nmod_poly_mat_t mat, const slong * shift, orientation_t orient)
 
 Computes the `shift`-pivot index `pivind` of a polynomial matrix `mat` (see
-[](nmod_poly_mat_forms#pivots)). Returns the number of nonzero rows or columns
+[](nmod_poly_mat_forms#pivots)). `pivind` must be already initialized with
+length (at least) the number of rows of `mat` for row-wise orientations, of
+columns for column-wise ones. Returns the number of nonzero rows or columns
 (depending on orientation).
 :::
 
@@ -231,7 +235,9 @@ Computes the `shift`-pivot index `pivind` of a polynomial matrix `mat` (see
 ulong nmod_poly_mat_pivot_profile(slong * pivind, slong * pivdeg, const nmod_poly_mat_t mat, const slong * shift, orientation_t orient)
 
 Computes the `shift`-pivot index `pivind` and `shift`-pivot degree `pivdeg` of
-a polynomial matrix `mat` (see [](nmod_poly_mat_forms#pivots)). In the
+a polynomial matrix `mat` (see [](nmod_poly_mat_forms#pivots)). `pivind` and
+`pivdeg` must be already initialized with length (at least) the number of rows
+of `mat` for row-wise orientations, of columns for column-wise ones. In the
 unshifted case, `pivdeg` coincides with the row or column degree of `mat`
 (depending on row-wise/column-wise orientation). Returns the number of nonzero
 rows or columns (depending on orientation).
@@ -265,14 +271,18 @@ echelon pivot index and the echelon pivot degree.
 void nmod_poly_mat_echelon_pivot_index(slong * pivind, const nmod_poly_mat_t mat, orientation_t orient)
 
 Computes the echelon pivot index `pivind` of a polynomial matrix `mat` (see
-[](nmod_poly_mat_forms#echelon-pivots)).
+[](nmod_poly_mat_forms#echelon-pivots)). `pivind` must be already initialized
+with length (at least) the number of rows of `mat` for row-wise orientations,
+of columns for column-wise ones.
 :::
 
 ::: function
 void nmod_poly_mat_echelon_pivot_profile(slong * pivind, slong * pivdeg, const nmod_poly_mat_t mat, orientation_t orient)
 
 Computes the echelon pivot profile `pivind`, `pivdeg` of a polynomial matrix
-`mat` (see [](nmod_poly_mat_forms#echelon-pivots)).
+`mat` (see [](nmod_poly_mat_forms#echelon-pivots)). `pivind` and `pivdeg` must
+be already initialized with length (at least) the number of rows of `mat` for
+row-wise orientations, of columns for column-wise ones.
 :::
 
 ## (Shifted) degree matrix {#degree-matrix}
@@ -299,14 +309,16 @@ assumes the same condition as in [](nmod_poly_mat_forms#degrees), that is,
 void nmod_poly_mat_degree_matrix(fmpz_mat_t dmat, const nmod_poly_mat_t mat)
 
 Computes the degree matrix `dmat` of a polynomial matrix `mat` (see
-[](nmod_poly_mat_forms#degree-matrix)).
+[](nmod_poly_mat_forms#degree-matrix)). `dmat` must be already initialized with
+the same dimensions as `mat`.
 :::
 
 ::: function
 void nmod_poly_mat_degree_matrix_shifted(fmpz_mat_t dmat, const nmod_poly_mat_t mat, const slong * shift, orientation_t orient)
 
 Computes the `shift`-degree matrix `dmat` of a polynomial matrix `mat` (see
-[](nmod_poly_mat_forms#degree-matrix)).
+[](nmod_poly_mat_forms#degree-matrix)). `dmat` must be already initialized with
+the same dimensions as `mat`.
 :::
 
 ## Degree bound on the determinant and maximal minors {#degree-det-bound}
@@ -390,12 +402,14 @@ Same as `nmod_poly_mat_degree_det_bound`, with the dual potentials of the
 assignment problem as additional outputs: if `rpot` (length $m$) and `cpot`
 (length $n$) are not `NULL` and there is an assignment avoiding zero entries,
 they receive integers such that the shifted degree of each nonzero entry
-$(i,j)$ (as defined in `nmod_poly_mat_degree_det_bound`) is at most
-`rpot[i] + cpot[j]`, with equality on the returned assignment, and such that
-the sum of `rpot[i] + cpot[j]` over the pairs of the assignment is the
-returned bound; the potentials of the rows (if $m > n$) or of the columns (if
-$m < n$) which are not in the assignment are zero. In particular, for a square
-matrix, `sum(rpot) + sum(cpot)` is the bound. Otherwise they are not modified.
+$(i,j)$ (as defined in `nmod_poly_mat_degree_det_bound`) is at most `rpot[i] +
+cpot[j]`, with equality on the returned assignment, and such that the sum of
+`rpot[i] + cpot[j]` over the pairs of the assignment is the returned bound; the
+potentials of the rows (if $m > n$) or of the columns (if $m < n$) which are
+not in the assignment are zero. In particular, for a square matrix,
+`sum(rpot) + sum(cpot)` is the bound. If there is no assignment avoiding zero
+entries, `rpot` and `cpot` are not modified. Each of them may be `NULL`,
+independently of the other one.
 
 ::: details
 Use (square case, `shift` `NULL`): `deg(pmat[i,j]) <= rpot[i] + cpot[j]`, and
@@ -435,10 +449,10 @@ For a shift `shift` of length $m$, the column-wise `shift`-leading matrix of
 the coefficient of degree `cdeg[j]-shift[i]` of the entry `pmat[i][j]`, where
 `cdeg` is now the `shift`-column degree of `pmat`.
 
-The functions below which involve a `shift` among their parameters do not
-check whether `shift` has the right length. Most functions accept that `NULL`
-is provided as input for the shift, this is understood as the uniform shift
-`[0,...,0]` of the right length.
+The functions below which involve a `shift` among their parameters do not check
+whether `shift` has the right length. They all accept that `NULL` is provided
+as input for the shift, this is understood as the uniform shift `[0,...,0]` of
+the right length.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): besides
 the shifted row (resp. column) degree, which requires
@@ -498,7 +512,8 @@ An $m \times n$ polynomial matrix is said to be in *lower row echelon form*
   $0 \le i < r$, then $j_0 < \cdots < j_{r-1}$.
 
 Equivalently: the row-wise lower echelon pivot index of the matrix (see
-[](nmod_poly_mat_forms#echelon-pivots)) is increasing, excepting zero rows.
+[](nmod_poly_mat_forms#echelon-pivots)) is increasing, apart from possible zero
+rows, which are all at the top.
 
 An $m \times n$ polynomial matrix is said to be in *upper row echelon form*
 (`ROW_UPPER`) if:
@@ -510,7 +525,7 @@ An $m \times n$ polynomial matrix is said to be in *upper row echelon form*
   $0 \le i < r$, then $j_0 < \cdots < j_{r-1}$.
 
 Equivalently: the row-wise upper echelon pivot index of the matrix is
-increasing, excepting zero rows.
+increasing, apart from possible zero rows, which are all at the bottom.
 
 Definitions for `COL_LOWER` and `COL_UPPER` echelon forms are analogous.
 
@@ -524,10 +539,10 @@ A polynomial matrix is said to be in `ROW_LOWER` *Hermite normal form* if:
 
 Definitions are similar for other orientations.
 
-The functions below which involve a `shift` among their parameters do not
-check whether `shift` has the right length. Most functions accept that `NULL`
-is provided as input for the shift, this is understood as the uniform shift
-`[0,...,0]` of the right length.
+The functions below which involve a `shift` among their parameters do not check
+whether `shift` has the right length. They all accept that `NULL` is provided
+as input for the shift, this is understood as the uniform shift `[0,...,0]` of
+the right length.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): the
 functions with a `shift` parameter rely on shifted degrees and pivots, and
@@ -612,14 +627,14 @@ returns a negative value if the input does not have one.
 
 Some algorithms may also provide:
 
-- `mrp`: it is filled with the matrix rank profile of the input matrix. See
-  e.g. [@DPS17]. It is represented here as an array of `mat->r` entries, the
-  `i`-th entry is either some `j` in `0:mat->c` giving the position `(i,j)` of
-  `1` in the matrix rank profile, or it is `-1` to indicate that row `i` does
-  not contribute to the matrix rank profile. As input, `mrp` must have
-  allocated space for at least `mat->r` entries; no need to fill them with
-  values. Its allocated space is left unchanged, and so are its entries beyond
-  the `mat->r`-th one.
+- `mrp`: it is filled with the matrix rank profile of the input matrix (called
+  rank profile matrix in [@DPS17]). It is represented here as an array of
+  `mat->r` entries, the `i`-th entry is either some `j` in `0:mat->c` giving
+  the position `(i,j)` of `1` in the matrix rank profile, or it is `-1` to
+  indicate that row `i` does not contribute to the matrix rank profile. As
+  input, `mrp` must have allocated space for at least `mat->r` entries; no need
+  to fill them with values. Its allocated space is left unchanged, and so are
+  its entries beyond the `mat->r`-th one.
 - `rrp`: it is filled with the row rank profile of the input matrix. As input,
   `rrp` must have allocated space for at least `rank(mat)` entries (take
   `min(mat->r,mat->c)` if no better bound is known). No need to fill it with
@@ -695,8 +710,9 @@ See [](nmod_poly_mat_forms#matrix-forms) for definitions.
 These functions transform `mat` in place to its row-wise, upper Hermite normal
 form, and return the rank of `mat`. Exception:
 `nmod_poly_mat_hnf_ur_matrixgcd_iter` requires a generic column rank profile
-and returns a negative value if the input does not have one. Currently, the
-output Hermite normal form may contain zero rows.
+and returns a negative value if the input does not have one. If `rank(mat) <
+mat->r`, the last `mat->r - rank(mat)` rows of the output are zero, and its
+first `rank(mat)` rows are in Hermite normal form.
 
 Input parameters are the same as for echelon forms, see
 [](nmod_poly_mat_forms#echelon-forms). The algorithms are described in
@@ -792,7 +808,8 @@ The output `diag` must be an array of `pmat->r` polynomials initialized with
 modulus `pmat->modulus`, which are not entries of `pmat`. The return value is
 1 if `pmat` is nonsingular, in which case `diag[i]` is the `i`-th diagonal
 entry of the Hermite form; and it is 0 if `pmat` is singular, in which case
-the entries of `diag` are undefined.
+the entries of `diag` are undefined. An exception is raised if `pmat` is not
+square.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): no shift
 is given as input; the conditions are those of
@@ -902,9 +919,10 @@ computation stopped early (see `early_exit_zr`).
 - `early_exit_zr`: stop the computation as soon as `early_exit_zr` zero rows
   have been found; in that case returns `-rk` (negative or zero and with `rk`
   not necessarily related to the actual rank). If not interested in early
-  exit, put `mat->r` (or more). If the output is `< 0`, the output guarantees
-  are the same but only for the first `|rk| + early_exit_zr` rows of `mat`
-  (zero rows have been put at bottom, etc).
+  exit, put `mat->r` (or more). After an early exit, the first `|rk|` rows of
+  `submat` are in weak Popov form, its last `early_exit_zr` rows are zero, and
+  the rows between them have not been processed. The value 0 may also come from
+  an early exit.
 - `rstart`, `cstart`, `rdim`, `cdim`: apply the algorithm to the submatrix
   `submat` above. The left unimodular transformations are applied to the whole
   of `mat[rstart:rstart+rdim,:]`, i.e. not restricting the columns to those of

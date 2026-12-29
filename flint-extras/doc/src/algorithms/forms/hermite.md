@@ -8,6 +8,9 @@ This page describes the algorithms behind the functions of
 [](nmod_poly_mat_forms#echelon-forms) and of
 [](nmod_poly_mat_forms#hermite-form). For all of them:
 
+- they are named after, and inspired by, algorithms of Rosser [@Ros1952],
+  Bradley [@Bra1971], Kannan and Bachem [@KB1979] for integer matrices, and of
+  Mulders and Storjohann [@MS03] for polynomial matrices;
 - they compute upper forms, row-wise;
 - the computation is in place;
 - concerning the transformation: if `tsf` is `NULL`, the transformation is not
@@ -209,9 +212,9 @@ split into two parts: the first $i$ rows have the expected degrees for an upper
 row echelon form of an $i \times n$ matrix, and the remaining rows haven't been
 touched. This does not yield very good behaviour when applied to a generic $m
 \times m$ matrix of degree $d$ (compared to Rosser's strategy, for example).
-These expected degrees are: pivots are all $1$ except the last, row $1$ has
-degree the sum of the degrees of the input's rows $0 + 1$, row $2$ has degree
-the sum of the degrees of the input's rows $0 + 1 + 2$, etc.
+These expected degrees are: pivots are all $1$ except the last; row $j < i-1$
+has degree $d_0 + \cdots + d_{j+1} - 1$ and the last one $d_0 + \cdots +
+d_{i-1}$, where $d_j$ is the degree of the input's row $j$.
 
 ## Kannan and Bachem's algorithm {#kannan-bachem}
 

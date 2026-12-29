@@ -26,13 +26,14 @@ entries and the modulus:
   \times n$ by $n \times k$ on the right, where $D$ is the sum of these orders;
 - compute the product entry by entry with scalar times polynomial operations,
   which is faster for very small products, and for long entries when $k$ and
-  the inner dimension are small (more often for moduli above $2^{52}$).
+  the inner dimension are small, or when $k = 1$, or, for moduli above
+  $2^{52}$, for all dimensions if the entries are very long.
 
 ::: function
 void nmod_poly_mat_mul_right_nmod_mat(nmod_poly_mat_t c, const nmod_poly_mat_t a, const nmod_mat_t b)
 
 Computes `c = a*b` for a polynomial matrix `a` and a constant matrix `b`; `c`
-may be `a`.
+may be `a`, and must be already initialized with the dimensions of the product.
 
 ::: details
 The rule that chooses between the two methods of
@@ -45,7 +46,7 @@ The rule that chooses between the two methods of
 void nmod_poly_mat_mul_left_nmod_mat(nmod_poly_mat_t c, const nmod_mat_t a, const nmod_poly_mat_t b)
 
 Computes `c = a*b` for a constant matrix `a` and a polynomial matrix `b`; `c`
-may be `b`.
+may be `b`, and must be already initialized with the dimensions of the product.
 
 ::: details
 Two methods (see [](nmod_poly_mat_arith#mul-nmod-mat)): one product of constant

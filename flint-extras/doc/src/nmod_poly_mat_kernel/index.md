@@ -42,6 +42,9 @@ all other functions compute left kernel bases. They return the nullity of
   `pmat`);
 - `pmat` (input): the input polynomial matrix (no restriction).
 
+For the functions other than the general interface, `pivind` and `shift` cannot
+be `NULL`.
+
 The computed `ker` is in shifted ordered weak Popov form, or in the canonical
 shifted Popov form when the name of the function indicates so.
 
@@ -68,10 +71,16 @@ a right kernel basis.
 - `pivind` may be `NULL` if that information is not wanted.
 - `shift` may be `NULL` in input, in which case it is left `NULL` in output,
   and the shift used is the row degree of `pmat` (if left kernel) or its column
-  degree (if right kernel); the basis is in the form requested by `form` with
-  respect to that shift.
+  degree (if right kernel), with zero rows or columns given degree 0; the basis
+  is in the form requested by `form` with respect to that shift.
 - `form`: at most `ORD_WEAK_POPOV` gives a shift-ordered weak Popov kernel
-  basis, `POPOV` gives the shift-Popov kernel basis.
+  basis, `POPOV` gives the shift-Popov kernel basis; an exception is raised for
+  the other forms.
+- Returns the nullity (for a right kernel, the number of columns of `pmat`
+  minus its rank).
+- For a right kernel, `pivind` and `shift` have length $n$, the number of
+  columns of `pmat`, and `shift` contains in output the shifted column degree
+  of `ker`.
 
 ::: details
 The shift-Popov kernel basis is obtained via
@@ -112,7 +121,8 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker, slong * pivind, slong
 
 Computes a `shift`-ordered weak Popov left kernel basis `ker` for `pmat`, using
 the Zhou-Labahn-Storjohann algorithm [@ZLS12]; see
-[](algorithms/bases/kernel#zls).
+[](algorithms/bases/kernel#zls). The entries of `pmat` may be overwritten; use
+`nmod_poly_mat_kernel` to keep it unchanged.
 
 ::: details
 Very large gaps between the entries of the shift (e.g. to put some rows apart)

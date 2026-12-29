@@ -25,7 +25,7 @@ The major, minor and patch level of the version, as integer constants.
 ::: macro
 PML_VERSION
 
-The version as a string literal, such as `"0.0.5-dev"`.
+The version as a string literal, such as `"0.5.0-dev"`.
 :::
 
 ::: macro
@@ -46,6 +46,9 @@ both in PML's files (it defines `FLINT_WANT_ASSERT` on the command line).
 :::
 
 ## Machine vectors {#machine-vectors}
+
+These macros depend on the flags used to compile the file which includes this
+header, and not on those used to compile PML.
 
 ::: macro
 PML_HAVE_MACHINE_VECTORS

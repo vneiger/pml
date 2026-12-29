@@ -7,8 +7,9 @@ category: Linear systems, determinants and division
 order: 20
 ---
 
-Inverse of a univariate polynomial matrix, and related operations such as the
-truncated inverse (expansion of the inverse as a power series). The algorithms
+Truncated inverse of a univariate polynomial matrix (expansion of the inverse
+as a power series). For the inverse, see FLINT's `nmod_poly_mat_inv`. The
+algorithms
 are described in [](algorithms/systems/series-solution#truncated-inverse).
 
 ## Truncated inverse expansion {#truncated-inverse}
@@ -41,14 +42,16 @@ assumed to be at most `WORD_MAX / 2`.
 slong _nmod_poly_mat_inv_series_cutoff(slong m)
 
 Threshold on truncation order (switching from basecase to Newton), for matrices
-of dimension `m`; see
+of dimension `m`: 64 for $m \le 8$, 48 for $m \le 16$, 32 for $m \le 32$, 24
+above; see
 [](algorithms/systems/series-solution#inverse-thresholds).
 :::
 
 ::: function
 slong _nmod_poly_mat_inv_series_short_length(slong m)
 
-Threshold on the length of the input, for matrices of dimension `m`: if `pmat`
+Threshold on the length of the input, for matrices of dimension `m` (9 for $m
+\le 32$, 5 above): if `pmat`
 has length at most this, the general interface uses the basecase algorithm,
 whatever the order; see
 [](algorithms/systems/series-solution#inverse-thresholds).
@@ -75,9 +78,11 @@ as input (see [](nmod_poly_mat_inverse#truncated-inverse)).
 int nmod_poly_mat_inv_series_basecase(nmod_poly_mat_t imat, const nmod_poly_mat_t pmat, slong order)
 
 Computes the truncated inverse `imat` of `pmat` at order `order` (see
-[](nmod_poly_mat_inverse#truncated-inverse)) by the basecase algorithm. The
-cost is quadratic in `order` if `deg(pmat) >= order`, and linear in `order` for
-a fixed degree of `pmat`.
+[](nmod_poly_mat_inverse#truncated-inverse)) by the basecase algorithm, that
+is, `nmod_poly_mat_solve_series_basecase` for the system `imat * pmat = I`: the
+coefficients are computed one by one, each one by a product of constant
+matrices. The cost is quadratic in `order` if `deg(pmat) >= order`, and linear
+in `order` for a fixed degree of `pmat`.
 
 ::: details
 See [](algorithms/systems/series-solution#inverse-basecase) for a description

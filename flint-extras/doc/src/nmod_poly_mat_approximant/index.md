@@ -57,14 +57,15 @@ of the matrix $F$; the basis elements are the rows of the matrix).
 
 Most functions below use the following parameters.
 
-- `appbas` (output): the output approximant basis (cannot alias `pmat`);
+- `appbas` (output): the output approximant basis, initialized with dimensions
+  $m \times m$ for `pmat` of size $m \times n$ (cannot alias `pmat`);
 - `pmat` (input): the input polynomial matrix (no restriction);
 - `order` (input): the input order (list of nonnegative integers, length must
   be the number of columns of `pmat`; a single nonnegative integer for the
   functions with a uniform order);
 - `shift` (input and output): in input, the input shift; in output, the output
   shifted row degree of `appbas` (list of integers, length must be the number
-  of rows of `pmat`).
+  of rows of `pmat`; it cannot be `NULL`).
 
 ### Order zero {#order-zero}
 
@@ -91,7 +92,8 @@ Computes a `shift`-ordered weak Popov approximant basis `P` of `F` at order
 `shift`-ordered weak Popov, which implies these forms. Left approximants
 (rows), `ROW_LOWER` pivots.
 
-- `P` (output): approximant basis, initialized with dimensions $m \times m$;
+- `P` (output): approximant basis, initialized with dimensions $m \times m$ (an
+  exception is thrown otherwise);
 - `rdeg` (output): the `shift`-row degree of `P` (length $m$), or `NULL`; it
   may alias `shift`;
 - `F` (input): input polynomial matrix, $m \times n$;
@@ -99,7 +101,7 @@ Computes a `shift`-ordered weak Popov approximant basis `P` of `F` at order
   column; an exception is thrown if one is negative);
 - `shift` (input): input shift (length $m$), or `NULL` for the zero shift;
 - `form` (input): required form for the output basis (see `poly_mat_form_t`),
-  at most `POPOV`.
+  at most `POPOV` (an exception is thrown otherwise).
 
 ::: details
 The algorithm is a divide and conquer on the sum $D$ of the orders, whose nodes
@@ -127,7 +129,7 @@ only left approximants are supported, that is, `orient` must be `ROW_LOWER` or
 - `appbas` (input): approximant basis;
 - `pmat` (input): polynomial matrix;
 - `order` (input): order;
-- `shift` (input): shift;
+- `shift` (input): shift, or `NULL` for the zero shift;
 - `orient` (input): indicates the orientation and the definition of pivots.
 
 Returns 1 if this is the case, and 0 otherwise, in particular if the dimensions
@@ -232,12 +234,12 @@ the case of a constant matrix $F = V$ with all orders 1. The order $d_b$ at
 interpolant function a point repeated in several columns gives several
 conditions of order 1 at that point, with different vectors of values.
 
-The output `P` must be initialized with dimensions $m \times m$;
-`shift == NULL` means the zero shift; the orders must be nonnegative (an
-exception is thrown otherwise; $D = 0$ gives the identity), and the modulus
-prime. The entries of $F$ need not be reduced: approximants only use the first
-$d_b$ coefficients of the entries of $F_{*,b}$, and M-Padé approximants first
-reduce these entries modulo $(x - \mathtt{pts}[b])^{d_b}$.
+The output `P` must be initialized with dimensions $m \times m$ (an exception
+is thrown otherwise); `shift == NULL` means the zero shift; the orders must be
+nonnegative (an exception is thrown otherwise; $D = 0$ gives the identity), and
+the modulus prime. The entries of $F$ need not be reduced: approximants only
+use the first $d_b$ coefficients of the entries of $F_{*,b}$, and M-Padé
+approximants first reduce these entries modulo $(x - \mathtt{pts}[b])^{d_b}$.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): there is no
 condition on the shift, whose entries may be arbitrary `slong` values; $D$ is
@@ -246,11 +248,11 @@ the number of columns of $V$, so it is bounded by the available memory.
 The cost is about $D^2 (D + m)$ operations, whatever the shift, plus one
 division by a polynomial of degree $d_b$ for each entry of $F_{*,b}$ of degree
 at least $d_b$ (M-Padé with `pts[b]` nonzero): this is suited to $D$ not much
-larger than $m$, with few columns. For example, for one column with $D$ up to
-$8 m$, this is 2 to 28 times faster than `nmod_poly_mat_mbasis` (which gives an
-ordered weak Popov basis), whereas for many columns of small order ($n = m/2$
-columns at order 8 or more) `nmod_poly_mat_mbasis` and `nmod_poly_mat_pmbasis`
-are faster (Intel Xeon with AVX-512, 30- and 60-bit primes).
+larger than $m$, with few columns. For example, for one column,
+`nmod_poly_mat_pmbasis` calls this function when $D \le 3 m$ for $4 < m < 64$
+and when $D \le 6 m$ for $m \ge 64$, whereas for many columns of small order
+($n = m/2$ columns at order 8 or more) `nmod_poly_mat_mbasis` and
+`nmod_poly_mat_pmbasis` are faster.
 
 ::: function
 void nmod_poly_mat_approximant_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F, const slong * orders, const slong * shift)

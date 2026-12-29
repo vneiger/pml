@@ -86,6 +86,13 @@ mode is untuned.
 Without the relations (`nmod_mat_multi_krylov_basis`), the rows of the
 full-rank step are not computed.
 
+## Cost {#cost}
+
+The cost is $O(((r + 1) \delta + m) D^2)$ operations for dense matrices $M_k$:
+the rows of the $\delta + \mathtt{nlm} \le (r + 1) \delta + m$ monomials, and a
+few more which are discarded, are computed by the product of a row by one of
+the $M_k$, then eliminated.
+
 ## Memory {#memory}
 
 One block of $(2 D + 4 c) D$ words, where $c \le m + D$ is the chunk size,
@@ -94,8 +101,9 @@ elimination ($D \times D$, which also holds the triangular factor of the
 relations) and four $c \times D$ matrices for the rows of a chunk and the
 products by the $M_k$. For the relations, the rows of the minimal monomials (or
 their coefficients on the echelon basis, also $D$ words each) are kept until
-the end: up to $(r \delta + m) D \le (r D + m) D$ words. The number of minimal
-monomials is not known in advance.
+the end, in an array which grows by doubling (the number of minimal monomials
+is not known in advance): up to about $2 (r \delta + m) D \le 2 (r D + m) D$
+words. The output ($B$ and $R$) is allocated in addition.
 
 ## Matrices which do not commute {#non-commuting}
 
@@ -141,8 +149,9 @@ commuting matrices would give only changes the basis and the relations: nothing
 can detect it. Whether the three conditions are met thus depends on the
 scheduling: the chunk size (which depends on $D$), the budget of speculation
 ($2 d + 1 \le |\nu X_k|$), the order on the monomials and the shift. On random
-matrices which do not commute, about 1% to 4% of the inputs meet them; the
-others return an output which is not specified. The matrices given by points
+matrices which do not commute, about 5% of the inputs meet them over GF(2), 1%
+over GF(3), and almost none when the field is not very small; the others return
+an output which is not specified. The matrices given by points
 and staircases, with or without multiplicities
 ([](algorithms/krylov/structured)), always commute.
 

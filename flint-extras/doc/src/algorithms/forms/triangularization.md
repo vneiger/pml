@@ -50,12 +50,13 @@ unimodular, and then the corresponding diagonal entries of the Hermite form are
 all $1$.
 
 At the top level of the recursion, this certificate succeeds for generic
-matrices with any given degree pattern. At deeper levels, the matrix $K F_L$ is
-not generic; the certificate was observed to succeed at all levels for generic
-matrices with uniform, row-wise or column-wise degrees, in which case the whole
-computation consists of a kernel basis computation and a product at each level
-of the recursion, and the computed diagonal is $(\det(F), 1, \ldots, 1)$ up to
-normalization.
+matrices with any given degree pattern, whenever the row basis is unimodular
+(which may not be the case if there are zero entries). At deeper levels, the
+matrix $K F_L$ is not generic; the certificate was observed to succeed at all
+levels for generic matrices with uniform, row-wise or column-wise degrees, in
+which case the whole computation consists of a kernel basis computation and a
+product at each level of the recursion, and the computed diagonal is $(\det(F),
+1, \ldots, 1)$ up to normalization.
 
 The certificate may fail at deeper levels of the recursion while $R$ is
 unimodular (observed for generic matrices with some non-uniform degree

@@ -21,7 +21,8 @@ AVX-512.
 ::: function
 void nmod_vec_primes(nn_ptr v, slong n, flint_bitcnt_t s)
 
-Vector of `n` consecutive primes of exactly `s` bits.
+Sets `v` to the `n` smallest primes larger than $2^{s-1}$, for `n >= 1` and `s
+>= 2`. An exception is raised if they do not all have `s` bits.
 
 ::: details
 Only used by `fmpz_mat_mul_multimod`. FLINT has no equivalent: a loop on
@@ -35,7 +36,7 @@ Only used by `fmpz_mat_mul_multimod`. FLINT has no equivalent: a loop on
 void nmod_vec_integer_dot_product(nn_ptr res, nn_srcptr v1, nn_srcptr v2, ulong len, ulong max_bits1, ulong max_bits2)
 
 Computes `sum(v1[i]*v2[i], 0 <= i < len)`, and stores the result in 3 limbs of
-`res`.
+`res`, least significant limb first.
 
 - `v1` and `v2` have length at least `len`, `len < 2^FLINT_BITS`;
 - all entries of `v1` have `<= max_bits1` bits, `max_bits1 <= FLINT_BITS`;

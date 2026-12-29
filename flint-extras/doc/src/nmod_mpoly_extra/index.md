@@ -56,7 +56,9 @@ order of the computation, and $b_t$, of exponents `bexp[t]` and position
 The array `G` must hold `res->nlm * res->m` polynomials initialized for `ctx`,
 which must have `res->nvars` variables and the modulus of `res`; its order is
 used only to sort the terms (so that, if it is not the base order of the
-computation, the first terms of the polynomials are not the $\nu_j$).
+computation, the first terms of the polynomials may not be the $\nu_j$). An
+exception is raised if `res` does not have the relations, or if `ctx` does not
+have `res->nvars` variables or the modulus of `res`.
 
 ::: details
 For one variable and `MOD_ORD_TOP`, the elements are the rows of the shifted
@@ -148,7 +150,8 @@ do not commute, which the kernel detects for some of these families, see
 one, either $-2$ or 1 with an output which is not specified is returned.
 
 The exceptions are those of `nmod_mat_mulmat_set_mpoly_module_groebner`, for
-both orders.
+both orders, and one is raised if `ctx` and `ctxin` do not have the same number
+of variables and the same modulus.
 
 ::: details
 Algorithm: the multivariate Krylov kernel with the multiplication matrices,
@@ -258,8 +261,9 @@ Algorithm: `nmod_mat_multi_krylov_kernel_staircase` for the staircase of $J$
 coefficients of the $f_i$ on its monomials (the terms of the $f_i$ which are in
 $J$ are not used); see [](algorithms/krylov/groebner#approximation). Cost: that
 of the kernel (see [](nmod_mat_extra#multi-krylov-structured)) for the
-dimension $D = d_0 \cdots d_{r-1}$, plus $O(r)$ operations for each monomial of
-the staircase and each term of the $f_i$, and the conversion of the output.
+dimension $D = d_0 \cdots d_{r-1}$, plus $O(r^2)$ operations for each monomial
+of the staircase and $O(r)$ for each term of the $f_i$, and the conversion of
+the output.
 :::
 :::
 

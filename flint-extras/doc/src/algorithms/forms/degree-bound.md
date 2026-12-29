@@ -32,9 +32,11 @@ Using this method for this quantity is classical in several contexts:
   relaxation for the degree of the determinant, which uses the dual potentials
   to check whether the bound is reached [@Mur95].
 
-The bound is also called GenericDetBnd in [@GSSV12, Fact 11], where it is not
-computed but approximated from below by a greedy choice. This is commented in
-more details in [](#partial-linearization).
+The bound is also called GenericDetBnd in [@GSSV12, Fact 11] (there, zero
+entries must be counted with degree $0$ for its Corollary 3 to hold, whereas
+they are excluded here), where it is not computed but approximated from below
+by a greedy choice. This is commented in more details in
+[](#partial-linearization).
 
 ## Algorithm {#algorithm}
 
@@ -178,7 +180,7 @@ entries with weight $0$, and a nonnegative optimal dual, obtained e.g. by
 adding $k$ dummy jobs of weight $0$), and the dual gives the $e_i$ and $f_j$.
 
 Guarantees: this is at most the $2 \sum_i e_i$ of [@GSSV12, Corollary 3], and
-less than $\mathrm{MWM} / d$; hence fewer than $2n$ extra rows and columns at
+less than $\mathrm{MWM} / d$; hence fewer than $n$ extra rows and columns at
 degree $\lceil \mathrm{MWM} / n \rceil \le \lceil 2E / n \rceil$, and never
 worse than [@GSSV12] at its degree $\lceil E / n \rceil$.
 

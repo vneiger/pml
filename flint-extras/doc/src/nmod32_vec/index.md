@@ -70,7 +70,9 @@ The functions below accumulate 8 terms:
 - `len` is at most `DOT2_ACC8_MAX_LEN`, which is `380368697` (about
   $2^{28.5}$).
 
-See the bottom of `flint/src/nmod_vec/dot.c` for more details.
+See constraints (C0-8) and (C2) at the bottom of `flint/src/nmod_vec/dot.c` for
+more details; FLINT no longer needs (C2), the functions below do, since they
+compute the final value in one word.
 :::
 
 ::: warning

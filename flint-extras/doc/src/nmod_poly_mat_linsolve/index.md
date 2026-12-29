@@ -17,10 +17,7 @@ and approximant bases elsewhere in PML. This differs from FLINT's solving
 functions (`nmod_mat_solve`, `nmod_poly_mat_solve`, ...), which solve $A X =
 B$.
 
-::: warning
-These solving functions are not finalized yet, and this convention (as well as
-their interfaces) may change in the future.
-:::
+
 
 ::: summary algorithms/systems/series-solution :::
 
@@ -36,6 +33,15 @@ $X A = B \bmod x^{\mathit{prec}}$; in other words, $X = B A^{-1} \bmod
 x^{\mathit{prec}}$, where $A^{-1}$ is the inverse of $A$ in the ring of
 matrices over the power series.
 
+In the functions below:
+
+- `X` must be initialized with the same dimensions as `B`; it may alias `A` or
+  `B`;
+- the return value is 1 if $A(0)$ is invertible (or if `prec` is zero, or if
+  $m$ is zero), and 0 otherwise, in which case `X` is not modified;
+- only the coefficients of `A` and `B` of degree less than `prec` are used;
+- nonpositive values of `prec` are considered as 0.
+
 ::: function
 int nmod_poly_mat_solve_series(nmod_poly_mat_t X, const nmod_poly_mat_t A, const nmod_poly_mat_t B, slong prec)
 
@@ -45,8 +51,7 @@ below depending on the dimensions, on `prec`, on the degree of $A$ (modulo
 $x^{\mathit{prec}}$), and on the number of primes of the `fft_small` transforms
 for this modulus.
 
-Same conventions as `nmod_poly_mat_solve_series_dixon` (dimensions, aliasing,
-return value, coefficients used).
+
 
 ::: details
 With $d$ the degree of $A$ (modulo $x^{\mathit{prec}}$), the rule is as follows
@@ -55,7 +60,9 @@ description):
 
 - for $m = 1$, each row of $X$ is computed by `nmod_poly_div_series`;
 - for small degrees ($d$ up to 12 to 96, depending on $m$, the modulus, and
-  whether FLINT multiplies matrices with AVX-512 IFMA),
+  whether FLINT multiplies matrices with AVX-512 IFMA), if $\mathit{prec}\, n$
+  is not small compared with $m d$ (at least $m d / 32$, or $m d / 64$ with
+  IFMA, or $m d / 4$ for the moduli above 52 bits, 50 bits without IFMA),
   `nmod_poly_mat_solve_series_basecase`;
 - otherwise, `nmod_poly_mat_solve_series_divconquer` if $\mathit{prec}\, n$ is
   at most 3 times $m d$ (that is, when the precision is not much larger than
@@ -77,7 +84,8 @@ description):
   when FLINT multiplies matrices with AVX-512 IFMA; the divide and conquer for
   $m \ge 32$, $d \le 8$ and $n \ge m/4$ (above the same 52 or 50 bits).
 
-The rule was measured on five machines (Intel Xeon with and without AVX-512
+A first version of the rule, without the truncated inverse, was measured on
+five machines (Intel Xeon with and without AVX-512
 IFMA, Intel Core Ultra with AVX2, Apple M4), for primes of 17 to 60 bits: on
 average 4% to 5% slower than the best of the three methods for each input, at
 most 3.3 times slower.
@@ -108,8 +116,7 @@ Computes the power series solution $X = B A^{-1} \bmod x^{\mathit{prec}}$ (see
 [](nmod_poly_mat_linsolve#series-solution)) coefficient by coefficient. This is
 the fastest method for small degrees of $A$ (see `nmod_poly_mat_solve_series`).
 
-Same conventions as `nmod_poly_mat_solve_series_dixon` (dimensions, aliasing,
-return value, coefficients used).
+
 
 ::: details
 With $d = \min(\deg(A), \mathit{prec} - 1)$, $\hat A_i = - A_i A_0^{-1}$ for $1
@@ -121,7 +128,7 @@ $$ X_t = \bar B_t + \sum_{1 \le i \le \min(t, d)} X_{t-i} \hat A_i, $$
 the sum being one product of an $n \times (k m)$ matrix by a $(k m) \times m$
 matrix (with $k = \min(t, d)$). The matrices $\hat A_i$ cost one product of a
 $(d m) \times m$ matrix by $A_0^{-1}$, and the $\bar B_t$ are computed by
-products of $A_0^{-1}$ by several coefficients of $B$ at once.
+products of several coefficients of $B$ at once by $A_0^{-1}$.
 
 This is Dixon's lifting with order 1 (see `nmod_poly_mat_solve_series_dixon`),
 applied to the equivalent system $X \bar A = \bar B$, where $\bar A = A
@@ -145,8 +152,9 @@ such small matrices.
 Cost: about $n m^2\, \mathit{prec}\, d$ operations, at the speed of products of
 matrices with $n$ rows, plus $d m^3$ for the $\hat A_i$.
 
-Memory: besides the output, about $n m (5 d + 64)$ words for a buffer of the
-last coefficients of $X$, and $d m^2$ for the $\hat A_i$.
+Memory: besides the output, about $n m (d + \max(4 d, 64))$ words for a buffer
+of the last coefficients of $X$, up to twice this for coefficients of $B$, and
+$d m^2$ for the $\hat A_i$.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): `prec` is
 assumed to be at most `WORD_MAX / 2`.
@@ -171,18 +179,18 @@ precision. This is the fastest method when the precision is at most a few times
 the degree of $A$ (Dixon's lifting is then a full Newton inversion), and for
 moderate degrees (see `nmod_poly_mat_solve_series`).
 
-Same conventions as `nmod_poly_mat_solve_series_dixon` (dimensions, aliasing,
-return value, coefficients used).
+
 
 ::: details
 The coefficients of $X$ of degree less than $h$ are computed recursively, where
 $h$ is the largest power of two less than `prec`; then the contribution of this
 part of $X$ to the next coefficients of the residue $B - X A$ is subtracted by
 one middle product, and the remaining coefficients are computed recursively.
-Below a few coefficients (see `base` in
-`_nmod_poly_mat_solve_series_divconquer`), the coefficients of $X$ are computed
-one by one as in `nmod_poly_mat_solve_series_basecase`, but without forming the
-$\hat A_i$ (one product by the coefficients of $A$, then one by $A_0^{-1}$).
+Below 8 to 64 coefficients, depending on $m$, the modulus and the machine (see
+`base` in `_nmod_poly_mat_solve_series_divconquer`), the coefficients of $X$
+are computed one by one as in `nmod_poly_mat_solve_series_basecase`, but
+without forming the $\hat A_i$ (one product by the coefficients of $A$, then
+one by $A_0^{-1}$).
 
 With $d = \deg(A)$, only the last $\min(h, d)$ coefficients of the first part
 contribute, and only to the next $\min(\mathit{prec} - h, d)$ coefficients of
@@ -223,20 +231,14 @@ choice. For tests and profiles.
 int nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X, const nmod_poly_mat_t A, const nmod_poly_mat_t B, slong order, slong prec)
 
 Computes the power series solution $X = B A^{-1} \bmod x^{\mathit{prec}}$ (see
-[](nmod_poly_mat_linsolve#series-solution)) by $x$-adic lifting à la Dixon: the
-truncated inverse of $A$ at order `order` is computed by
+[](nmod_poly_mat_linsolve#series-solution)) by $x$-adic lifting à la Dixon
+[@Dix1982]: the truncated inverse of $A$ at order `order` is computed by
 `nmod_poly_mat_inv_series`, and then each iteration finds `order` new
 coefficients of $X$, by a low product with this truncated inverse and a middle
 product with $A$ (to update the residue).
 
-- `X` must be initialized with the same dimensions as `B`; it may alias `A` or
-  `B`;
-- the return value is 1 if $A(0)$ is invertible (or if `prec` is zero, or if
-  $m$ is zero), and 0 otherwise, in which case `X` is not modified;
-- if `order` is nonpositive, a default order is used; in any case, `order` is
-  reduced to `prec` if it is larger;
-- only the coefficients of `A` and `B` of degree less than `prec` are used;
-- nonpositive values of `prec` are considered as 0.
+If `order` is nonpositive, a default order is used; in any case, `order` is
+reduced to `prec` if it is larger.
 
 ::: details
 The residue is kept of length less than $\operatorname{length}(A)$, and each
@@ -249,11 +251,11 @@ except for small degrees and dimensions (see
 `fft_small` transforms are computed once and stored (see
 `nmod_poly_mat_mulmid_precomp_right_init`), so that an iteration only
 transforms the left operands and the results. The default order is then short,
-about $\deg(A)$ for one row in $B$ (for one row, the stored transforms make
-each iteration cost about $m^2$ pointwise products per coefficient of $X$, and
-a longer order only makes the truncated inverse more expensive), longer for
-more rows. Without stored transforms, the default order is $8
-\operatorname{length}(A)$. When the order is at least `prec` (a single
+between $\deg(A)$ and $3 \deg(A)$ for one row in $B$ (for one row, the stored
+transforms make each iteration cost about $m^2$ pointwise products per
+coefficient of $X$, and a longer order only makes the truncated inverse more
+expensive), longer for more rows. Without stored transforms, the default order
+is $8 \operatorname{length}(A)$. When the order is at least `prec` (a single
 iteration: the truncated inverse at order `prec` and one low product), no
 transforms are stored.
 
@@ -293,10 +295,9 @@ int nmod_poly_mat_solve_series_high_order_lifting(nmod_poly_mat_t X, const nmod_
 Computes the power series solution $X = B A^{-1} \bmod x^{\mathit{prec}}$ (see
 [](nmod_poly_mat_linsolve#series-solution)) by high-order lifting [@Sto2003].
 
-Same conventions as `nmod_poly_mat_solve_series_dixon` (dimensions, aliasing,
-return value, coefficients used).
 
-Note: for one row in $B$ (and $m$ rows or less), Dixon's lifting
+
+Note: for $B$ with at most $m$ rows, Dixon's lifting
 (`nmod_poly_mat_solve_series_dixon`) is faster in practice.
 
 ::: details
@@ -334,8 +335,8 @@ words for $B$ longer than $2 \deg(A)$, and at most about $m \max(m, n)\,
 
 The cost of high-order lifting, $\tilde O(m^\omega e \log(n_b))$ for the slices
 and the residues when $n_b n$ is about $m$, is asymptotically smaller than the
-$\tilde O(m^2\, \mathit{prec})$ of Dixon's lifting, although the latter is
-faster in practice for one row in $B$, as noted above.
+$\tilde O(m^2\, \mathit{prec})$ of Dixon's lifting for one row in $B$, although
+the latter is faster in practice, as noted above.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): `prec` is
 assumed to be at most `WORD_MAX / 4` (see `nmod_poly_mat_inv_series`).
@@ -410,6 +411,10 @@ terms, with `den` monic. The modulus must be prime. An exception is thrown if
 `den_method` is not one of `NMOD_POLY_MAT_LINSOLVE_RECONSTRUCTION` and
 `NMOD_POLY_MAT_LINSOLVE_DETERMINANT`.
 
+If $b$ is zero (or the dimension of $A$ is 0), then `u` is 0 and `den` is 1. If
+$A$ has a zero row or a zero column, `nmod_poly_mat_linsolve_via_kernel` is
+called.
+
 ::: details
 The algorithm is described in [](algorithms/systems/linear-systems#via-series).
 The output is always correct; only the running time depends on the random
@@ -452,7 +457,8 @@ int nmod_poly_mat_linsolve_geometric(nmod_poly_mat_t u, nmod_poly_t den, const n
 Computes `u` and `den` such that $u A = \mathit{den}\, b$ (see
 [](nmod_poly_mat_linsolve#polynomial-solution)), for a square matrix $A$, by
 evaluation and interpolation. Same specification as
-`nmod_poly_mat_linsolve_via_series` (there is no random choice here).
+`nmod_poly_mat_linsolve_via_series` (there is no random choice here), including
+for zero $b$, and for $A$ of dimension 0 or with a zero row or column.
 
 ::: details
 The algorithm is described in [](algorithms/systems/linear-systems#geometric).

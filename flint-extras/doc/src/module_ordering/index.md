@@ -13,6 +13,12 @@ $<$ on $\K[X]$, given by FLINT's `ordering_t` (`ORD_LEX`, `ORD_DEGLEX`,
 `ORD_DEGREVLEX`; $X_0$ is the most significant variable), and one of the two
 kinds below.
 
+The base orders have FLINT's meaning. For exponents $a$ and $b$: `ORD_LEX`
+compares $a_0$ and $b_0$, then $a_1$ and $b_1$, and so on; `ORD_DEGLEX`
+compares the total degrees, then is as `ORD_LEX`; `ORD_DEGREVLEX` compares the
+total degrees, then $X^a > X^b$ iff the last nonzero entry of $a - b$ is
+negative.
+
 - *Term over position* (`MOD_ORD_TOP`), with shifts $s_0, \ldots, s_{m-1}$ in
   $\N^r$ (all zero if none are given): $X^a \varepsilon_i < X^b \varepsilon_j$
   iff $X^{a + s_i} < X^{b + s_j}$, or these are equal and $i < j$.

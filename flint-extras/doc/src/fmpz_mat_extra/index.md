@@ -9,7 +9,8 @@ order: 20
 ::: function
 void fmpz_mat_mul_multimod(fmpz_mat_t C, const fmpz_mat_t A, const fmpz_mat_t B)
 
-Computes `C = A * B` with a multimodular algorithm for matrix multiplication.
+Computes `C = A * B` with a multimodular algorithm for matrix multiplication;
+the dimensions must be compatible, and `C` may alias `A` or `B`.
 
 ::: details
 Based on FLINT's `fmpz_mat_mul_multi_mod` implementation. Uses our

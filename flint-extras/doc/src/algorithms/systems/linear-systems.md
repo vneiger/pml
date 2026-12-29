@@ -57,9 +57,9 @@ bounds $N$ and $D$ above.
 
 **Expansion point.** If $A(0)$ is singular, the system is solved for $A(x + a)$
 and $b(x + a)$ instead, for some $a$ such that $A(a)$ is invertible, and the
-solution is shifted back. The point $a$ is chosen at random among a few values
-(if $A$ is nonsingular, at most $\deg(\det(A))$ values are unsuitable); if none
-is suitable (this is the case for all of them if $A$ is singular, and may also
+solution is shifted back. A few random points $a$ (at most 7) are tried (if $A$
+is nonsingular, at most $\deg(\det(A))$ values are unsuitable); if none is
+suitable (this is the case for all of them if $A$ is singular, and may also
 happen for small moduli), the solution is computed by
 `nmod_poly_mat_linsolve_via_kernel`.
 

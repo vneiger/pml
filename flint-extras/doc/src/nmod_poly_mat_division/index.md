@@ -29,7 +29,8 @@ Conventions for all functions of this module:
   the remainder is not computed if it is not needed);
 - `Q` and `R` may alias `A` (when the dimensions allow it), but not `B`, and
   they must not alias each other;
-- when a function fails (returns 0), `Q` and `R` are not modified.
+- when a function fails (returns 0), `Q` and `R` are not modified
+  (`nmod_poly_mat_reduce` returns the rank of `B` and does not fail).
 
 The modulus is assumed to be prime.
 
@@ -37,10 +38,10 @@ The modulus is assumed to be prime.
 
 Let $A$ be a $k \times n$ polynomial matrix and $B$ an $m \times n$ polynomial
 matrix. A (right) *division with remainder* of $A$ by $B$ is a pair $(Q, R)$ of
-polynomial matrices, of sizes $k \times m$ and $k \times n$, such that $A = Q B
-+ R$ and $\deg(R_{i,j}) < \cdeg(B)_j$ for all $i$ and $j$, where $\cdeg(B)$ is
-the column degree of $B$ (in particular, $R_{*,j}$ must be zero if $B_{*,j}$ is
-zero).
+polynomial matrices, of sizes $k \times m$ and $k \times n$, such that $A = Q
+B + R$, $\deg(R_{i,j}) < \cdeg(B)_j$ for all $i$ and all $j$ such that
+$B_{*,j}$ is nonzero, and $R_{*,j}$ is zero if $B_{*,j}$ is zero, where
+$\cdeg(B)$ is the column degree of $B$.
 
 **Quotient at infinity.** If $B$ is square and nonsingular, there is a unique
 pair $(Q, R)$ such that $A = Q B + R$ and $R B^{-1}$ is *strictly proper* (each

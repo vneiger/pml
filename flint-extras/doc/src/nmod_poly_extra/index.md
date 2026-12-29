@@ -17,8 +17,9 @@ and extrapolation at `len` points in geometric progression. The test is
 
 ::: details
 For this, the functions currently in FLINT require to find an element of order
-`>= 2*len`, this is feasible as soon as `modn > 2*len`. For the moment `modn >=
-10*len` is required just to make sure that such an element is easily found with
+`>= 2*len`; `nmod_find_root`, which looks for an order larger than `2*len`,
+finds one as soon as `modn > 2*len + 1`. For the moment `modn >= 10*len` is
+required just to make sure that such an element is easily found with
 `nmod_find_root`.
 :::
 :::
