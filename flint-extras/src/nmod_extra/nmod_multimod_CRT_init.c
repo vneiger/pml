@@ -56,7 +56,6 @@ void nmod_multimod_CRT_init(nmod_multimod_CRT_t C, ulong modulus, ulong num_prim
         C->p1_red = (double) (PRIME1 % C->p);
         C->p0p1_red = vec1d_reduce_pm1no_to_0n(vec1d_mulmod(C->p0_red, C->p1_red, C->p, C->pinv), C->p);
         C->p0p1p2_red = vec1d_reduce_pm1no_to_0n(vec1d_mulmod(C->p0p1_red, (double) (PRIME2 % C->p), C->p, C->pinv), C->p);
-        C->p0_red2 = (double) (PRIME0 % PRIME2);
         
         nmod_t mod1;
         nmod_t mod2;
