@@ -52,7 +52,7 @@ static int test_mat_mul_vandermonde(ulong prime, slong m, slong n, slong p,
     for (int v = 1; v <= 2; v++)
     {
         /* vandermonde1: 0, ..., prod_len-1 must be distinct modulo prime;
-         * vandermonde2: 1**2, 2**2, ..., prod_len**2 must be distinct */
+         * vandermonde2: 1**2, 2**2, ..., ceil(prod_len/2)**2 must be distinct */
         if (v == 1 ? !NMOD_POLY_CAN_USE_VANDERMONDE1(prime, prod_len)
                    : !NMOD_POLY_CAN_USE_VANDERMONDE2(prime, prod_len))
             continue;
@@ -111,7 +111,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mul_vandermonde, state)
         switch (n_randint(state, 3))
         {
             case 0: prime = n_nextprime(FLINT_MAX(len - 1, 2) - 1, 1); break;
-            case 1: prime = n_nextprime(FLINT_MAX(2 * (len - 1) - 1, 2), 1); break;
+            case 1: prime = n_nextprime(FLINT_MAX(len - 1, 2), 1); break;
             default: prime = n_randprime(state, 2 + n_randint(state, 63), 1);
         }
 
