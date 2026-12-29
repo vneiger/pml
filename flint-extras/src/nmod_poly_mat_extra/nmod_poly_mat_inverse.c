@@ -26,7 +26,7 @@
 /*------------------------------------------------------------*/
 
 /* Provisional thresholds, depending on the dimension m (see the documentation
- * in nmod_poly_mat_inverse.h).
+ * of nmod_poly_mat_inverse.h).
  * \todo tuning (also depending on the modulus?) */
 
 slong _nmod_poly_mat_inv_series_cutoff(slong m)

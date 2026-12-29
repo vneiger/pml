@@ -165,7 +165,7 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
      * has length at most w, see below), and the truncated inverse is cheap;
      * without, each product transforms C again (or uses products of short
      * polynomials) and longer orders amortize this, see
-     * nmod_poly_mat_solve_series_dixon in nmod_poly_mat_linsolve.h */
+     * nmod_poly_mat_solve_series_dixon in the documentation */
     slong N = 0;
     int use_precomp = _dixon_use_precomp(A->modulus, m, n, lenA, precomp, &N);
     if (order <= 0)
@@ -537,7 +537,7 @@ int nmod_poly_mat_linsolve_via_kernel(nmod_poly_mat_t u,
 /*------------------------------------------------------------*/
 
 /* Degree bounds for u A = den b, with A square n x n (n >= 1) and b nonzero
- * (see nmod_poly_mat_linsolve_via_series in nmod_poly_mat_linsolve.h):
+ * (see nmod_poly_mat_linsolve_via_series in the documentation):
  * deg(det(A)) <= D, and the entries of b adj(A) have degree at most N.
  * Returns 0 if A has a zero row or a zero column (then A is singular), and 1
  * otherwise. */
@@ -764,8 +764,8 @@ static int _linsolve_via_series(nmod_poly_mat_t u, nmod_poly_t den,
         /* X = b1 A1^{-1} mod x^prec, prec = Np + D + 1, then q = denominator
          * of a random linear combination s of its entries, and w = q X mod
          * x^prec: if w has degree at most Np, then w / q is the solution in
-         * lowest terms (see nmod_poly_mat_linsolve_via_series in
-         * nmod_poly_mat_linsolve.h) */
+         * lowest terms (see nmod_poly_mat_linsolve_via_series in the
+         * documentation) */
         const slong Np = FLINT_MAX(N, D - 1);
         const slong prec = Np + D + 1;
         series(X, A1, b1, prec);

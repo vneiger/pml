@@ -367,7 +367,7 @@ _mkt_mosaic_conj(nmod_mat_struct * Mtop, slong * sizes, slong * perm,
       time random top rows and F: same output as
       nmod_mat_krylov_kernel_mosaic_companion on the same data, TOP with a
       shift against the same shift and POT against the Hermite shift
-      i (D + 1) (see nmod_mat_extra.h, group MultiKrylov); sizes or perm
+      i (D + 1) (see the documentation of nmod_mat_extra.h); sizes or perm
       NULL, half of the time, if the sizes are one or perm the identity.
 */
 TEST_FUNCTION_START(nmod_mat_multi_krylov_kernel_mosaic_companion, state)

@@ -12,8 +12,8 @@
 
 /*
     Exceptions of the Krylov functions: invalid calls for each condition
-    which nmod_mat_extra.h says is checked. The message of the exception
-    is looked at, so that another check cannot hide a missing one.
+    which the documentation of nmod_mat_extra.h says is checked. The message
+    of the exception is looked at, so that another check cannot hide a missing one.
 */
 
 #include <flint/test_helpers.h>

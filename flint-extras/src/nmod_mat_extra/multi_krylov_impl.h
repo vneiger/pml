@@ -25,7 +25,8 @@ extern "C" {
 
 /*
     Internal interface of the multivariate Krylov functions
-    (multi_krylov*.c), see nmod_mat_extra.h for the definitions.
+    (multi_krylov*.c), see the documentation of nmod_mat_extra.h for the
+    definitions.
 
     A monomial X^e eps_i of K[X_0, ..., X_{r-1}]^m is given by its exponent
     vector e (r = nvars nonnegative entries, e[k] the exponent of X_k) and
@@ -227,7 +228,7 @@ void _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
 
 /*
     Multiplication matrices in a monomial basis (mulmat.c, see
-    nmod_mat_mulmat_t in nmod_mat_extra.h).
+    nmod_mat_mulmat_t in the documentation of nmod_mat_extra.h).
 
     _nmod_mat_mulmat_ops_init: the r = Q->nvars operators of Q, of the
     mosaic companion kind (they reference Q->Mtop), to be cleared by
@@ -267,7 +268,8 @@ void _nmod_mat_multi_krylov_check_order(slong nvars, ordering_t ord,
     than c (one product by an operator, cost O(nchains[l] D)). The result
     is the matrix of the multiplication if the n vectors (leading monomial
     j minus the tail given by row j of N) are a Groebner basis; if they are
-    not, the matrices do not commute (see nmod_mat_extra.h, group MulMat).
+    not, the matrices do not commute (see the section on multiplication
+    matrices in the documentation of nmod_mat_extra.h).
 */
 void _nmod_mat_mulmat_ops_init(_nmod_mat_krylov_op_struct * ops,
         const nmod_mat_mulmat_t Q);

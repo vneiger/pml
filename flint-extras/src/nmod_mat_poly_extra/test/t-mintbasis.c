@@ -38,8 +38,8 @@
  * Also includes an explicit, non-random d=0 case, mirroring mbasis's own
  * order 0 case (see t-mbasis_variants.c): with no points, the two variants,
  * the dispatcher and nmod_poly_mat_mintbasis return the identity and leave
- * the shift unchanged, without reading pts and E (see "No point" in
- * nmod_poly_mat_interpolant.h).
+ * the shift unchanged, without reading pts and E (see "No point" in the
+ * documentation of nmod_poly_mat_interpolant.h).
  *
  * Also includes an explicit very-small-prime stress block (prime in
  * {2,3,5,7,11}): the main randomized loop below never picks a prime under

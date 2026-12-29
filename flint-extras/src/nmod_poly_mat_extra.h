@@ -13,26 +13,8 @@
 #ifndef NMOD_POLY_MAT_EXTRA_H
 #define NMOD_POLY_MAT_EXTRA_H
 
-/**
- * \file nmod_poly_mat_extra.h
- * \brief Main header for matrices with univariate polynomial entries modulo word-size prime
- * \version 0.0
- * \date 2022-06-25
- *
- * This is the main header for functions for matrices over the univariate
- * polynomials with coefficients in a finite field Z/pZ for "small" p
- * (word-size, so that we use a representation with flint's ``nmod``). The
- * purpose of this file is only to include all relevant headers (each one
- * gathers functions for a specific kind of tasks). This file contains general
- * TODOs, and may contain a few declarations that do not require a separate
- * header (for the moment).
- *
- * \todo benchmark performance
- * \todo test for memory leaks
- *
- * \todo Note: all parameters are supposed init
- *
- */
+/* TODO benchmark performance
+ * TODO test for memory leaks */
 
 // include flint's matrices
 #include <flint/nmod_poly_mat.h>
@@ -62,7 +44,6 @@
 #include "nmod_poly_mat_row_basis.h"
 
 #include "nmod_poly_mat_division.h"
-
 
 // TODO implem + doc
 //slong nmod_poly_mat_linsolve_mulders_storjohann(nmod_poly_mat_t mat);

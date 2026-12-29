@@ -14,8 +14,8 @@
 #include "nmod_mat_extra.h"
 
 /*
-    Staircases (see nmod_mat_extra.h): the exponent vectors closed under
-    division which satisfy a condition `in` stable under division, in
+    Staircases (see the documentation of nmod_mat_extra.h): the exponent
+    vectors closed under division which satisfy a condition `in` stable under division, in
     increasing order for ORD_LEX (X_0 most significant), by an odometer
     on the exponents: after e, the next element is e + e_k with all the
     later entries reset to zero, for the largest k for which it satisfies

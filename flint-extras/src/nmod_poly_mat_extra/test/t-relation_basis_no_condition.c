@@ -14,8 +14,8 @@
  * orders 0, or no column) and no point (or matrices E_k without column).
  * Every entry point returns the identity and leaves the shift unchanged,
  * without reading pts and E when there is no point (they are NULL here); see
- * "Order zero" in nmod_poly_mat_approximant.h and "No point" in
- * nmod_poly_mat_interpolant.h. Also: for the general interface in Popov form,
+ * "Order zero" and "No point" in the documentation of
+ * nmod_poly_mat_approximant.h and nmod_poly_mat_interpolant.h. Also: for the general interface in Popov form,
  * the columns of order 0 can be removed without changing the output. */
 
 #include <flint/test_helpers.h>

@@ -35,36 +35,33 @@
 # endif
 #endif
 
-/*-------------------------------------------------*/
-/* some basic additions to FLINT's machine vectors */
-/*-------------------------------------------------*/
+/*------------------------------------------------------------*/
+/* Some basic additions to FLINT's machine vectors            */
+/*------------------------------------------------------------*/
 
 #if PML_HAVE_MACHINE_VECTORS
 
-
 #if PML_HAVE_AVX2  /* already in flint's machine_vectors for NEON/ARM64 */
-/* returns a + b mod n, assuming a,b reduced mod n            */
+
 FLINT_FORCE_INLINE vec1n vec1n_addmod(vec1n a, vec1n b, vec1n n)
 {
     return n - b > a ? a + b : a + b - n;
 }
 #endif  /* PML_HAVE_AVX2 */
 
-/* returns a + b mod n, assuming a,b reduced mod n            */
 FLINT_FORCE_INLINE vec1d vec1d_addmod(vec1d a, vec1d b, vec1d n)
 {
     return a + b - n >= 0 ? a + b - n : a + b;
 }
 
 #if PML_HAVE_AVX2
-/* returns a + b mod n, assuming a,b reduced mod n            */
+
 FLINT_FORCE_INLINE vec4d vec4d_addmod(vec4d a, vec4d b, vec4d n)
 {
     return vec4d_reduce_2n_to_n(vec4d_add(a, b), n);
 }
 #endif  /* PML_HAVE_AVX2 */
 
-/* loads a vec4n from a and converts it to double             */
 #if PML_HAVE_AVX512
 FLINT_FORCE_INLINE vec4d vec4d_load_unaligned_nn_ptr(nn_ptr a)
 {
@@ -78,7 +75,6 @@ FLINT_FORCE_INLINE vec4d vec4d_load_unaligned_nn_ptr(nn_ptr a)
 }
 #endif
 
-/* converts a vec4d to vec4n and stores it                    */
 FLINT_FORCE_INLINE void vec4d_store_unaligned_nn_ptr(nn_ptr dest, vec4d a)
 {
     vec4n_store_unaligned(dest, vec4d_convert_limited_vec4n(a));
@@ -86,11 +82,9 @@ FLINT_FORCE_INLINE void vec4d_store_unaligned_nn_ptr(nn_ptr dest, vec4d a)
 
 #endif
 
-
-
-/*----------------------------------------------------*/
-/* some AVX-only additions to FLINT's machine vectors */
-/*----------------------------------------------------*/
+/*------------------------------------------------------------*/
+/* Some AVX-only additions to FLINT's machine vectors         */
+/*------------------------------------------------------------*/
 
 #if PML_HAVE_AVX2
 
@@ -125,26 +119,23 @@ FLINT_FORCE_INLINE void vec4d_store_unaligned_nn_ptr(nn_ptr dest, vec4d a)
 #endif /* PML_HAVE_AVX2 */
 
 #if PML_HAVE_AVX512
-// avx512 horizontal sum
+
 FLINT_FORCE_INLINE ulong _mm512_hsum(__m512i a) {
     return _mm512_reduce_add_epi64(a);
 }
 #endif /* PML_HAVE_AVX512 */
 
-/*----------------------------------------------------*/
-/* small transposes of ulong blocks                   */
-/*----------------------------------------------------*/
+/*------------------------------------------------------------*/
+/* Small transposes of ulong blocks                           */
+/*------------------------------------------------------------*/
 
 /* vec4n_unpacklo, vec4n_unpackhi, vec4n_permute2_0_2, vec4n_permute2_1_3 and
  * VEC4N_TRANSPOSE (and vec2n_unpacklo, vec2n_unpackhi on NEON) are provided
  * by <flint/machine_vectors.h> for both its AVX2 and NEON backends since
  * FLINT #2871 (cache-efficient and SIMD nmod_mat transpose). */
 
-/* 8x8 transpose of ulong blocks, AVX-512: 24 shuffle uops for 64 words. */
 #if PML_HAVE_AVX512
 
-/* view the 8 vectors as the rows of an 8x8 matrix; named arguments rather
- * than arrays, as VEC4D_TRANSPOSE, so that nothing has to live in memory */
 #define VEC8N_TRANSPOSE(z0, z1, z2, z3, z4, z5, z6, z7,                  \
                         a0, a1, a2, a3, a4, a5, a6, a7)                  \
 do {                                                                     \
@@ -175,6 +166,5 @@ do {                                                                     \
 } while (0)
 
 #endif  /* PML_HAVE_AVX512 */
-
 
 #endif /* ifndef __MACHINE_VECTORS__H */

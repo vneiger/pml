@@ -18,9 +18,9 @@
 #include "nmod_poly_mat_forms.h"   /* row and column degrees */
 #include "nmod_poly_mat_utils.h"   /* linearization */
 
-/* Two methods: one product of constant matrices on the linearization (see
- * nmod_poly_mat_utils.h), or the naive product, entry by entry, by scalar
- * times polynomial updates (vectorized in FLINT). The latter wins for long
+/* Two methods: one product of constant matrices on the linearization (see the
+ * documentation of nmod_poly_mat_utils.h), or the naive product, entry by
+ * entry, by scalar times polynomial updates (vectorized in FLINT). The latter wins for long
  * entries when each output entry combines few inputs, for very small
  * products, and more often above 52 bits, where nmod_mat_mul is slower.
  * Provisional rule, measured on left products of dense random matrices on a

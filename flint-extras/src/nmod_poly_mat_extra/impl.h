@@ -1442,8 +1442,8 @@ void _nmod_poly_mat_mulmid_sd_fft_matmul_bounded(nmod_poly_mat_t res,
                                         slong nlo, slong nhi, ulong membytes);
 
 /* Precomputed transforms of a right operand for the middle products of
- * mul_sd_fft_direct.c (see nmod_poly_mat_mulmid_precomp_right_init in
- * nmod_poly_mat_multiply.h): the plan for the window [nlo, nhi) of products
+ * mul_sd_fft_direct.c (see nmod_poly_mat_mulmid_precomp_right_init in the
+ * documentation of nmod_poly_mat_multiply.h): the plan for the window [nlo, nhi) of products
  * A * B with A having entries of length at most lenA and B (fixed) entries
  * of length at most lenB, and the transforms of B. Returns NULL if
  * PML_HAVE_MACHINE_VECTORS is not set, if the plan fails, if the arguments
@@ -1462,9 +1462,10 @@ void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(nmod_poly_mat_t C,
                                                        const void * pre, slong nhi);
 void _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right_clear(void * pre);
 
-/* Wrapped products (see _nmod_poly_mat_mul_wrap_sd_fft_direct in
- * nmod_poly_mat_multiply.h): the transform length L = 2^max(4, clog2(N)),
- * the smallest power of two at least max(N, 16), for N >= 1 */
+/* Wrapped products (see _nmod_poly_mat_mul_wrap_sd_fft_direct in the
+ * documentation of nmod_poly_mat_multiply.h): the transform length
+ * L = 2^max(4, clog2(N)), the smallest power of two at least max(N, 16), for
+ * N >= 1 */
 static inline slong _nmod_poly_mat_wrap_length(slong N)
 {
     /* FLINT_BIT_COUNT(N - 1) = ceil(log2(N)) for N >= 1 */
@@ -2693,8 +2694,8 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
 #endif
 
 /* Row bases and Hermite diagonal (row_basis.c, lnz_triangularization.c): the
-   defaults of the thresholds, formerly in nmod_poly_mat_row_basis.h and
-   nmod_poly_mat_forms.h, whose documentation gives them in words. */
+   defaults of the thresholds; the documentation of nmod_poly_mat_row_basis.h
+   and nmod_poly_mat_forms.h gives them in words. */
 
 /* Threshold on `pmat->c * deg(pmat)` below which the general interface uses
  * ::_nmod_poly_mat_row_basis_weak_popov rather than the Zhou-Labahn approach,

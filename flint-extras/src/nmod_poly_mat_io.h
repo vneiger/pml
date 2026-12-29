@@ -13,15 +13,6 @@
 #ifndef NMOD_POLY_MAT_IO_H
 #define NMOD_POLY_MAT_IO_H
 
-/** \brief Input/output functions routines for univariate polynomial matrices
- * over `nmod`
- *
- * \file nmod_poly_mat_io.h
- * \version 0.0
- * \date 2022-06-25
- *
- */
-
 #include <flint/nmod_types.h>
 
 #include "pml.h"
@@ -31,22 +22,16 @@
 extern "C" {
 #endif
 
-/** \todo print to file
- *  \todo pretty print to file
- */
+/* TODO print to file
+ * TODO pretty print to file */
 
-/** Matrix pretty print to standard output */
 void nmod_poly_mat_print_pretty(const nmod_poly_mat_t mat, const char * var);
 
-
-/** Print the degree matrix, see @ref DegreeMatrix */
 void nmod_poly_mat_degree_matrix_print_pretty(const nmod_poly_mat_t mat);
 void nmod_poly_mat_degree_matrix_shifted_print_pretty(const nmod_poly_mat_t mat,
                                                       const slong *shift,
                                                       orientation_t orient);
 
-/** Print the leading matrix, see @ref LeadingMatrix . For uniform shift, one
- * can input `shift = NULL`. */
 void nmod_poly_mat_leading_matrix_print_pretty(const nmod_poly_mat_t mat,
                                                const slong *shift,
                                                orientation_t orient);
