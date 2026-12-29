@@ -61,10 +61,12 @@ Zhou-Labahn-Storjohann algorithm [@ZLS12] in [@LNVZ22, Algorithm 1].
 3. Now $1 \le n \le m/2$. If $F = 0$, return the identity. If $F$ has zero
    rows, compute the kernel basis of its nonzero rows and complete it with unit
    vectors ([](#zero-rows)).
-4. Compute an $s$-ordered weak Popov approximant basis of $F$ at a well chosen
-   order $\sigma$ ([](#choice-of-order)), and gather its rows which are
-   detected to be in the kernel ([](#row-in-kernel)). If they are known to form
-   the whole kernel basis ([](#early-exit)), stop.
+4. Reduce the very large gaps between the entries of $s$, which does not change
+   the kernel basis ([](#shift-gaps)). Compute an $s$-ordered weak Popov
+   approximant basis of $F$ at a well chosen order $\sigma$
+   ([](#choice-of-order)), and gather its rows which are detected to be in the
+   kernel ([](#row-in-kernel)). If they are known to form the whole kernel
+   basis ([](#early-exit)), stop.
 5. Let $P$ be formed by the other rows of the approximant basis. Compute
    recursively a kernel basis $P_2$ of the residual $x^{-\sigma} P F$, for the
    shift $\rdeg_s(P)$, and return the rows found at step 4 and those of
@@ -76,13 +78,45 @@ in the kernel; the recursive call handles it as a unit vector
 ([](#zero-rows)). [@LNVZ22, Algorithm 1, line 24] moves such rows to the kernel
 directly.
 
+### Large gaps in the shift {#shift-gaps}
+
+Let $\beta$ be the sum of the $\min(m, n)$ largest row degrees of $F$ (zero
+rows counting as $0$). For any shift $s$, the $s$-pivot degrees $\delta$ of a
+kernel basis of $F$ satisfy $|\delta| \le \beta$, where $|\delta|$ is the sum
+of the entries of $\delta$: with $\pi$ the pivot index of the $s$-Popov kernel
+basis $P$ and $\pi'$ its complement, $\deg(\det(P_{*,\pi})) = |\delta|$
+($P_{*,\pi}$ is column reduced, with column degree $\delta$), and this degree
+is at most that of a nonzero minor $F_{\pi',J}$ (complementary minors of a
+unimodular completion of $P$), hence at most the sum of the row degrees of
+$F_{\pi',*}$.
+
+Let $t$ be the shift obtained from $s$ by replacing the gaps larger than
+$\beta + 1$ between its sorted entries by $\beta + 1$: the order of the
+entries, and their differences up to $\beta + 1$, are kept. Let $P$ be a kernel
+basis in $t$-ordered weak Popov form, with pivot index $\pi_i$ and pivot degree
+$\delta_i \le \beta$ for row $i$. For each $j$,
+
+- if $t_j \le t_{\pi_i}$, then $t_{\pi_i} - t_j \le s_{\pi_i} - s_j$, and the
+  degree bound on $P_{i,j}$ for $t$ implies the one for $s$;
+- if $t_j > t_{\pi_i} + \delta_i$, then $P_{i,j} = 0$;
+- otherwise $0 < t_j - t_{\pi_i} \le \delta_i < \beta + 1$, so no gap was
+  reduced between these two entries, and $s_j - s_{\pi_i} = t_j - t_{\pi_i}$.
+
+So $P$ is in $s$-ordered weak Popov form with the same pivots (and $s$-Popov if
+it is $t$-Popov). Only its shifted row degree differs: $s_{\pi_i} + \delta_i$
+instead of $t_{\pi_i} + \delta_i$.
+
+The cost depends on the sum of the entries of the shift
+([](#choice-of-order)), so working with $t$ makes it independent of how large
+the gaps of $s$ are.
+
 ### Minimizing the shift {#diff-shift}
 
-Let $s$ be the input shift at step 4, where $F$ has no zero row, and let $t$ be
-the same shift but to which we subtract $\delta = \min_i(s_i -
-\rdeg(F_{i,*}))$ to all entries (`diff_shift` in the code). The choice of
-$\delta$ is such that the entries of $t$ are at least the row degree of $F$,
-indeed,
+Let $s$ be the shift at step 4, once its large gaps are reduced, where $F$ has
+no zero row, and let $t$ now be the same shift but to which we subtract
+$\delta = \min_i(s_i - \rdeg(F_{i,*}))$ to all entries (`diff_shift` in the
+code). The choice of $\delta$ is such that the entries of $t$ are at least the
+row degree of $F$, indeed,
 
 $$ t_i = s_i - \delta \ge s_i - (s_i - \rdeg(F_{i,*})) = \rdeg(F_{i,*}), $$
 

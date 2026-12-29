@@ -10,13 +10,17 @@ This page gives the rules by which `nmod_poly_mat_multiply` and
 $AB$ of an $m \times k$ matrix $A$ with entries of length at most $\ell_1$ by a
 $k \times n$ matrix $B$ with entries of length at most $\ell_2$, modulo $p$.
 The length of the product is $\ell = \ell_1 + \ell_2 - 1$, and its *dimension*
-is $\delta = \lfloor (m k n)^{1/3} \rfloor$. The thresholds were fitted on
-measurements ([](#measurements)). The rules for a fixed right operand and for
-wrapped products are in [](algorithms/multiplication/precomputed).
+is $\delta = \lfloor (m k n)^{1/3} \rfloor$. The rules for a fixed right
+operand and for wrapped products are in
+[](algorithms/multiplication/precomputed).
+
+The thresholds were fitted on measurements ([](#measurements)). Those given on
+this page are the defaults; `make tune` can change most of them, see
+[](guide/getting-started/tuning).
 
 ## The routines {#routines}
 
-Six routines compete for products, besides FLINT's `nmod_poly_mat_mul`:
+Seven routines compete for products:
 
 - evaluation-interpolation at the roots of unity of `fft_small`, with the
   pointwise stage either a kernel on the transforms
@@ -27,17 +31,22 @@ Six routines compete for products, besides FLINT's `nmod_poly_mat_mul`:
   (`nmod_poly_mat_mul_vandermonde1`, and `nmod_poly_mat_mul_vandermonde2` which
   uses the points in pairs $\pm x$), see
   [](algorithms/multiplication/evaluation#vandermonde);
+- products of polynomials for each entry (FLINT's `nmod_poly_mat_mul`);
 - Waksman's algorithm (`nmod_poly_mat_mul_waksman`);
 - evaluation-interpolation at a geometric progression
   (`nmod_poly_mat_mul_geometric`), see
   [](algorithms/multiplication/evaluation#geometric).
 
-All of them except Waksman's algorithm have a counterpart for middle products,
-for which there is also a routine by products of coefficient matrices
-(`_nmod_poly_mat_mulmid_coeffs`); see
-[](algorithms/multiplication/middle-product).
+The last two are not used if FLINT was built with `fft_small`, being slower
+than the others.
 
-## The modulus and the instruction set {#kinds}
+The routines by evaluation-interpolation have a counterpart for middle
+products, for which there is also a routine by products of coefficient matrices
+(`_nmod_poly_mat_mulmid_coeffs`); see
+[](algorithms/multiplication/middle-product). FLINT's product followed by a
+truncation is used as well.
+
+## The modulus and the families of machines {#kinds}
 
 The modulus enters through two properties: whether `fft_small` uses a single
 transform, and the size of $p$: `nmod_mat_mul` modulo $p$ itself, which the
@@ -53,13 +62,17 @@ bits. This gives five *kinds* of moduli:
 | 3 | several | at most 52 bits |
 | 4 | several | more than 52 bits |
 
-**Instruction set.** There are two families of thresholds, according to whether
-`nmod_mat_mul` has FLINT's AVX512-IFMA kernel ("with IFMA" on this page; PML is
-assumed to be compiled for the same instruction set as FLINT). They were
-measured on machines with that kernel (Zen 4, Ice Lake) and without it (Apple
-M4): the cost of `nmod_mat_mul`, what the Vandermonde routines and
-`sd_fft_matmul` spend their time in, relative to the `fft_small` transforms
-differs by up to 2x between them. With several transforms, the moduli of kind 2
+**Families of machines.** There are three families of defaults for the
+thresholds:
+
+- *with IFMA*: `nmod_mat_mul` has FLINT's AVX512-IFMA kernel (PML is assumed to
+  be compiled for the same instruction set as FLINT);
+- *aarch64*;
+- *other machines*: x86 without that kernel, AVX-512 or not.
+
+The cost of `nmod_mat_mul`, what the Vandermonde routines and `sd_fft_matmul`
+spend their time in, relative to the `fft_small` transforms differs by up to 2x
+with and without the IFMA kernel. With several transforms, the moduli of kind 2
 form a class of their own, for which `nmod_mat_mul` is fastest: up to 40 bits
 with the IFMA kernel, up to 32 bits otherwise (on the M4, a 40-bit prime is
 closer to a 50-bit one).
@@ -100,8 +113,8 @@ the left one (slices of rows) otherwise. In the rules below:
 - $\ell_s$ and $\ell_l$ are the lengths of the short and of the long operand;
 - $t$ is the number of columns (resp. rows) of the long operand;
 - $h$ is the smaller dimension of the short operand;
-- a *large* modulus has more than 52 bits, where `nmod_mat_mul` has no SIMD
-  kernel in FLINT.
+- a *large* modulus has more than 52 bits, where `nmod_mat_mul` is slower
+  (FLINT only vectorizes it for few rows).
 
 ### Products by slices {#slices-product}
 
@@ -154,18 +167,48 @@ taken into account, and the gain of the slices drops with them.
 2. if $m = 1$ or $n = 1$ (vector-matrix or matrix-vector products), $k = 1$
    (independent products), or $\ell_1 = 1$ or $\ell_2 = 1$ (constant operand):
    FLINT's `nmod_poly_mat_mul`;
-3. the rule in [](#products-fft) if FLINT was built with `fft_small`, and the
-   rule in [](#products-nofft) otherwise.
+3. if FLINT was built with `fft_small`, FLINT's `nmod_poly_mat_mul` again for
+   small dimensions, under the conditions of [](#products-small), and otherwise
+   the rule in [](#products-fft);
+4. without `fft_small`, the rule in [](#products-nofft).
 
-The thresholds of the last step were tuned on square shapes only.
+The thresholds of the last two steps were tuned on square shapes only.
+
+### FLINT's product for small dimensions {#products-small}
+
+If FLINT was built with `fft_small`, its product `nmod_poly_mat_mul` is used
+rather than the routines of [](#products-fft) when all of these hold, with
+$\ell_s$ the length of the shorter operand:
+
+- $m, k, n \ge 2$ and $\delta \le 6$;
+- $4 \ell \ge 2 \delta^2$: for shorter results, the Vandermonde routines and
+  the products of coefficient matrices are faster, since they do $m k n$
+  operations per point, and evaluating and interpolating costs less;
+- $\ell_s$ is less than the bound given in the following table, or than twice
+  this bound if one of $m$, $k$, $n$ is 2: beyond, FLINT's product goes to
+  transforms as well.
+
+| Kind | 0 | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|---:|
+| With IFMA | 64 | 32 | 64 | 32 | 32 |
+| Without IFMA | 64 | 8 | 64 | 32 | 16 |
+
+These bounds are the lengths from which FLINT's product goes to transforms,
+except without IFMA for a single transform and $p$ of more than 32 bits, or for
+$p$ of more than 52 bits: there the transforms are faster earlier (measured
+with AVX2 only; on aarch64, not measured). Below them, FLINT's product computes
+each entry by products of polynomials. Measured on Sapphire Rapids (Dec 2026),
+for square matrices: up to 18 times faster than the routines otherwise chosen.
 
 ### Products with `fft_small` {#products-fft}
 
-**Dimension at most 4.** Waksman's algorithm if $\ell \le 30$ and $p$ is odd,
-and `nmod_poly_mat_mul_sd_fft_direct` otherwise.
+**Dimension at most 4.** For $\ell \le 30$, `vandermonde1` up to the length
+$\ell$ given in the column "V1" of the tables below, under the conditions given
+below, and otherwise FLINT's `nmod_poly_mat_mul` (Waksman's algorithm is slower
+than it there). For $\ell \ge 31$, `sd_fft_direct`.
 
 **Dimension above 4.** `vandermonde1` up to some length $\ell$; `vandermonde2`
-for the tiers of lengths $\ell$ up to 63, 127, 255, 511, 1023 from some
+for the tiers of lengths $\ell$ up to 31, 63, 127, 255, 511, 1023 from some
 dimensions; otherwise `sd_fft_matmul` from some dimension, except for long
 products below some larger dimension; otherwise `sd_fft_direct`. The
 Vandermonde routines require $p$ prime and the conditions
@@ -174,38 +217,49 @@ length $\ell$; when these do not hold, the `fft_small` routines are used.
 
 In the tables, the column "V1" gives the largest length $\ell$ for
 `vandermonde1`; the columns "V2" give, for each tier of lengths $\ell$, the
-smallest dimension $\delta$ for `vandermonde2` (a dash means never); and the
-last column gives the smallest dimension $\delta$ for `sd_fft_matmul`. With
-IFMA:
+smallest dimension $\delta$ for `vandermonde2` (a dash means never), which is
+used as soon as this holds for one of the tiers that cover $\ell$; and the last
+column gives the smallest dimension $\delta$ for `sd_fft_matmul`. The tier up
+to 31 lets `vandermonde2` take only short lengths, as it does at 60 bits on Zen
+4 and Ice Lake, from length 11 to 19. There is also a tier up to 2047, never
+used by default. With IFMA:
 
-| Kind | V1 | V2, up to 63 | up to 127 | up to 255 | up to 511 | up to 1023 | Matmul |
-|---:|---:|---:|---:|---:|---:|---:|---|
-| 0 | 23 | - | - | - | - | - | 16 |
-| 1 | 23 | - | - | - | - | - | 16 |
-| 2 | 31 | 8 | 8 | 16 | 128 | - | 16 |
-| 3 | 31 | 8 | 8 | 8 | 16 | 32 | 16 for $\ell \le 3071$, 64 above |
-| 4 | 11 | - | - | - | - | - | 16 for $\ell \le 3071$, 64 above |
+| Kind | V1 | V2, up to 31 | up to 63 | up to 127 | up to 255 | up to 511 | up to 1023 | Matmul |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 0 | 39 | - | 512 | - | - | - | - | 16 |
+| 1 | 23 | - | - | - | - | - | - | 24 |
+| 2 | 31 | 6 | 6 | 8 | 12 | 24 | 65 | 17 for $\ell \le 2047$, 128 above |
+| 3 | 22 | 6 | 6 | 6 | 8 | 12 | 24 | 32 for $\ell \le 3071$, 64 above |
+| 4 | 8 | 6 | - | - | - | - | - | 24 for $\ell \le 2047$, 48 above |
 
-Without IFMA:
+On aarch64:
 
-| Kind | V1 | V2, up to 63 | up to 127 | up to 255 | up to 511 | up to 1023 | Matmul |
-|---:|---:|---:|---:|---:|---:|---:|---|
-| 0 | 23 | 512 | - | - | - | - | 12 |
-| 1 | 5 | 512 | - | - | - | - | 48 |
-| 2 | 23 | 8 | 8 | 16 | 32 | 64 | 48 for $\ell \le 1023$, 128 above |
-| 3 | 23 | 24 | 32 | 48 | 128 | - | 96 |
-| 4 | 11 | 8 | 32 | 128 | 256 | - | 48 for $\ell \le 767$, 128 above |
+| Kind | V1 | V2, up to 31 | up to 63 | up to 127 | up to 255 | up to 511 | up to 1023 | Matmul |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 0 | 23 | - | 512 | - | - | - | - | 12 |
+| 1 | 7 | - | - | - | - | - | - | 48 |
+| 2 | 22 | 6 | 6 | 8 | 12 | 24 | 65 | 48 for $\ell \le 1279$, 128 above |
+| 3 | 6 | 6 | 12 | 24 | 32 | 65 | 65 | 32 for $\ell \le 639$, 64 above |
+| 4 | 7 | 6 | 8 | 24 | 128 | 256 | - | 48 for $\ell \le 767$, 128 above |
 
-The geometric progression is not used here.
+On other machines:
+
+| Kind | V1 | V2, up to 31 | up to 63 | up to 127 | up to 255 | up to 511 | up to 1023 | Matmul |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 0 | 23 | - | 512 | - | - | - | - | 17 |
+| 1 | 13 | 32 | - | - | - | - | - | 48 |
+| 2 | 22 | 6 | 8 | 9 | 17 | 33 | 65 | 49 for $\ell \le 1023$, 128 above |
+| 3 | 15 | 6 | 6 | 8 | 24 | 65 | - | 64 |
+| 4 | 15 | 8 | 32 | - | - | - | - | 49 |
 
 ### Composite moduli {#composite}
 
-Waksman's algorithm divides by 2, and the Vandermonde routines invert
-differences of their points, which the cardinality tests of the `CAN_USE`
-macros do not ensure for a composite modulus. The `fft_small` routines work
-modulo their own primes and are correct for any modulus, so they take those
-cases. The evaluation points of the geometric progression need inverses of
-their differences as well.
+The Vandermonde routines invert differences of their points, which the
+cardinality tests of the `CAN_USE` macros do not ensure for a composite
+modulus. The `fft_small` routines work modulo their own primes and are correct
+for any modulus, so they take those cases. The evaluation points of the
+geometric progression need inverses of their differences as well, and Waksman's
+algorithm, which divides by 2, needs an odd modulus.
 
 ### Products without `fft_small` {#products-nofft}
 
@@ -229,13 +283,14 @@ marked with (F) are only considered if FLINT was built with `fft_small`:
    again, a sliced operand is never sliced again;
 2. (F) FLINT's product for a very short left operand, see
    [](#short-left-flint);
-3. products of coefficient matrices for a short left operand and few columns,
+3. (F) FLINT's product for small dimensions, see [](#small-flint);
+4. products of coefficient matrices for a short left operand and few columns,
    see [](#few-columns);
-4. (F) if $m = 1$ or $k = 1$, the rule for thin shapes, see [](#thin);
-5. (F) products of coefficient matrices for a very short left operand, see
+5. (F) if $m = 1$ or $k = 1$, the rule for thin shapes, see [](#thin);
+6. (F) products of coefficient matrices for a very short left operand, see
    [](#short-left);
-6. (F) the Vandermonde and `fft_small` routines, see [](#mulmid-fft);
-7. without `fft_small`: `_nmod_poly_mat_mulmid_geometric` if $p$ is prime,
+7. (F) the Vandermonde and `fft_small` routines, see [](#mulmid-fft);
+8. without `fft_small`: `_nmod_poly_mat_mulmid_geometric` if $p$ is prime,
    `NMOD_POLY_CAN_USE_GEOMETRIC` holds for $\mathit{nhi}$, one of $m \ge 8, n
    \ge 2$ or $m \ge 2, n \ge 8$ holds, and one of $\ell_1 \le \mathit{nlo} + 1$
    or $\ell_2 \le \mathit{nlo} + 1$ holds; otherwise
@@ -254,15 +309,24 @@ was 1.6 to 3.7x slower for windows of 64 and 128 in the computation of series
 solutions), and never for $s > 60$, where $s = \min(m, k, n)$: from about
 there, `nmod_poly_mat_mul` goes to `nmod_poly_mat_mul_interpolate`, whose cost
 is about $\mathit{nhi}$ products of matrices whatever $\ell_1$. The conditions
-on $s$, $\ell_1$ and $\mathit{nhi}$ depend on the machine and on the kind of
-the modulus:
+on $s$, $\ell_1$ and $\mathit{nhi}$ depend on the family of machines and on the
+kind of the modulus (only the bound 60 on $s$ can be changed by `make tune`):
 
-| Kind | With IFMA | On aarch64 | Others |
+| Kind | With IFMA | aarch64 | Other machines |
 |---:|---|---|---|
 | 0, 1 | $s \le 4$, $\ell_1 \le 8$, and $\ell_1 \ge 2$ or $\mathit{nhi} \ge 512$ | $m \ge 2k$, $s \le 8$, $\ell_1 \le 2$ | never |
 | 2 | $s \le 8$ and $\ell_1 \ge 8$; or $s \le 4$, and $\ell_1 \ge 3$ or $\mathit{nhi} \ge 512$ | $\ell_1 \ge 8$ and $s \le 8$; or $\ell_1 \ge 16$ and $s \le 16$ | $s \le 8$ and $\ell_1 \ge 8$; or $s \le 4$ and $\ell_1 \ge 4$ |
 | 3 | $s \le 4$, and $\ell_1 \ge 2$ or $\mathit{nhi} \ge 512$; or $s \le 8$, and $\ell_1 \ge 8$ or ($\ell_1 \ge 4$ and $\mathit{nhi} \ge 512$); or $\ell_1 \ge 8$ and $\mathit{nhi} \ge 512$ | $m \ge 2k$, $s \le 8$, $\ell_1 \le 8$ | never |
 | 4 | $\ell_1 \le 16$ if $s < 16$, $\ell_1 \le 8$ if $16 \le s < 32$, $\ell_1 \le 6$ if $s \ge 32$ | $\ell_1 \le 8$ if $s \le 8$, $\ell_1 \le 4$ if $8 < s \le 16$; except if $k \le 8$, $m \ge 2k$ and $\ell_1 \le 4$ | never |
+
+### FLINT's product for small dimensions {#small-flint}
+
+The rule is that of [](#products-small), with $\mathit{nhi}$ instead of the
+length $\ell$ of the product, and with the condition
+$3 \, \mathit{nhi} \ge 2 \delta^2$ instead of $4 \ell \ge 2 \delta^2$: FLINT's
+`nmod_poly_mat_mul` followed by a truncation, for $m, k, n \ge 2$,
+$\delta \le 6$, and $\min(\ell_1, \ell_2)$ less than the bound of the table
+there (twice this bound if one of $m$, $k$, $n$ is 2).
 
 ### Coefficient matrices: few columns {#few-columns}
 
@@ -274,15 +338,15 @@ $k \times k$ and $B$ with $n$ columns. They are used, with $r = \min(m, k) \ge
 
 - $(\ell_1 n)^2 \le 64 r$, for a modulus of at most 52 bits;
 - $(\ell_1 n)^2 \le 16 r$ and $\ell_1 n \le 32$, for larger moduli, where
-  `nmod_mat_mul` has no SIMD kernel in FLINT and the products of constant
-  matrices lose sooner against the FFT routines.
+  `nmod_mat_mul` is slower (FLINT only vectorizes it for few rows) and the
+  products of constant matrices lose sooner against the FFT routines.
 
 This was measured on Zen 4, Ice Lake, Cascade Lake and Apple M4 ($r = 2$ to
 256, $n = 1$ to 16, $\ell_1 = 2$ to 64, windows of $\ell_1$ to $64 \ell_1$
 coefficients): time of the rule over the best routine 1.01 to 1.06 on average
 at 30 and 50 bits, and 1.01 to 1.02 at 60 bits (with the constant 64 there:
 1.07 to 1.11); the switch at 52 bits is where FLINT's SIMD kernels for
-`nmod_mat_mul` stop.
+`nmod_mat_mul` stop, except for few rows.
 
 ### Thin shapes {#thin}
 
@@ -302,8 +366,8 @@ applied:
    $\delta \ge 6$, e.g. $1 \times 16$ times $16 \times 16$), where the plain
    product is dominated by the overhead of its many short polynomial products:
    with IFMA, for $P \le 7$, or $P \le 31$ for the kind 3; without IFMA, for $P
-   \le 7$ if $p$ has at most 32 bits, and $P \le 3$ otherwise. This requires
-   $p$ prime and `NMOD_POLY_CAN_USE_VANDERMONDE1` for $P$ points.
+   \le 7$ for the kinds 0 and 2, and $P \le 3$ otherwise. This requires $p$
+   prime and `NMOD_POLY_CAN_USE_VANDERMONDE1` for $P$ points.
 2. Without IFMA, `sd_fft_direct` for a single transform (kinds 0 and 1), one
    row ($m = 1$), and unbalanced operands, the shorter of length at least 16:
    $\ell_s \ge 16$ and $4 \ell_s \le \ell_l$. It is faster than naive there
@@ -311,11 +375,11 @@ applied:
 3. The product followed by a truncation (`_nmod_poly_mat_mulmid_naive`) when
    the shorter operand is short: its cost is about $\ell_1 \ell_2$ per entry,
    against about the transform length of the longer one for `sd_fft_direct`.
-   This is when $\ell_s \le 16$ (only $\ell_s \le 8$ with IFMA and $p$ of more
-   than 40 bits); and, for one row ($m = 1$), when $\ell_s \le 32$, or for a
-   low window ($\mathit{nlo} = 0$) when $\ell_s \le 64$, or $\ell_s \le 128$
-   and $2 \ell_s \le \ell_l$ (`sd_fft_direct` transforms the $k n$ entries of
-   $B$ for only $n$ outputs).
+   This is when $\ell_s \le 16$ (only $\ell_s \le 8$ with IFMA for the kinds 3
+   and 4); and, for one row ($m = 1$), when $\ell_s \le 32$, or for a low
+   window ($\mathit{nlo} = 0$) when $\ell_s \le 64$, or $\ell_s \le 128$ and
+   $2 \ell_s \le \ell_l$ (`sd_fft_direct` transforms the $k n$ entries of $B$
+   for only $n$ outputs).
 4. `sd_fft_direct` otherwise.
 
 Measured on Zen 4 and Ice Lake (with IFMA) and Apple M4, for 30-, 50- and
@@ -331,6 +395,9 @@ length 4 to 64, low and balanced windows, against the rule for square shapes:
   1.2-1.7x for $k \ge 16$); for unbalanced operands (e.g. lengths 4 and 32 or
   64, as in the low product of Dixon's lifting), naive was 2-4x faster than all
   the others on a Xeon with IFMA;
+- for inner dimension 1 and a direct transform, $p$ above 32 bits (kind 1),
+  naive is 1.1-10x faster than `sd_fft_direct` when the shorter operand has
+  length 9 to 16 (Sapphire Rapids, 2026-12);
 - gains against the rule for square shapes: up to 5-20x for $k \le 4$,
   typically 1.5-2.7x elsewhere.
 
@@ -343,7 +410,8 @@ fitted on): products of coefficient matrices when
 $$ \ell_1 \le a + b / s, $$
 
 with $s$ the smallest of the three dimensions and $(a, b)$ depending on the
-machine and on the kind of the modulus:
+family of machines and on the kind of the modulus (the defaults are the same
+for the two families without IFMA):
 
 | Kind | 0 | 1 | 2 | 3 | 4 |
 |---|---:|---:|---:|---:|---:|
@@ -388,49 +456,64 @@ In the tables, the column "V1" gives the largest $\mathit{nhi}$ for
 
 | Kind | $u$ | $v$ | $w$ | V1 | Matmul |
 |---:|---:|---:|---:|---:|---|
-| 0 | 24 | 4 | 24 | 24 | 16 |
-| 1 | 0 | 4 | 24 | 24 | 16 |
-| 2 | 0 | 16 | 384 | 32 | 24 |
-| 3 | 0 | 32 | 1024 | 32 | 16 for $\mathit{nhi} \le 3072$, 64 above |
-| 4 | 0 | 4 | 12 | 9 | 16 for $\mathit{nhi} \le 3072$, 64 above |
+| 0 | 0 | 8 | 48 | 12 | 16 |
+| 1 | 14 | 4 | 28 | 9 | 24 |
+| 2 | 111 | 32 | 384 | 20 | 24 |
+| 3 | 223 | 64 | 640 | 9 | 32 for $\mathit{nhi} \le 3072$, 64 above |
+| 4 | 24 | 4 | 24 | 9 | 24 for $\mathit{nhi} \le 768$, 32 above |
 
-Without IFMA:
+On aarch64:
 
 | Kind | $u$ | $v$ | $w$ | V1 | Matmul |
 |---:|---:|---:|---:|---:|---|
-| 0 | 0 | 4 | 24 | 12 | 12 |
-| 1 | 0 | 1 | 12 | 9 | 48 |
-| 2 | 48 | 16 | 1024 | 16 | 48 for $\mathit{nhi} \le 1024$, 128 above |
-| 3 | 0 | 8 | 384 | 9 | 96 |
-| 4 | 48 | 4 | 384 | 9 | 48 for $\mathit{nhi} \le 768$, 128 above |
+| 0 | 24 | 8 | 40 | 14 | 12 |
+| 1 | 8 | 1 | 10 | 7 | 48 |
+| 2 | 111 | 32 | 767 | 15 | 48 for $\mathit{nhi} \le 1280$, 128 above |
+| 3 | 40 | 16 | 224 | 7 | 33 for $\mathit{nhi} \le 1024$, 64 above |
+| 4 | 48 | 8 | 192 | 7 | 48 for $\mathit{nhi} \le 1024$, 64 above |
+
+On other machines:
+
+| Kind | $u$ | $v$ | $w$ | V1 | Matmul |
+|---:|---:|---:|---:|---:|---|
+| 0 | 0 | 4 | 24 | 20 | 17 |
+| 1 | 10 | 2 | 24 | 7 | 48 |
+| 2 | 0 | 16 | 448 | 16 | 49 for $\mathit{nhi} \le 1024$, 128 above |
+| 3 | 0 | 16 | 384 | 7 | 96 |
+| 4 | 24 | 4 | 48 | 7 | 48 for $\mathit{nhi} \le 512$, 128 above |
 
 ## Measurements {#measurements}
 
-**Products.** The measurements were focused on "small" matrices (but products
-already taking up to about 60s), with dimension at most 512, on square shapes
-only.
+**Tables.** The defaults in the tables of [](#products-fft) and [](#mulmid-fft)
+were fitted on `make tune` runs (Dec 2026): with IFMA on a Sapphire Rapids
+virtual machine, Zen 4 and Ice Lake, aarch64 on an Apple M4 Max, other machines
+on Meteor Lake (AVX2). They are within 1.03 of the best routine on the grid of
+each of these machines (square shapes, dimensions 6 to 64, lengths up to 2047),
+where the rows measured by hand before (on Zen 4, Ice Lake and M4) were up to
+1.09 off, and 1.27 on x86 without IFMA.
 
-**Middle products.** The tables of [](#mulmid-fft) were fitted on an Ice Lake
-server (Xeon Gold 6354, with AVX512-IFMA) together with Zen 4 data, and
-separately on an Apple M4 Max, with one thread, for seven moduli (21- and
-50-bit FFT primes, 30-, 40-, 50-, 52- and 60-bit primes) and the shapes
-$\ell_1 = \mathit{nlo} + 1$, $\ell_2 = \mathit{nhi}$ of the approximant basis
-algorithms, with $\mathit{nlo}$ and $\mathit{nhi}$ being 8 and 16, 6 and 12, 4
-and 12, or 12 and 16 eighths of a base length (the third one is the residual of
-a generic `pmbasis` after the shift of `nmod_poly_mat_mulmid`).
+**Products.** Earlier measurements were focused on "small" matrices (but
+products already taking up to about 60s), with dimension at most 512, on square
+shapes only.
 
-- The two families differ: without the IFMA kernel of `nmod_mat_mul`, the
-  Vandermonde routines and `sd_fft_matmul` are slower relative to
-  `sd_fft_direct` (on the M4, `sd_fft_direct` wins up to dimension 32-48 except
-  for small single-transform moduli, and `vandermonde2` covers much longer
-  windows with several transforms), and the table of one family loses 7-9% on
-  average on the other.
+**Middle products.** Earlier measurements were done on Zen 4, on an Ice Lake
+server (Xeon Gold 6354, with AVX512-IFMA) and on an Apple M4 Max, with one
+thread, for seven moduli (21- and 50-bit FFT primes, 30-, 40-, 50-, 52- and
+60-bit primes) and the shapes $\ell_1 = \mathit{nlo} + 1$, $\ell_2 =
+\mathit{nhi}$ of the approximant basis algorithms, with $\mathit{nlo}$ and
+$\mathit{nhi}$ being 8 and 16, 6 and 12, 4 and 12, or 12 and 16 eighths of a
+base length (the third one is the residual of a generic `pmbasis` after the
+shift of `nmod_poly_mat_mulmid`).
+
+- Without the IFMA kernel of `nmod_mat_mul`, the Vandermonde routines and
+  `sd_fft_matmul` are slower relative to `sd_fft_direct` (on the M4,
+  `sd_fft_direct` wins up to dimension 32-48 except for small single-transform
+  moduli, and `vandermonde2` covers much longer windows with several
+  transforms), and the table of one family loses 7-9% on average on the other.
 - On short windows, the transposed Vandermonde routines are faster than naive
   and geometric everywhere except at dimension 2, where all are within a few
   microseconds (measured on Zen 4). The geometric progression is the fastest at
   4 points out of about 4400 on the M4, by at most 8%, and not elsewhere.
-- Slowdown with respect to the best routine: Ice Lake average 1.010 (95th
-  percentile 1.07), M4 1.013 (1.10), Zen 4 1.010.
 
 The rules for a very short left operand ([](#short-left-flint),
 [](#short-left)) were measured on five machines (2026-12); the bound on

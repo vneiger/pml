@@ -64,7 +64,8 @@ problem with $D$ conditions (the sum of the orders), whatever the shift and
 however $D$ is split into columns, whereas the cost of PM-Basis grows with $m$
 and decreases with the number of columns $n$.
 
-The value of $c$ depends on $m$:
+The value of $c$ depends on $m$; by default ([](guide/getting-started/tuning)),
+it is:
 
 | number of rows | cutoff |
 |---|---|

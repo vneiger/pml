@@ -22,6 +22,9 @@ make
 It is also recommended to run `make check` to verify that all functionalities
 work as expected. If not, please submit a bug report.
 
+PML chooses between algorithms with thresholds measured on a few machines; see
+[](guide/getting-started/tuning) to measure them on yours.
+
 If FLINT is not installed in a standard location, give its installation
 directory to `configure`, with `--with-flint=DIR`; `./configure --help` lists
 the other options. PML must be compiled for the same instruction set as FLINT:

@@ -26,6 +26,7 @@ order:
 - [](nmod_poly_mat_arith/index);
 - [](nmod_poly_mat_multiply/index);
 - [](nmod_poly_mat_approximant/index);
+- [](nmod_poly_mat_interpolant/index);
 - [](nmod_poly_mat_determinant/index);
 - [](nmod_poly_mat_inverse/index);
 - [](nmod_poly_mat_linsolve/index);
@@ -33,6 +34,3 @@ order:
 - [](nmod_poly_mat_relation_basis/index);
 - [](nmod_poly_mat_row_basis/index);
 - [](nmod_poly_mat_division/index).
-
-It does not include [](nmod_poly_mat_interpolant/index), which must be included
-separately.

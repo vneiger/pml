@@ -239,6 +239,10 @@ are not all zero:
   leading submatrix; if no, repeat with the remaining rows below the $i_2$-th
   one.
 
+In the last column, once a pivot is found, only $i$ is incremented: the
+remaining rows must still be reduced to zero. In these rows, the entry in the
+last column is made zero as well, with the same transformations.
+
 To ensure the Hermite form, each time a pivot is found or updated, reduce the
 suitable entries of the current leading submatrix. Experiments seem to suggest
 that, even for obtaining just the row echelon form, doing this is faster than

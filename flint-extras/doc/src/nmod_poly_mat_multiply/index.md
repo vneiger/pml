@@ -201,7 +201,9 @@ The precomputation, for a fixed right operand `pmat2`. The fields are:
 - `len1`: bound on the lengths of the entries of `pmat1`;
 - `nlo` and `nhi`: the window;
 - `shift`: coefficients of `pmat2` dropped below `shift`;
-- `row_len1`: one-row `pmat1` shorter than this: no stored transforms;
+- `len2`: length of `pmat2`, without the coefficients dropped;
+- `kind`: kind of modulus, for the automatic choice (see
+  [](algorithms/multiplication/choice#kinds));
 - `automatic`: automatic choice (`method` -1 at initialization);
 - `fft`: stored transforms, or `NULL`.
 
@@ -219,22 +221,16 @@ void nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right_
 
 Initializes the precomputation; stores transforms whenever they are available
 (`fft_small` transforms, and a plan exists), unless they would take more than
-the larger of 1 GiB and 16 times the coefficients of `pmat2`, or the left
-operands are short.
+the larger of 1 GiB and 16 times the coefficients of `pmat2`, or the operands
+are too small or too short for a product by one row to gain from them.
 
 ::: details
-The left operands are short when `len1` is below 4 for moduli above 32 bits,
-below 8 otherwise: then nothing is stored and each product calls
-`nmod_poly_mat_mulmid`, whose routines for short operands (products of short
-polynomials, Vandermonde, products of coefficient matrices) are faster than
-stored transforms.
-
-For `nlo = 0`, the products of one row shorter than a bound depending on the
-modulus and on the dimensions and length of `pmat2` (8 to 128, or none for some
-shapes) also call `nmod_poly_mat_mulmid`, even if transforms are stored; so do
-the products for which `nmod_poly_mat_mulmid` would use FLINT's product or the
-products of coefficient matrices of its rule for a very short left operand,
-with smaller bounds on the length than in that rule.
+The operands are too small or too short when, roughly, `(min(len1,
+length(pmat2)) - 1) min(pmat2->r, pmat2->c)` is below 8 to 128 depending on the
+modulus and the machine: then nothing is stored and each product calls
+`nmod_poly_mat_mulmid`. The products with several rows, or with an operand
+shorter than `len1`, for which `nmod_poly_mat_mulmid` is expected to be faster
+also call it, even if transforms are stored.
 
 These rules are given in
 [](algorithms/multiplication/precomputed#choice-fixed-right).
@@ -246,7 +242,8 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
 
 Same as `nmod_poly_mat_mulmid_precomp_right_init`, with the choice given by
 `method`: 0 for no precomputation, 1 for stored transforms when available
-(without memory bound nor condition on `len1`), -1 for the automatic choice.
+(without memory bound nor condition on the operands), -1 for the automatic
+choice.
 :::
 
 ::: function

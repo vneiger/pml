@@ -36,7 +36,7 @@ used, with
 $$ \prod_{i < \mathit{np}} p_i \ge k \min(\ell_A, \ell_B) \, p^2. $$
 
 For a 64-bit $p$ and the 50-bit FFT primes this means 3 primes unless $k
-\min(\ell_A, \ell_B)$ exceeds $2^{22}$, in which case 4; smaller $p$ may need
+\min(\ell_A, \ell_B)$ exceeds 2334150, in which case 4; smaller $p$ may need
 only 1 or 2. When $p$ is itself an FFT prime of at most 50 bits with enough
 2-adicity, a single transform modulo $p$ is used instead (no CRT at all).
 

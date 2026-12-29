@@ -222,7 +222,8 @@ Tests whether `matp` is the zero matrix polynomial.
 ::: function
 void nmod_mat_poly_one(nmod_mat_poly_t matp)
 
-Sets `matp` to the identity matrix polynomial.
+Sets `matp` to the identity matrix polynomial. If `matp` has no row or no
+column, this is the zero matrix polynomial, of length 0.
 :::
 
 ::: function
@@ -332,7 +333,7 @@ shorter side are implicitly zero).
 ::: function
 int nmod_mat_poly_is_constant(const nmod_mat_poly_t matp)
 
-Tests whether `matp` is a constant matrix, that is, of degree 0.
+Tests whether `matp` is a constant matrix, that is, zero or of degree 0.
 :::
 
 ::: function

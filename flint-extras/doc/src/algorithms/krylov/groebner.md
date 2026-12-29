@@ -20,9 +20,9 @@ $\nu_j$ and the $b_t$ in the monomial basis. The function
 `nmod_mat_multi_krylov_get_mpoly` writes the terms by decreasing monomial for
 the order of the computation (the leading one, then the basis monomials from
 the last one, $R_{j,t}$ being zero for the $b_t$ larger than $\nu_j$), so that
-each coordinate is sorted if the context has this order with `MOD_ORD_TOP` and
-no shift; the terms are sorted otherwise. No combination is needed: the
-monomials of one coordinate are distinct.
+each coordinate is sorted if the context has the base order of the computation,
+for any module ordering and shift; the terms are sorted otherwise. No
+combination is needed: the monomials of one coordinate are distinct.
 
 ## Multiplication matrices of a Gröbner basis {#from-groebner}
 

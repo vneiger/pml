@@ -7,8 +7,8 @@ order: 30
 ---
 
 ::: warning
-The functions of this header are declared but not implemented yet: a program
-which calls them does not link.
+The two functions below are declared but **not implemented**: calling them
+gives an error when linking. With FLINT, use `fmpz_poly_mat_mul`.
 :::
 
 ::: function

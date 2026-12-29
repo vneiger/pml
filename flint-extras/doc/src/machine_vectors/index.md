@@ -11,6 +11,12 @@ Some basic additions to FLINT's machine vectors. This header includes
 `vec4d`, `vec4n`, when `PML_HAVE_MACHINE_VECTORS` is defined, and the header of
 the intrinsics when `PML_HAVE_AVX2` is defined.
 
+Programs which include this header, or [](nmod32_vec), must be compiled with
+the instruction set flags that PML was built with (`-march=...`, see `_CFLAGS`
+in the Makefile). In particular, on x86 with a FLINT which has `fft_small`, it
+does not compile without the flags for AVX2 and FMA. The other headers of PML
+do not need this.
+
 ## Basic additions {#basic}
 
 These functions are defined when `PML_HAVE_MACHINE_VECTORS` is, with additional
@@ -50,45 +56,7 @@ Converts a `vec4d` to `vec4n` and stores it.
 
 ## AVX-only additions {#avx}
 
-Some AVX-only additions to FLINT's machine vectors, defined when
-`PML_HAVE_AVX2` is.
-
-::: function
-vec2d vec2d_reduce_to_pm1no(vec2d a, vec2d n, vec2d ninv)
-
-Returns $a \bmod n$ in $(-n, n)$.
-:::
-
-::: function
-vec2d vec2d_reduce_pm1no_to_0n(vec2d a, vec2d n)
-
-Returns $a \bmod n$ in $[0, n)$, assuming $a$ in $(-n, n)$.
-:::
-
-::: function
-vec2d vec2d_reduce_to_0n(vec2d a, vec2d n, vec2d ninv)
-
-Returns $a \bmod n$ in $[0, n)$.
-:::
-
-::: function
-vec2d vec2d_set_d2(double a1, double a0)
-
-Returns the vector whose lanes 0 and 1 are, respectively, the first argument
-`a1` and the second argument `a0`.
-:::
-
-::: macro
-vec4n_bit_shift_right_45(a)
-
-Shorthand for `vec4n_bit_shift_right(a, 45)`.
-:::
-
-::: function
-ulong _mm256_hsum(__m256i a)
-
-AVX2 horizontal sum (already in FLINT).
-:::
+Some AVX-only additions to FLINT's machine vectors.
 
 ::: function
 ulong _mm512_hsum(__m512i a)

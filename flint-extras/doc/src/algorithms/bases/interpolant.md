@@ -18,6 +18,10 @@ The algorithms are inspired from [@BL2000] and [@JNSV17], and can be found in
 approximant bases: see [](algorithms/bases/mbasis) and
 [](algorithms/bases/pmbasis).
 
+The bounds of 52 bits on the modulus for the residuals, the cutoffs of the
+Krylov leaves and calls, and the parameters of the residual by blocks of points
+are default values ([](guide/getting-started/tuning)).
+
 ## Iterative algorithm: M-IntBasis {#mintbasis}
 
 `nmod_poly_mat_mintbasis` and `nmod_mat_poly_mintbasis` process the points one
@@ -104,8 +108,8 @@ $\deg(P_1) = n d_2 / m$ and 4 times smaller or larger):
   at large $d$ (30 bits, $32 \times 4$ at $d = 4096$: 0.84x);
 - at 60 bits, they are faster for $n = 1$ with $m \ge 32$ (49 of 49 shapes) and
   for $64 n \le m$ (23 to 25 of 25), slower on average for $16 n \le m < 64 n$
-  (0.84 to 0.91), and faster on 14 to 17 of 23 shapes for $16 \times 1$. This
-  is where `nmod_mat_mul` has no SIMD kernel in FLINT.
+  (0.84 to 0.91), and faster on 14 to 17 of 23 shapes for $16 \times 1$. For
+  such moduli, `nmod_mat_mul` is slower (FLINT only vectorizes it for few rows).
 
 ### Krylov leaves {#krylov-leaves}
 

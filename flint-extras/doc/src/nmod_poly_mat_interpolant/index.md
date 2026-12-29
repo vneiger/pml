@@ -94,10 +94,10 @@ be found in the part of PML based on NTL (`ntl-extras`) and in [@HNS19].
 int nmod_poly_mat_is_interpolant_basis(const nmod_poly_mat_t intbas, const ulong * pts, const nmod_mat_struct * E, slong d, const slong * shift, orientation_t orient)
 
 Verifies if a matrix is a minimal interpolant basis. This checks whether the
-matrix `intbas` is a `shift`-minimal interpolant basis for (`E`,`pts`) for the
-required form (currently hardcoded to ordered weak Popov, matching this same
-current limitation in `nmod_poly_mat_is_approximant_basis`). Returns 1 if this
-is the case, and 0 otherwise.
+matrix `intbas` is a `shift`-minimal interpolant basis for (`E`,`pts`), in
+ordered weak Popov form. This is the counterpart for points of
+`nmod_poly_mat_is_approximant_basis`. Returns 1 if this is the case, and 0
+otherwise, in particular if the dimensions of `intbas` are not the right ones.
 
 - `intbas`: interpolant basis.
 - `pts`: the `d` interpolation points.
@@ -106,23 +106,15 @@ is the case, and 0 otherwise.
 - `d`: number of points to actually consider, such that
   `d <= (actual length of pts)` and `d <= (actual length of E)`.
 - `shift`: shift.
-- `orient`: indicates the definition of pivots, `ROW_LOWER` or `ROW_UPPER`.
-
-::: warning
-This is currently specialized to `ROW_LOWER` (or at least to the row-wise
-orientations): only left interpolants are considered, whatever `orient`.
-:::
+- `orient`: indicates the definition of pivots; it must be `ROW_LOWER` or
+  `ROW_UPPER` (an exception is thrown otherwise).
 
 ::: details
-This is the direct interpolant-basis counterpart of
-`nmod_poly_mat_is_approximant_basis`: see
-[](algorithms/bases/verification#interpolants) for the full derivation of how
-its two order-truncation-specific pieces (membership, generation) were adapted
-to points.
+The result is exact, no random choice is involved (see the proof in
+[](algorithms/bases/verification#interpolants)).
 
-This function is safe to call even on a basis built where the distinct-points
-precondition is not actually met, because it checks the points it is given, not
-the precondition of whatever built them.
+The points may be repeated: this can be used to check the output of a function
+which requires distinct points, even if they are not distinct.
 :::
 :::
 
@@ -256,8 +248,9 @@ Same as `nmod_poly_mat_pmintbasis_geometric`, except that `r` is found
 internally instead of being supplied by the caller, targeting the pairwise
 distinct points case.
 
-Requires a modulus $p > 2d+1$, and throws otherwise. `d = 0` needs no `r` (it
-returns before one is used) and so never throws, however small the modulus.
+Requires a modulus $p > 2d+1$, and throws otherwise. The cases `d = 0` and
+matrices `E_k` with no column need no `r`, and so never throw, however small
+the modulus (in the second case, the points in `pts` may then be repeated).
 
 ::: details
 What is needed is $\rho = r^2$ of order at least $d$, giving $d$ distinct
@@ -283,6 +276,10 @@ $(p-1)/2 \ge d$. One unit of margin is kept here too: $p = 2d+1$ does work
 excluded, both for that room and so that the precondition is the exact
 complement of the failure condition $p \le 2d+1$ of `nmod_find_root` called
 with $2d$.
+
+The macro `NMOD_POLY_CAN_USE_GEOMETRIC` (`modn >= 10*len`) is deliberately not
+used here: this is a heuristic for the choice of products in
+`nmod_poly_mat_multiply` and `nmod_poly_mat_mulmid`, not a tight bound.
 :::
 :::
 
@@ -332,7 +329,8 @@ number of distinct points and $n$ the largest number of columns at one point:
   their points, and their product.
 
 The value of $c$ is `NMOD_POLY_MAT_APPROXIMANT_BASIS_KRYLOV_CUTOFF`, as for
-approximants ($c = 8$, see [](algorithms/bases/interpolant#krylov-leaves)).
+approximants ($c = 8$ by default, see
+[](algorithms/bases/interpolant#krylov-leaves)).
 
 For `POPOV`, unless the basis found is already in `shift`-Popov form, it is
 normalized as for approximants: by a constant transformation for all inputs of

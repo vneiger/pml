@@ -103,10 +103,14 @@ This is `nmod_poly_mat_divrem_right_shifts` with `rshift = 0` and `cshift =
 cdeg(B)` (schoolbook for small degrees, see
 [](algorithms/systems/division#schoolbook)).
 
-For $m = 1$, the entries of `A` are divided by `nmod_poly_divrem` if `deg(B) <
-256` or if the quotient is short, `lq <= deg(B) / 4` with `lq = deg(A) - deg(B)
-+ 1` (`deg(A)` the largest degree of an entry of `A`), and the matrix code is
-used otherwise (thresholds in the code, measured on five machines, 2026-12).
+For $m = 1$, with `lq = deg(A) - deg(B) + 1` (`deg(A)` the largest degree of an
+entry of `A`), the entries of `A` are divided by `nmod_poly_divrem` if `deg(B)
+< 256` or `lq <= deg(B) / 4`, and the matrix code is used otherwise (default
+thresholds). When FLINT multiplies matrices with AVX-512 IFMA, the matrix code
+is also used when `deg(B) >= 256`, `lq <= 80`, and `lq >= 4` (`lq >= 64` if `A`
+has several rows and the products take several transforms), unless
+`nmod_poly_divrem` accumulates in one word. See
+[](algorithms/systems/division#dimension-one).
 
 **Size of the integers**: as in `nmod_poly_mat_divrem_right_shifts`.
 :::
@@ -174,11 +178,12 @@ exists, 0 otherwise. This is SageMath's `right_quo_rem`.
   not unique; the one returned comes from the transformation to a weak Popov
   form of `B`, and may have a large degree.
 
-Differences with SageMath: for `B` of full column rank with more rows than
-columns, or square and singular, SageMath first takes the polynomial part of a
-rational solution of `X B = A`, which may differ from the result here; SageMath
-rejects every `B` with a zero column (its test uses the degree `-1` for zero
-polynomials).
+Differences with SageMath: if `B` is not square and column reduced, SageMath
+first takes the polynomial part of a rational solution of `X B = A`, if there
+is one, which may differ from the result here if `B` is rectangular or
+singular; if there is no such solution, SageMath computes a normal form as
+here, but rejects every `B` with a zero column (its test uses the degree `-1`
+for zero polynomials).
 
 **Size of the integers**: the conditions of the functions called, for shifts
 bounded by `deg(B) + 1` (or `4 m (deg(B) + 1)` for the potentials); they only

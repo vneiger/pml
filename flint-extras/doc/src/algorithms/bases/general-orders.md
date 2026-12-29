@@ -31,7 +31,8 @@ the algorithm is a divide and conquer on $D$. At each node:
   orders (middle products, columns with windows of similar lengths grouped
   together), and their product: see [](#split).
 
-The values are $c = 8$ and $\varepsilon = 0.25$.
+The values are, by default, $c = 8$ and $\varepsilon = 0.25$
+([](guide/getting-started/tuning)).
 
 **The direct Krylov call.** The direct Krylov function costs about
 $D^2 (D + m)$ operations, whatever the shift and however $D$ is split into
@@ -85,6 +86,6 @@ second basis, computed with the shift $-\delta$, is $Q$ up to a constant
 transformation.
 
 **Bound on the simple transformations.** They are used when they are estimated
-to cost at most $4 m^2 D \log_2(D/m + 2)$ coefficient operations, against a
-second basis. This was measured on one machine only (Sapphire Rapids VM, 31
-bits).
+to cost at most $4 m^2 D \log_2(D/m + 2)$ coefficient operations (the constant
+4 is a default value), against a second basis. This was measured on one machine
+only (Sapphire Rapids VM, 31 bits).

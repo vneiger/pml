@@ -119,37 +119,31 @@ that `max(shift) + D <= WORD_MAX` for the input `shift`.
 int nmod_poly_mat_is_approximant_basis(const nmod_poly_mat_t appbas, const nmod_poly_mat_t pmat, slong order, const slong * shift, orientation_t orient)
 
 Verifies if a matrix is a minimal approximant basis. This checks whether the
-matrix `appbas` is a `shift`-ordered weak Popov approximant basis for
-`(pmat,order)`, where `order` is a single integer.
+matrix `appbas` is a `shift`-minimal approximant basis for `(pmat,order)`, in
+ordered weak Popov form, where `order` is a single integer. For the moment,
+only left approximants are supported, that is, `orient` must be `ROW_LOWER` or
+`ROW_UPPER` (an exception is thrown otherwise).
 
 - `appbas` (input): approximant basis;
 - `pmat` (input): polynomial matrix;
 - `order` (input): order;
 - `shift` (input): shift;
-- `orient` (input): indicates the definition of pivots, `ROW_LOWER` or
-  `ROW_UPPER`.
+- `orient` (input): indicates the orientation and the definition of pivots.
 
-Returns 1 if this is the case, and 0 otherwise.
-
-::: warning
-For the moment, this is hardcoded to check for ordered weak Popov, and for left
-approximants (rows).
-:::
+Returns 1 if this is the case, and 0 otherwise, in particular if the dimensions
+of `appbas` are not the right ones.
 
 ::: details
 This follows ideas from [@GN2018, Algorithm 1]; see
 [](algorithms/bases/verification#approximants). The function checks that:
 
+- `appbas` has as many rows and columns as `pmat` has rows;
 - `appbas` is in `shift`-ordered weak Popov form;
 - the rows of `appbas` are approximants;
-- the degree of the determinant of `appbas` is the sum of its diagonal degrees;
+- the determinant of `appbas` has the form $\lambda X^k$ for a nonzero constant
+  $\lambda$, where $k$ is the sum of its diagonal degrees;
 - $[P(0) \;\; C]$ has full rank, where $P$ is `appbas` and $C$ is the
   coefficient of degree `order` of `appbas * pmat`.
-
-The matrix `appbas` must have as many rows and columns as `pmat` has rows (see
-[](algorithms/bases/verification#dimensions)). The function does not check that
-the determinant of `appbas` has the form $\lambda X^k$: it accepts some
-matrices whose rows are approximants but do not generate all of them.
 :::
 :::
 
@@ -241,19 +235,22 @@ conditions of order 1 at that point, with different vectors of values.
 The output `P` must be initialized with dimensions $m \times m$;
 `shift == NULL` means the zero shift; the orders must be nonnegative (an
 exception is thrown otherwise; $D = 0$ gives the identity), and the modulus
-prime.
+prime. The entries of $F$ need not be reduced: approximants only use the first
+$d_b$ coefficients of the entries of $F_{*,b}$, and M-Padé approximants first
+reduce these entries modulo $(x - \mathtt{pts}[b])^{d_b}$.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): there is no
 condition on the shift, whose entries may be arbitrary `slong` values; $D$ is
 the number of columns of $V$, so it is bounded by the available memory.
 
-The cost is about $D^2 (D + m)$ operations, whatever the shift: this is suited
-to $D$ not much larger than $m$, with few columns. For example, for one column
-with $D$ up to $8 m$, this is 2 to 28 times faster than `nmod_poly_mat_mbasis`
-(which gives an ordered weak Popov basis), whereas for many columns of small
-order ($n = m/2$ columns at order 8 or more) `nmod_poly_mat_mbasis` and
-`nmod_poly_mat_pmbasis` are faster (Intel Xeon with AVX-512, 30- and 60-bit
-primes).
+The cost is about $D^2 (D + m)$ operations, whatever the shift, plus one
+division by a polynomial of degree $d_b$ for each entry of $F_{*,b}$ of degree
+at least $d_b$ (M-Padé with `pts[b]` nonzero): this is suited to $D$ not much
+larger than $m$, with few columns. For example, for one column with $D$ up to
+$8 m$, this is 2 to 28 times faster than `nmod_poly_mat_mbasis` (which gives an
+ordered weak Popov basis), whereas for many columns of small order ($n = m/2$
+columns at order 8 or more) `nmod_poly_mat_mbasis` and `nmod_poly_mat_pmbasis`
+are faster (Intel Xeon with AVX-512, 30- and 60-bit primes).
 
 ::: function
 void nmod_poly_mat_approximant_basis_krylov(nmod_poly_mat_t P, const nmod_poly_mat_t F, const slong * orders, const slong * shift)

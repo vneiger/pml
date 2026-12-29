@@ -19,7 +19,8 @@ random entries with some constraints: prescribed rank, row echelon form, ...
 
 For the echelon forms, the pivot indices are chosen at random: they are the
 first `rank` entries of a random permutation of the column indices (of the row
-indices for the column echelon forms), sorted.
+indices for the column echelon forms), sorted. An exception is raised if the
+specified rank is not possible.
 
 ::: function
 void nmod_mat_randrank_dense(nmod_mat_t mat, flint_rand_t state, slong rank)
@@ -557,6 +558,10 @@ of [](nmod_poly_mat_forms#matrix-forms)). For $r = 1$, TOP with shift $s$ gives
 the priority $(s_i + e, i)$ of [](nmod_mat_extra#krylov), and POT the
 Hermite-type shift.
 
+Size of the integers: an exception is raised if the sum of the entries of some
+$s_i$ exceeds `WORD_MAX / 2`, and the total degrees of the input polynomials,
+if any, are assumed to be at most `WORD_MAX / 2`; then no overflow occurs.
+
 **Output.** The *monomial basis* is the set of monomials whose row is not a
 linear combination of the rows of the smaller monomials; it is closed under
 division, has $\delta \le D$ elements, and their rows $B$ are a basis of the
@@ -639,9 +644,9 @@ Computes the monomial basis and the minimal monomials not in it (see
 matrices `M[0], ..., M[nvars-1]` and the $m \times D$ matrix `F`, for the order
 given by `ord`, `mord` and `shift`, and stores them in `res` (`R` is set to $0
 \times 0$), with the modulus of `F`. The `M[k]` must have the modulus of `F`.
-An exception is raised if `nvars` is not in `[1, FLINT_BITS - 1]`, if a matrix
-`M[k]` is not $D \times D$, if a shift entry is negative, if a shift is given
-with `mord == MOD_ORD_POT`, or if the matrices are found not to commute (see
+An exception is raised if `nvars < 1`, if a matrix `M[k]` is not $D \times D$,
+if a shift entry is negative, if a shift is given with `mord == MOD_ORD_POT`,
+or if the matrices are found not to commute (see
 [](nmod_mat_extra#multi-krylov)).
 :::
 
@@ -870,7 +875,7 @@ this order, which can be the input of the next change of order.
 ## Multivariate Krylov kernels for structured matrices {#multi-krylov-structured}
 
 The kernel of [](nmod_mat_extra#multi-krylov) for commuting matrices $M_0,
-\ldots, M_{r-1}$ given by their structure: no $D \times D$ matrix is formed,
+\ldots, M_{r-1}$ given by their structure: the matrices $M_k$ are not formed,
 and a row is multiplied by $M_k$ in $O(D)$ operations ($O(D^{3/2})$ for the
 Kronecker products). The output is that of `nmod_mat_multi_krylov_kernel` for
 the matrices $M_k$ described below, with the same orders (`ord`, `mord`,
@@ -941,6 +946,15 @@ are the $p$ such that $\sum_i F_i p_i(N_0, \ldots, N_{r-1}) = 0$. With $F$ the
 identity matrix $I_d$ stored row by row ($m = 1$), they form the ideal of the
 polynomials $p$ such that $p(N_0, \ldots, N_{r-1}) = 0$, and the rows `B` are
 the matrices $N^e$ for the monomials $X^e$ of the basis.
+
+::: warning
+Memory for the Kronecker products: about $2 D^2 = 2 d^4$ words are allocated at
+once, even if the rank (the number of monomials of the basis) is much smaller
+than $D$; without enough memory, this stops the program (FLINT's "Unable to
+allocate memory"). For 64-bit words, this is about 1.6 GB for $d = 100$ and 10
+GB for $d = 160$, although on most systems only the part needed for the actual
+rank is then really used.
+:::
 
 ::: summary algorithms/krylov/structured :::
 

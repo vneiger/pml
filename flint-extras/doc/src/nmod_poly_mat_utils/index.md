@@ -27,7 +27,15 @@ int nmod_poly_mat_is_unimodular(const nmod_poly_mat_t pmat)
 
 Tests whether `pmat` is a unimodular matrix, that is, a square matrix with
 determinant being a nonzero constant. Rectangular matrices are accepted as
-input (and are not unimodular). This is a deterministic test, slow.
+input (and are not unimodular). The modulus must be prime. This is a
+deterministic test, slow.
+
+::: details
+From dimension 15 on, the determinant is computed by
+`nmod_poly_mat_determinant`. Below dimension 15, it is computed by FLINT's
+`nmod_poly_mat_det` (fraction-free elimination), which is much faster on
+unimodular matrices of large degree.
+:::
 :::
 
 ::: function

@@ -97,10 +97,9 @@ obtained do not commute (see [](nmod_mat_extra#mulmat), and
 functions which take `Q` as input raise an exception or give an output which is
 not specified (see [](nmod_mat_extra#multi-krylov)).
 
-An exception is raised if `ctx` does not have between `1` and `FLINT_BITS - 1`
-variables, if `m < 1`, if a shift entry is negative or a shift is given with
-`MOD_ORD_POT`, or if the first exponent of a coordinate does not fit in an
-`slong`.
+An exception is raised if `ctx` has no variables, if `m < 1`, if a shift entry
+is negative or a shift is given with `MOD_ORD_POT`, or if the first exponent of
+a coordinate does not fit in an `slong`.
 
 ::: details
 The conditions on the input are checked exactly, at a cost which is negligible

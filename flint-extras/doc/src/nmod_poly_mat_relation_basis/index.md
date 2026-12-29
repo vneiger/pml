@@ -132,7 +132,8 @@ degree of $f_j$ and $D$ their sum:
   $a \ge D$ (Hermite type), $c = 10$ if $2 D \le a m_z < m_z D$ (spread shift,
   such as $(0, 1, \ldots, m-1)$ for large $m$) and the modulus has at most 52
   bits with AVX-512 IFMA, 32 bits otherwise (the sizes where FLINT's
-  `nmod_mat_mul` has its fast kernel), $c = 6$ otherwise;
+  `nmod_mat_mul` has its fast kernel), $c = 6$ otherwise (these are the default
+  values);
 - a node with one column is solved through an approximant basis of
   $\begin{bmatrix} F \\ f \end{bmatrix}$ ($(m+1) \times 1$) at order $d + e$
   for the shift `(shift, min(shift))`, the shift being first replaced by an
@@ -147,10 +148,9 @@ For `POPOV`, the basis is normalized as in `nmod_poly_mat_approximant_basis`.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): the shift
 is replaced internally by an equivalent one with entries in `[0, (m-1)(D+1)]`;
-it is assumed that `(m + 1)(D + 1) <= WORD_MAX / 8` and, if `rdeg` is not
-`NULL`, that `max(shift) + D <= WORD_MAX`. If all moduli are of the form
-$c x^d$ (with $m > 1$), the shift is not replaced, and it is assumed that
-`max(shift) + D <= WORD_MAX` whether or not `rdeg` is `NULL`.
+it is assumed that `max(shift) - min(shift) <= WORD_MAX`, that
+`(m + 1)(D + 1) <= WORD_MAX / 8` and, if `rdeg` is not `NULL`, that
+`max(shift) + D <= WORD_MAX`.
 :::
 :::
 
@@ -161,5 +161,6 @@ Computes the `shift`-Popov basis of the same module by linear algebra: kernel
 of the Krylov matrix of the coefficient vectors of $F$ modulo the moduli
 ($m \times D$) with respect to the block diagonal matrix of the companion
 matrices of the moduli (see `nmod_poly_mat_krylov_kernel_basis`). About
-$D^2 (D + m)$ operations.
+$D^2 (D + m)$ operations. Same assumptions on the size of the integers as for
+`nmod_poly_mat_congruence_basis`.
 :::

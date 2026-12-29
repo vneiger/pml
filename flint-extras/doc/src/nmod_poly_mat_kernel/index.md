@@ -33,7 +33,8 @@ all other functions compute left kernel bases. They return the nullity of
 `pmat`, and use the following parameters:
 
 - `ker` (output): the output kernel basis; it cannot alias `pmat`, and must be
-  initialized with as many rows and columns as `pmat` has rows;
+  initialized with dimensions $m \times m$ for `pmat` of size $m \times n$ (an
+  exception is raised otherwise);
 - `pivind` (output): the pivot index of `ker` (list of integers, length must be
   the number of rows of `pmat`);
 - `shift` (input and output): in input, the shift; in output, the shifted row
@@ -46,9 +47,10 @@ shifted Popov form when the name of the function indicates so.
 
 Some functions may overwrite data in `pmat` (check the presence of `const`).
 
-`ker` is not resized or reallocated: it keeps its original shape, but only the
-first rows, as many as the nullity, contain useful entries. Similarly, for
-`pivind` and `shift` only as many first entries matter in output.
+`ker` is not resized or reallocated: only its first rows, as many as the
+nullity, contain useful entries (the other rows are also used as working
+space). Similarly, for `pivind` and `shift` only as many first entries matter
+in output.
 
 ## Computing kernel bases {#computing}
 
@@ -59,6 +61,10 @@ General interface. All four orientations are supported: `ROW_LOWER` and
 `ROW_UPPER` yield a left kernel basis, while `COL_LOWER` and `COL_UPPER` yield
 a right kernel basis.
 
+- `ker`: for `pmat` of size $m \times n$, it must be initialized with
+  dimensions $m \times m$ for a left kernel, and $n \times n$ for a right
+  kernel (the basis is then formed by its first columns, as many as the
+  nullity); an exception is raised otherwise.
 - `pivind` may be `NULL` if that information is not wanted.
 - `shift` may be `NULL` in input, in which case it is left `NULL` in output,
   and the shift used is the row degree of `pmat` (if left kernel) or its column
@@ -109,20 +115,25 @@ the Zhou-Labahn-Storjohann algorithm [@ZLS12]; see
 [](algorithms/bases/kernel#zls).
 
 ::: details
+Very large gaps between the entries of the shift (e.g. to put some rows apart)
+do not make the computation slower: the gaps larger than a bound on the pivot
+degrees of the kernel basis are reduced to this bound, which does not change
+the kernel basis (see [](algorithms/bases/kernel#shift-gaps)).
+
 Unbalanced row degrees (e.g. a few rows of large degree) are partly handled (in
 particular with linear system solving instances in mind, one row of very large
 degree). Unbalanced column degrees (e.g. a few columns of large degree) are not
 handled specifically.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): at each
-step, the approximation order is computed from the sum of the shift entries
-(and $m$ times their minimum, up to degrees), where $m$ is the number of rows
-of `pmat`; then the shift entries increase by the degrees of the computed
-approximant bases, and are used as shifts in the subsequent recursive calls. It
-is assumed that `|shift[i]| <= WORD_MAX / (8 m)` for all `i`, and that $m$
-times the degrees of the polynomial matrices computed along the way (`pmat`,
-intermediate approximant bases, the output kernel basis) is at most `WORD_MAX /
-8`; this ensures that no overflow occurs.
+step, the approximation order is computed from the sum of the shift entries,
+once their large gaps are reduced (and $m$ times their minimum, up to degrees),
+where $m$ is the number of rows of `pmat`; then the shift entries increase by
+the degrees of the computed approximant bases, and are used as shifts in the
+subsequent recursive calls. It is assumed that `|shift[i]| <= WORD_MAX / (8 m)`
+for all `i`, and that $m$ times the degrees of the polynomial matrices computed
+along the way (`pmat`, intermediate approximant bases, the output kernel basis)
+is at most `WORD_MAX / 8`; this ensures that no overflow occurs.
 :::
 :::
 
@@ -137,8 +148,12 @@ Verifying if a matrix is a minimal kernel basis. This checks whether the matrix
 indicates the orientation (left or right kernel) and the definition of pivots.
 Returns 1 if this is the case, and 0 otherwise.
 
-::: warning
-For the moment, this does not check that the rows (or columns) of `ker`
-generate the kernel of `pmat`.
+`ker` must have exactly as many rows (columns, for a right kernel) as the rank
+of the kernel: for the output of the functions above, use a window.
+
+::: details
+That `ker` generates the whole kernel is checked via a weak Popov form of its
+transpose (of `ker`, for a right kernel), computed by the iterative algorithm.
+See [](algorithms/bases/verification#kernels).
 :::
 :::

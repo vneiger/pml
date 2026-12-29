@@ -6,8 +6,8 @@ order: 70
 
 This page is about the commuting matrices $M_0, \ldots, M_{r-1}$ of
 [](nmod_mat_extra#multi-krylov-structured), where the inputs `pts`, `exps`,
-`sizes` and `N` are defined. They are given by their structure: no $D \times D$
-matrix is formed. The functions build the operators of the variables (see
+`sizes` and `N` are defined. They are given by their structure: the matrices
+$M_k$ are not formed. The functions build the operators of the variables (see
 [](algorithms/krylov/operators)) and $F$ when it is implicit, then run the
 algorithm of [](algorithms/krylov/multivariate) with the relations. In each
 case, we describe the row of $X^e \varepsilon_i$, which gives the module of the

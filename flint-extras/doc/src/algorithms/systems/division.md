@@ -14,6 +14,11 @@ In this page, $A$ is a $k \times m$ polynomial matrix, $B$ is an $m \times m$
 polynomial matrix, and $(Q, R)$ is the pair such that $A = Q B + R$ and $R
 B^{-1}$ is strictly proper, unless stated otherwise.
 
+The values of the thresholds given here are the defaults, which `make tune` can
+change ([](guide/getting-started/tuning)). Some of them depend on whether
+`nmod_mat_mul` has FLINT's AVX512-IFMA kernel ("with IFMA" below, see
+[](algorithms/multiplication/choice#kinds)).
+
 ## Expansion at infinity {#expansion-at-infinity}
 
 **Shifts.** The pair $(Q, R)$ is computed by expansion at infinity: let $\rho$
@@ -68,12 +73,11 @@ by groups of close bounds (one product per group, the columns with bound zero
 being zero).
 
 Sorted by increasing length, a group starting at length $v_0$ receives the next
-lengths $v$ such that $v < 2 v_0$ or $v < g$, with $g = 32$ for the rows and $g
-= 8$ for the columns (`DIVREM_GROUP_MIN_ROWS` and `DIVREM_GROUP_MIN_COLS` in
-the code; measured on five machines, 2026-12). So all the lengths below $g$ are
-in the first group, and each other group has lengths in $[v_0, 2 v_0)$. The
-series solution (resp. the product) of a group is computed at the largest
-length of the group.
+lengths $v$ such that $v < 2 v_0$ or $v < g$, by default with $g = 32$ for the
+rows and $g = 8$ for the columns (measured on five machines, 2026-12). So all
+the lengths below $g$ are in the first group, and each other group has lengths
+in $[v_0, 2 v_0)$. The series solution (resp. the product) of a group is
+computed at the largest length of the group.
 
 Grouping the rows pays when part of the rows of $A$ have a short quotient, and
 grouping the columns when the column degrees of $B$ are unbalanced.
@@ -96,25 +100,55 @@ average column degree of $B$ (all its columns, including those outside the
 pivots in the case of normal forms, which are part of the products) and
 $\sigma$ the largest quotient length, with
 
-- $T = 4608$ if one row of $A$ has a nonzero quotient and $m \ge 16$,
-- otherwise $T = 512$ for a modulus of more than 52 bits and $T = 1024$ for
-  smaller moduli, where the schoolbook wins up to larger $D \sigma$
+- $T = 4608$ if one row of $A$ has a nonzero quotient and $m \ge 16$, for any
+  modulus;
+- otherwise $T = 1024$ for a modulus of at most 52 bits, where the schoolbook
+  wins up to larger $D \sigma$;
+- otherwise $T = 512$, or with IFMA $T = 64$ for more than 8 rows with a
+  nonzero quotient: for such moduli, FLINT's `nmod_mat_mul` is vectorized up to
+  8 rows with IFMA, and with more rows it is the classical product, about twice
+  slower.
 
-(`DIVREM_SCHOOLBOOK_THRES` in the code; measured on five machines, 2026-12).
-With unbalanced column degrees, $\max(\cdeg(B))$ overestimates the cost: with
-$m = 16$, $k = 1$, column degrees from 0 to 64 and $\sigma = 80$, the
-schoolbook is 2.4 to 3.3 times faster than the series solution, while
-$\max(\cdeg(B)) \, \sigma = 5120$.
+This was measured on five machines (2026-12), except the value 64, measured on
+one machine (Intel Sapphire Rapids). With unbalanced column degrees,
+$\max(\cdeg(B))$ overestimates the cost: with $m = 16$, $k = 1$, column degrees
+from 0 to 64 and $\sigma = 80$, the schoolbook is 2.4 to 3.3 times faster than
+the series solution, while $\max(\cdeg(B)) \, \sigma = 5120$.
 
 If only $Q$ is wanted, the schoolbook is used when $D \sigma \le 128 / k$, with
-$k$ the number of rows of $A$ with a nonzero quotient
-(`DIVREM_SCHOOLBOOK_QUO_THRES` in the code): the series solution then has no
-product to add for the remainder, while the schoolbook still updates it. Also,
-the basecase of `nmod_poly_mat_solve_series` is a similar schoolbook,
+$k$ the number of rows of $A$ with a nonzero quotient: the series solution then
+has no product to add for the remainder, while the schoolbook still updates it.
+Also, the basecase of `nmod_poly_mat_solve_series` is a similar schoolbook,
 restricted to the coefficients that matter for $Q$; the one here only avoids
 its setup (products of the coefficients of $B$ by $L^{-1}$), whose cost is
 shared among the $k$ rows. This was measured on one machine (Intel Sapphire
 Rapids, 2026-12).
+
+## Divisor of dimension one {#dimension-one}
+
+For $m = 1$, $B = [b]$ with $d = \deg(b)$,
+`nmod_poly_mat_divrem_right_column_reduced` calls `nmod_poly_divrem` on each
+entry of $A$, or uses the matrix code: for each row, the quotient by
+`nmod_poly_div_series`, then one product for the remainder. With $\ell_q =
+\max_i \deg(A_{i,0}) - d + 1$ the largest quotient length, the matrix code is
+used if $d \ge 256$ and either
+
+- the quotient is long, $\ell_q > d / 4$; or
+- with IFMA, $4 \le \ell_q \le 80$, or $64 \le \ell_q \le 80$ if $A$ has
+  several rows and the products take several transforms, except when the
+  schoolbook division of `nmod_poly_divrem` accumulates in one word (when twice
+  the number of bits of the modulus plus that of $\ell_q$ is at most 64), which
+  makes it several times faster.
+
+The second case is where `nmod_poly_divrem` is a schoolbook division, in
+$\ell_q d$ operations: up to $\ell_q = 80$. For longer quotients it also
+computes a series quotient and a low product, and the matrix code only gains
+the transforms of $b$ shared by the rows. The cost of the matrix code depends
+little on $\ell_q$ when its product goes by `fft_small` transforms, hence two
+values for the smallest $\ell_q$: 4 for one row (its product goes to FLINT's
+products by a short operand) or if a single transform is enough, and 64 for
+several rows and several transforms. These two were measured on one machine
+only (Intel Sapphire Rapids, 2026-12).
 
 ## Rectangular row reduced divisors {#row-reduced}
 
@@ -162,15 +196,28 @@ length, two precomputations:
   linearization of $B$ (see [](#schoolbook));
 - none: each division calls `nmod_poly_mat_divrem_right_column_reduced`.
 
-Rule: the schoolbook if $D \sigma \le 224$ with $D = (\sum_j \cdeg(B)_j) / m$
-the average column degree, otherwise none if $m \le 4$, $\sigma \le 8$ and
-$\max(\cdeg(B)) \ge 256$, otherwise the series (thresholds in the code). The
-average column degree is used rather than the largest one, as for one division:
-the cost of the schoolbook follows $\sum_j \cdeg(B)_j$, and that of the series
-remainder, one product at $\max(\cdeg(B))$, does not. The schoolbook threshold
-was measured on five machines (2026-12), the case without precomputation on one
+Rule: the first of these cases that applies, with $D = (\sum_j \cdeg(B)_j) / m$
+the average column degree,
+
+- none if $m = 1$ and $\sigma < T$, with IFMA only (see below);
+- the schoolbook if $D \sigma \le 224$;
+- none if $m \le 4$, $\sigma \le 8$ and $\max(\cdeg(B)) \ge 256$;
+- the series.
+
+The average column degree is used rather than the largest one, as for one
+division: the cost of the schoolbook follows $\sum_j \cdeg(B)_j$, and that of
+the series remainder, one product at $\max(\cdeg(B))$, does not. The schoolbook
+threshold was measured on five machines (2026-12), the third case on one
 machine only (there, with $m = 4$, $\sigma = 8$ and $\deg(B) \ge 256$, the
 series was up to 1.5 times slower than no precomputation).
+
+For $m = 1$, no precomputation means the rule of [](#dimension-one), often
+`nmod_poly_divrem` on each entry, which is faster than the schoolbook here. The
+stored transforms replace it early if a single transform is enough, and
+otherwise only for quotients too long for FLINT's products by a short operand.
+Hence $T = 12$ for a single transform, unless `nmod_poly_divrem` accumulates in
+one word, and $T = 256$ otherwise. These two were measured on one machine only
+(Intel Sapphire Rapids, 2026-12); without IFMA, this case is not used.
 
 ## Normal forms: direct method {#direct-method}
 

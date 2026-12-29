@@ -24,19 +24,21 @@ a direct transform, and otherwise as 2 for $p$ of at most 44 bits, and 3 above.
 
 ## Choice of the algorithm {#choice}
 
-This is the rule of `nmod_poly_mat_solve_series`.
+This is the rule of `nmod_poly_mat_solve_series`. The values of the thresholds
+are the defaults, which `make tune` can change
+([](guide/getting-started/tuning)).
 
 The choices below compare products of constant matrices (`nmod_mat_mul`, in the
 basecase and in the leaves of the divide and conquer) with products of
 polynomial matrices (`fft_small`), so they depend on the kernels of
 `nmod_mat_mul`. With AVX-512 IFMA, FLINT has kernels for moduli up to $2^{52}$
-(this assumes that FLINT was compiled for the same machine as PML), with which
-the basecase is 2 to 5 times faster relative to the other methods than on the
-machines measured without IFMA: the thresholds below are about twice as large
-then. Otherwise, the fastest kernels of `nmod_mat_mul` are in double precision,
-for moduli below $2^{50}$ (AVX2, AVX-512, NEON). Larger moduli, that is, of
-more than 52 bits with IFMA and of more than 50 bits without IFMA, are called
-*big* below.
+(PML is assumed to be compiled for the same instruction set as FLINT), with
+which the basecase is 2 to 5 times faster relative to the other methods than on
+the machines measured without IFMA: the thresholds below are about twice as
+large then. Otherwise, the fastest kernels of `nmod_mat_mul` are in double
+precision, for moduli below $2^{50}$ (AVX2, AVX-512, NEON). Larger moduli, that
+is, of more than 52 bits with IFMA and of more than 50 bits without IFMA, are
+called *big* below.
 
 For $m = 1$, each row of $X$ is computed by `nmod_poly_div_series`. For $A$
 constant modulo $x^{\mathit{prec}}$, or $B$ with no row, the basecase is used.
@@ -59,16 +61,33 @@ Suppose now that $m \ge 2$, $d \ge 1$ and $n \ge 1$.
   pointwise products per coefficient than the divide and conquer (which pays
   for $\log(d / \mathit{base})$ levels and for its leaves): the inverse pays
   off when $\mathit{prec}\, n$ is large compared with $m d$.
+- **Truncated inverse at order `prec`, then one product**: instead of the
+  previous two, for $n \ge 2 m$ and $\mathit{prec} / (d + 1) \le c' n / m$,
+  with $c' = 6$ with IFMA (measured on one machine only, Sapphire Rapids,
+  2026-12, where the values from 4 to 8 are within 1 percent of each other) and
+  $c' = 1/2$ otherwise (not measured). For $n \ge 2$, Dixon's lifting inverts
+  at an order of about $2 d$ to $16 d$, depending on $n$. Up to this order it
+  does the same products, with more copies. Beyond, it does two products by
+  $m \times m$ matrices for each coefficient of $X$ instead of one, but the
+  inverse at order `prec` costs more, about $m^3 M(\mathit{prec})$: the more
+  rows, the longer the precision up to which this is worth it. With fewer rows,
+  the divide and conquer or Dixon's lifting is as fast, except for large
+  degrees, where the $\log(d)$ of the divide and conquer matters
+  ([](#choice-near)). For $n \ge 2 m$, the inverse takes at most half of the
+  memory of $X$.
 
 This gives the following rule, for $\mathit{prec} > 8 (d + 1)$:
 
 1. the basecase if $d \le d_B$ and $c\, \mathit{prec}\, n \ge m d$;
-2. otherwise, the divide and conquer if $\mathit{prec}\, n \le 3 m d$;
-3. otherwise, Dixon's lifting with its default order.
+2. otherwise, the truncated inverse at order `prec` followed by one product if
+   $n \ge 2 m$ and $\mathit{prec}\, m \le c' n (d + 1)$;
+3. otherwise, the divide and conquer if $\mathit{prec}\, n \le c'' m d$;
+4. otherwise, Dixon's lifting with its default order.
 
 Here $c = 32$, or $c = 4$ for big moduli, and $d_B$ is given by the next table;
 with IFMA and a modulus which is not big, both are doubled. Moreover, $d_B$ is
-at most 24 for a single transform and $n > 4$.
+at most 24 for a single transform and $n > 4$. The constant $c'$ is given
+above, and $c'' = 3$ with IFMA, $c'' = 2.5$ otherwise.
 
 | Dimension | Several transforms | Single transform |
 |---|---|---|
@@ -76,38 +95,42 @@ at most 24 for a single transform and $n > 4$.
 | larger $m$, modulus which is not big | 24 | 12 |
 | larger $m$, big modulus | 12 | 12 |
 
-These thresholds are from a 2026-12-04 run, on six machines.
+These thresholds are from a 2026-12-04 run, on six machines, and $c''$ from the
+`make tune` runs of Dec 2026, which chose 3 on every run with IFMA and 2.5 on
+every other run (Apple M4, Meteor Lake, Cascade Lake), 1 to 1.5 percent better
+than 3 there.
 
 ### Precision close to the degree {#choice-near}
 
 For $\mathit{prec} \le 8 (d + 1)$ (precision close to the degree, as for the
 quotient of a division with remainder computed on reversed matrices), there are
-several changes, measured on one machine only (Sapphire Rapids, 2026-12), to be
-retuned per machine. They are considered in this order.
+several changes, measured on one machine only (Sapphire Rapids, 2026-12). They
+are considered in this order.
 
+- **Truncated inverse, large degrees**, for $n \ge m$ and $\mathit{prec} \le 2
+  (d + 1)$: the truncated inverse at order `prec` followed by one product is
+  used from $d = 512$, for $m \le 4$, big moduli, or a single transform (for
+  the latter, on average 5% faster than the best of the divide and conquer and
+  Dixon's lifting for $m = 2$ to 64, on Sapphire Rapids).
 - **Divide and conquer, big moduli**, $m \ge 32$ and $d \le 8$ with $n \ge
   m/4$: the divide and conquer is faster than the basecase, whose $d m^3$
   dominates (at 30 bits, the basecase stays faster there).
-- **Truncated inverse**, for $n \ge m$ and $\mathit{prec} \le 2 (d + 1)$: the
-  truncated inverse at order `prec` and one product is the fastest for $n \ge
-  4m$ from $m d$ of a few hundreds (threshold: 512) and $d \ge 64$, and for $n
-  \ge m$ from $d$ of about 512 (at 30 bits only for $m \le 4$; the rule is $m
-  \le 4$ or a big modulus): the other methods process the rows by the structure
-  of the series, while one product of a $4m \times m$ by an $m \times m$ matrix
-  is efficient.
 - **Basecase, big moduli**: for `prec` up to $4 (d + 1)$, the basecase is the
-  fastest up to $d$ of about 256 ($m = 2$), 128 ($m = 4$), 64 ($m = 8$), 32 ($m
-  \le 32$), 16 ($m = 64$), and its $d m^3$ for the $\hat A_i$ matters only when
-  $n\, \mathit{prec} < 4 m$; for longer `prec`, half these bounds, $n \le m$
-  (or $m d \le 128$) and $n\, \mathit{prec}$ at least $m d / 4$ (the stored
-  transforms of the divide and conquer and Dixon's lifting are reused more).
+  fastest up to $d$ of about 256 ($m = 2$), 128 ($m \le 4$), 64 ($m \le 8$), 32
+  ($m \le 32$), 16 ($m > 32$), and its $d m^3$ for the $\hat A_i$ matters only
+  when $n\, \mathit{prec} < 4 m$; for longer `prec`, half these bounds, $n \le
+  m$ (or $m d \le 128$) and $n\, \mathit{prec}$ at least $m d / 4$ (the stored
+  transforms of the divide and conquer and Dixon's lifting are reused more);
+  all bounds are halved for $n \ge 2 m$ and $\mathit{prec} / (d + 1) \le c' n /
+  m$, where the truncated inverse is faster than the other two.
 - **Basecase, IFMA kernels** of `nmod_mat_mul`, moduli of 33 to 52 bits needing
   several transforms, and $n \le m$: the basecase is the fastest up to $d$ of
   about 128 (no gain up to 32 bits, and a loss for a single transform); this
   replaces $d_B$ in the rule above.
 
 When none of these applies, the rule above is used for moduli which are not
-big; for big moduli, only its steps 2 and 3 are.
+big; for big moduli, only its steps 2 to 4 are. In both cases, $c'' = 3$ on all
+machines.
 
 ## Basecase: coefficient by coefficient {#basecase}
 
@@ -206,12 +229,13 @@ a single transform and large $m$, and the leaves are cheaper when
 `nmod_mat_mul` is faster (with IFMA, below $2^{52}$), more expensive above
 $2^{50}$ without IFMA. The default width is
 
-- for a single transform or a big modulus, 32 if $m \le 8$, 16 if $m \le 64$,
-  and 8 beyond;
-- otherwise, 32 if $m < 128$, and 16 beyond;
+- for a single transform or a big modulus, 16 if $m \le 16$, and 8 beyond;
+- otherwise, 32 if $m < 128$ (16 on aarch64), and 16 beyond;
 
-and twice these values with IFMA for moduli which are not big (thresholds from
-a 2026-12-04 run, on five machines).
+and twice these values with IFMA for moduli which are not big. These are the
+default values, which `make tune` can change. They are from a 2026-12-04 run,
+on five machines, and from the `make tune` runs of Dec 2026: with a single
+transform, the width 16 is best at $m = 16$, and 8 at $m = 32$ and 64.
 
 ### Stored transforms {#divide-and-conquer-transforms}
 
@@ -360,15 +384,10 @@ x^\sigma$ is the truncated inverse of $A$ (`pmat`) at order $\sigma$ (`order`).
 
 ### Basecase {#inverse-basecase}
 
-Writing $A = \sum_i A_i x^i$ and $X = \sum_k X_k x^k$, the identity $X A = I$
-gives $X_0 = A_0^{-1}$ and, for $k \ge 1$,
-
-$$ X_k = \sum_{1 \le i \le \min(k, d)} X_{k-i} \hat A_i, $$
-
-where $\hat A_i = - A_i X_0$ and $d = \min(\deg(A), \sigma - 1)$. As for the
-power series solution ([](#basecase)), this sum is one product of the matrix
-formed by the last $\min(k, d)$ coefficients of $X$ by the matrix formed by the
-$\hat A_i$, in reverse order.
+$X$ is the power series solution of $X A = I$, computed by the basecase of
+`nmod_poly_mat_solve_series` ([](#basecase)), where $\bar B_0 = A_0^{-1}$ and
+the other $\bar B_t$ are zero: each coefficient of $X$ is obtained from the
+previous $\deg(A)$ ones by one product of constant matrices.
 
 ### Newton iteration {#newton}
 

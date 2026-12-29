@@ -65,8 +65,8 @@ recursive call returning $(1, \ldots, 1)$.
 ## Computing the row basis {#row-basis}
 
 When $R$ must be computed, this is done by the iterative weak Popov form
-algorithm ([](algorithms/forms/weak-popov)) if $m \deg(F_R)$ is at most
-`NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES`, and otherwise by the Zhou-Labahn
+algorithm ([](algorithms/forms/weak-popov)) if $m \deg(F_R)$ is at most the
+threshold of `nmod_poly_mat_row_basis`, and otherwise by the Zhou-Labahn
 approach reusing the kernel basis $K$ (see `_nmod_poly_mat_row_basis_zl` and
 [](algorithms/bases/row-basis)). For the determinant, which also involves the
 left factor of $F_R$, the latter is always used.
@@ -85,14 +85,18 @@ For $n = 1$, the diagonal is the entry of $F$, made monic. For $n = 2$ and $F =
 $$ \left( \frac{ad-bc}{g},\; g \right) \text{ up to normalization, where }
    g = \gcd(b, d). $$
 
-Besides, for small matrices (see `NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM`), the
-recursion stops: the Mulders-Storjohann triangularization (see
+Besides, for small matrices (by default, dimension $n \le 24$ and $n \deg(F)
+\le 480$), the recursion stops: the Mulders-Storjohann triangularization (see
 `_nmod_poly_mat_upper_triangularize_iter` and
 [](algorithms/forms/hermite#mulders-storjohann)) yields an upper triangular
 matrix through unimodular row operations, so that its diagonal is that of the
 upper Hermite form up to normalization; applied to the matrix $J F J$ with
 reversed rows and columns, where $J$ is the reversal permutation, it gives the
 lower Hermite diagonal of $F$ in reverse order.
+
+The default bounds are rough values from timings on an Intel Xeon (AVX-512)
+with a 60-bit prime: this base case is 1.6-2.2x faster than the recursion for
+$n \le 16$, and 1.1-1.4x for $n = 24$.
 
 ### Other orientations {#orientations}
 

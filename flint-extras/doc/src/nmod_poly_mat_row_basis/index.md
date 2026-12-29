@@ -55,9 +55,8 @@ left factor should be obtained through `lfac`.
 ::: details
 Writing $m \times n$ for the dimensions of `pmat` and $d$ for its degree:
 
-- if $n d$ is at most `NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES` (or
-  `NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL` if $m > 3 n$), it uses the
-  iterative weak Popov form algorithm of Mulders and Storjohann (see
+- if $n d$ is at most a threshold, 8000 by default (20000 if $m > 3 n$), it
+  uses the iterative weak Popov form algorithm of Mulders and Storjohann (see
   `nmod_poly_mat_weak_popov_iter`), so that the computed basis is in weak Popov
   form;
 - otherwise, if $m \le 3 n$, `pmat` is evaluated at some point (see
@@ -74,6 +73,15 @@ Writing $m \times n$ for the dimensions of `pmat` and $d$ for its degree:
   `_nmod_poly_mat_row_basis_zl_blocks` and [@ZL13, Section 6]), with an early
   exit as soon as the row span is found to be the whole of $\K[x]^{1 \times
   n}$.
+
+The default threshold for $m \le 3 n$ is a rough value from timings on an Intel
+Xeon (AVX-512) with a 60-bit prime: with $2n \times n$ inputs, the crossover is
+around $n d = 5000$ for $n \le 4$ and around $n d = 12000$ for $n = 10, 20$.
+This threshold is also used for the row bases computed in
+`nmod_poly_mat_hnf_diagonal_lnz`. For $m > 3 n$, the Zhou-Labahn approach
+processes the rows by blocks: for tall matrices with nontrivial row space, the
+weak Popov approach remained faster in all tested cases (Intel Xeon, AVX-512,
+60-bit prime, dimensions up to $400 \times 40$, degree up to 1000).
 
 For rank deficient inputs, the weak Popov approach remains faster up to about 3
 times the usual threshold (Intel Xeon, AVX-512, 60-bit prime, $2n \times n$
@@ -95,39 +103,10 @@ dimensions (they hold in practice).
 slong _nmod_poly_mat_row_basis(nmod_poly_mat_t rbas, nmod_poly_mat_t lfac, const nmod_poly_mat_t pmat, slong thres, slong thres_tall)
 
 Same as `nmod_poly_mat_row_basis`, with the thresholds given as input: `thres`
-replaces `NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES` (also in the rank deficient
-case) and `thres_tall` replaces
-`NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL`. Meant for testing and tuning
-(a negative threshold disables the corresponding weak Popov branch).
-:::
-
-::: macro
-NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES
-
-Threshold on `pmat->c * deg(pmat)`, equal to 8000, below which the general
-interface uses `_nmod_poly_mat_row_basis_weak_popov` rather than the
-Zhou-Labahn approach, for matrices with at most 3 times more rows than columns.
-
-::: details
-Rough value from timings on an Intel Xeon (AVX-512) with a 60-bit prime: with
-$2n \times n$ inputs, the crossover is around $n \deg = 5000$ for $n \le 4$ and
-around $n \deg = 12000$ for $n = 10, 20$. It is also used for the row bases
-computed in `nmod_poly_mat_hnf_diagonal_lnz`.
-:::
-:::
-
-::: macro
-NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES_TALL
-
-Same as `NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES`, for matrices with more than
-3 times more rows than columns, which the Zhou-Labahn approach processes by
-blocks. It is equal to 20000.
-
-::: details
-For tall matrices with nontrivial row space, the weak Popov approach remained
-faster in all tested cases (Intel Xeon, AVX-512, 60-bit prime, dimensions up to
-$400 \times 40$, degree up to 1000).
-:::
+replaces the threshold for $m \le 3 n$ (also in the rank deficient case) and
+`thres_tall` the one for $m > 3 n$, where $m \times n$ are the dimensions of
+`pmat`. Meant for testing and tuning (a negative threshold disables the
+corresponding weak Popov branch).
 :::
 
 ::: function

@@ -803,28 +803,6 @@ the recursion; they only involve degrees and dimensions, and hold in practice.
 
 ::: summary algorithms/forms/triangularization :::
 
-::: macro
-NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM
-
-Dimension bound (24) for the Mulders-Storjohann base case of
-`nmod_poly_mat_hnf_diagonal_lnz`: the recursion stops for matrices of
-dimension $n$ at most `NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM` such that `n *
-deg` is at most `NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG`.
-
-::: details
-Rough values from timings on an Intel Xeon (AVX-512) with a 60-bit prime: the
-base case is 1.6-2.2x faster than the recursion for $n \le 16$, and 1.1-1.4x
-for $n = 24$.
-:::
-:::
-
-::: macro
-NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG
-
-Bound (480) on `n * deg` for the Mulders-Storjohann base case, see
-`NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM`.
-:::
-
 ::: function
 int nmod_poly_mat_hnf_diagonal_lnz(nmod_poly_struct * diag, const nmod_poly_mat_t pmat)
 
@@ -837,9 +815,9 @@ The algorithm is described in [](algorithms/forms/triangularization). It
 relies on a kernel basis computation (`nmod_poly_mat_kernel_zls_approx`) and
 on a product at each level of the recursion, and also on a row basis
 computation when the function `_nmod_poly_mat_row_basis_certify_unimodular`
-does not certify that the row basis is unimodular; for small matrices (see
-`NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM`), the recursion stops, and the
-Mulders-Storjohann triangularization is used (see
+does not certify that the row basis is unimodular; for small matrices (by
+default, dimension `n <= 24` and `n * deg <= 480`), the recursion stops, and
+the Mulders-Storjohann triangularization is used (see
 `_nmod_poly_mat_upper_triangularize_iter`).
 :::
 :::
@@ -847,18 +825,16 @@ Mulders-Storjohann triangularization is used (see
 ::: function
 int _nmod_poly_mat_hnf_diagonal_lnz(nmod_poly_struct * diag, const nmod_poly_mat_t pmat, slong wp_thres, slong iter_dim, slong iter_thres)
 
-Same as `nmod_poly_mat_hnf_diagonal_lnz`, with the threshold
-`NMOD_POLY_MAT_ROW_BASIS_WEAK_POPOV_THRES` replaced by `wp_thres` (a negative
-value means that the Zhou-Labahn approach is always used for row bases), and
-the thresholds `NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM` on $n$ and
-`NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG` on `n * deg` for the Mulders-Storjohann
-base case replaced by `iter_dim` and `iter_thres` (a negative value of
-`iter_thres` means that this base case is never used).
+Same as `nmod_poly_mat_hnf_diagonal_lnz`, with the threshold of the row bases
+replaced by `wp_thres` (a negative value means that the Zhou-Labahn approach is
+always used for row bases), and the thresholds on `n` and on `n * deg` for the
+Mulders-Storjohann base case replaced by `iter_dim` and `iter_thres` (a
+negative value of `iter_thres` means that this base case is never used).
 
 ::: details
-Meant for testing and tuning; for example, `iter_dim = min(n - 1, ITER_DIM)`
-performs one step of the recursion at the top level and uses the default
-thresholds below.
+Meant for testing and tuning; for example, `iter_dim = min(n - 1, 24)` performs
+one step of the recursion at the top level and uses the default thresholds
+below.
 :::
 :::
 

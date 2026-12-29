@@ -20,6 +20,8 @@ As in FLINT, the tests of a module are in `src/module/test` (files `t-*.c`),
 and its profiling programs in `src/module/profile` (files `p-*.c`).
 `make check` runs all tests, `make check MOD=module` those of one module, and
 `make profile` compiles the profiling programs.
+`make check-tune` runs the tests with the thresholds of `make tune` at extreme
+and random values, see `src/tune/README.md`.
 
 ## Documentation {#documentation}
 

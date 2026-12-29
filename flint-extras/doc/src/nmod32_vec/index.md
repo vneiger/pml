@@ -9,6 +9,17 @@ order: 20
 Some functions to deal with vectors over $\Z/n\Z$ with entries stored on 32
 bits. Assumes `FLINT_BITS == 64`. Assumes `unsigned int` is 32 bits.
 
+They are not used in the main algorithms of PML. FLINT has no function for
+vectors or matrices with 32-bit entries. Matrix-vector products compared with
+FLINT's `nmod_mat_mul_nmod_vec`, which works on 64-bit entries, for a 30-bit
+modulus (December 2026, FLINT 3.7.0-dev, one x86-64 machine with AVX-512):
+`_nmod32_vec_mdot2_split_avx512` and `_nmod32_vec_mdot3_split_avx512` are 1.0
+to 1.7 times faster, `_nmod32_vec_mdot_msolve_native_avx2` is 1.1 to 7 times
+slower.
+
+Programs which include this header must be compiled with the instruction set
+flags that PML was built with, see [](machine_vectors).
+
 ::: summary algorithms/low-level/dot-products :::
 
 ## Types, memory management {#types}

@@ -66,7 +66,7 @@ apart:
   $f_j / \gcd(f_j, F_{0,j})$ divides $p$, so that the basis is the least common
   multiple of these polynomials;
 - all moduli of the form $c x^d$: this is an approximant basis, computed by
-  `nmod_poly_mat_approximant_basis`.
+  `nmod_poly_mat_approximant_basis` for the equivalent shift of [](#shift).
 
 Otherwise, the algorithm is a divide and conquer on the columns ([](#dac))
 whose leaves are solved by linear algebra ([](#krylov-leaves)) or by one
@@ -203,7 +203,8 @@ matrices of the moduli ([](#krylov)).
 Consider a node with $n < m$ columns, moduli of total degree $D$, and $m_z$
 nonzero rows of $F$ (the approximant bases of [](#approx) set the zero rows
 aside, the Krylov kernel does not), the shift having amplitude $a$ on these
-rows. It is solved in this way if $D \le c \, m_z$, with
+rows. It is solved in this way if $D \le c \, m_z$, with, by default
+([](guide/getting-started/tuning)),
 
 - $c = 32$ if $a \ge D$ (Hermite type: the approximant leaves are slow);
 - $c = 10$ if $2 D \le a m_z$ (spread pivot degrees, such as with the shift

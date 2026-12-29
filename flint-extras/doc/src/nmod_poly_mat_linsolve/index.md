@@ -59,19 +59,23 @@ description):
   `nmod_poly_mat_solve_series_basecase`;
 - otherwise, `nmod_poly_mat_solve_series_divconquer` if $\mathit{prec}\, n$ is
   at most 3 times $m d$ (that is, when the precision is not much larger than
-  the degree, or for few rows), and `nmod_poly_mat_solve_series_dixon` with its
-  default order beyond;
+  the degree, or for few rows; when FLINT does not multiply matrices with
+  AVX-512 IFMA, 2.5 times if $\mathit{prec} > 8 (d + 1)$), and
+  `nmod_poly_mat_solve_series_dixon` with its default order beyond;
+- instead of these two, the truncated inverse at order `prec`
+  (`nmod_poly_mat_inv_series`) followed by one product, for many rows and
+  `prec` not much larger than $d$: when $n \ge 2 m$ and $\mathit{prec} / (d +
+  1)$ is at most a few times $n / m$ (at most $n / (2 m)$ when FLINT does not
+  multiply matrices with AVX-512 IFMA); also when $n \ge m$, $\mathit{prec} \le
+  2 (d + 1)$ and $d$ is a few hundreds or more, for $m \le 4$, moduli above 52
+  bits (50 bits if FLINT does not multiply matrices with AVX-512 IFMA), or
+  moduli needing a single transform (thresholds measured on one machine only,
+  to be retuned);
 - for `prec` at most a few times $d$ (e.g. the quotient of a division with
   remainder), the rule is adapted: a larger bound for the basecase with moduli
-  above 52 bits (50 bits if FLINT does not multiply matrices with AVX-512
-  IFMA), and for $n \le m$ with moduli of 33 to 52 bits when FLINT multiplies
-  matrices with AVX-512 IFMA; the divide and conquer for $m \ge 32$, $d \le 8$
-  and $n \ge m/4$ (above the same 52 or 50 bits); and for $n \ge m$ and
-  $\mathit{prec} \le 2 (d + 1)$ the truncated inverse at order `prec`
-  (`nmod_poly_mat_inv_series`) followed by one product, when $n \ge 4 m$, $d
-  \ge 64$ and $m d$ is a few hundreds or more, or when $d$ is a few hundreds or
-  more and $m \le 4$ or the modulus is above the same 52 or 50 bits (thresholds
-  measured on one machine only, to be retuned).
+  above the same 52 or 50 bits, and for $n \le m$ with moduli of 33 to 52 bits
+  when FLINT multiplies matrices with AVX-512 IFMA; the divide and conquer for
+  $m \ge 32$, $d \le 8$ and $n \ge m/4$ (above the same 52 or 50 bits).
 
 The rule was measured on five machines (Intel Xeon with and without AVX-512
 IFMA, Intel Core Ultra with AVX2, Apple M4), for primes of 17 to 60 bits: on
@@ -133,9 +137,10 @@ and its products have overheads that the products of constant matrices above
 avoid when $d$ is small.
 
 For small dimensions ($n \le 8$ and $m$ up to 2 to 6, depending on $n$, the
-modulus and the machine; see [](algorithms/systems/series-solution#dot-products)),
-these products are computed as $n m$ dot products, which avoids the overhead of
-`nmod_mat_mul` on such small matrices.
+modulus and the machine; see
+[](algorithms/systems/series-solution#dot-products)), these products are
+computed as $n m$ dot products, which avoids the overhead of `nmod_mat_mul` on
+such small matrices.
 
 Cost: about $n m^2\, \mathit{prec}\, d$ operations, at the speed of products of
 matrices with $n$ rows, plus $d m^3$ for the $\hat A_i$.
@@ -193,9 +198,10 @@ $d$; that is, $\tilde O(n m^2\, \mathit{prec})$, without the inversion of $A$
 at order $d$ that Dixon's lifting needs.
 
 Memory: besides the output, which holds the residue during the computation, $A
-\operatorname{div} x$ is copied, and the stored transforms take about `np`
-times the size of $A \bmod x^{\min(4d, \mathit{prec})}$, `np` being the number
-of primes of the transforms (1 to 3).
+\operatorname{div} x$ is copied, and the stored transforms take about
+$\mathit{np}\, m^2 \min(4d, \mathit{prec})$ words (up to twice this when $d$ is
+just above a power of two), `np` being the number of primes of the transforms
+(1 to 4).
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): `prec` is
 assumed to be at most `WORD_MAX / 2`.
@@ -261,7 +267,7 @@ More precisely, the default order is:
 - otherwise, $8 \operatorname{length}(A)$ (or 1 if $A$ is zero).
 
 Memory: the stored transforms take about `np` times the size of the truncated
-inverse and of $A$ at the transform length (`np` = 1 to 3 primes), that is, a
+inverse and of $A$ at the transform length (`np` = 1 to 4 primes), that is, a
 few times the size of $A$ with the default order.
 
 **Size of the integers** (see [](guide/conventions/integer-sizes)): `min(order,
@@ -313,10 +319,18 @@ the solutions for all chunks are computed at once (all at precision `prec`).
 See [](algorithms/systems/series-solution#high-order-lifting) for the
 justification of these formulas.
 
-The block size is $e = \deg(A)$, or $e = \operatorname{length}(B)$ if $\deg(A)
-< \operatorname{length}(B) \le 2 \deg(A)$ (then $B$ is not split), where $A$
-and $B$ are first truncated at precision `prec`. For constant $A$, this calls
+The block size is $e = \max(\deg(A), \operatorname{length}(B))$ if
+$\operatorname{length}(B) \le 2 \deg(A)$ (then $B$ is not split), and otherwise
+about $\sqrt{\mathit{prec} \operatorname{length}(B)\, n / m}$, at least
+$\deg(A)$ and at most $\operatorname{length}(B)$, which balances the cost of
+the residues with that of the truncated inverse and of the slices ($A$ and $B$
+are first truncated at precision `prec`). For constant $A$, this calls
 `nmod_poly_mat_solve_series_dixon`.
+
+Memory: the residues take about $n_b n m e$ words times the number of chunks of
+$B$, that is, about $m \sqrt{\mathit{prec} \operatorname{length}(B)\, n m}$
+words for $B$ longer than $2 \deg(A)$, and at most about $m \max(m, n)\,
+\mathit{prec}$.
 
 The cost of high-order lifting, $\tilde O(m^\omega e \log(n_b))$ for the slices
 and the residues when $n_b n$ is about $m$, is asymptotically smaller than the

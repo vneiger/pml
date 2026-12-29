@@ -40,48 +40,52 @@ dropped. $A$ is not known at initialization: it keeps its low coefficients.
 
 ### Choice between stored transforms and plain products {#choice-fixed-right}
 
-**At initialization** (`nmod_poly_mat_mulmid_precomp_right_init`), the
-transforms of $B$ are stored unless one of these conditions holds:
+With the automatic choice, the stored transforms of $B$ are used, rather than
+`nmod_poly_mat_mulmid`, according to the following rule, for $A$ of size $m
+\times k$ and length $\ell_1$. Let $\ell_2$ be the length of $B$, without the
+coefficients dropped,
 
-- FLINT was built without `fft_small`, or there is no plan;
-- $\min(\ell_A, \mathit{nhi})$ is less than 4 for moduli above 32 bits, less
-  than 8 up to 32 bits: the plain middle products use other routines than the
-  transforms, or products of short polynomials, and are faster;
-- they would take more than the larger of 1 GiB and 16 times the coefficients
-  of $B$.
+$$ \mathit{size} = (\min(\ell_1, \ell_2) - 1) \min(k, n), $$
 
-**At each product** (`nmod_poly_mat_mulmid_precomp_right`), for $A$ of size $m
-\times k$ and length $\ell_1$, with this automatic choice,
-`nmod_poly_mat_mulmid` is called even if transforms are stored when the plain
-middle product is expected to be faster:
+and $c$ given by the family of machines and by the kind of modulus
+([](algorithms/multiplication/choice#kinds)):
 
-- For $\mathit{nlo} = 0$ and one row ($m = 1$), when $\ell_1 < \beta$ (the
-  plain products of one row use products of polynomials up to longer operands,
-  see [](algorithms/multiplication/choice#thin)). The bound $\beta$ is 16 for
-  moduli above 32 bits and 32 up to 32 bits, times 4 for an inner dimension $k
-  \le 2$, times 2 for $k = 3, 4$, times $1/2$ for $k \ge 32$, provided $k \le
-  4$ or the right operand has length at least 128 (for shorter ones and larger
-  $k$, the stored transforms are faster).
-- For $m, k \ge 2$, when `nmod_poly_mat_mulmid` would use FLINT's product for a
-  very short left operand
-  ([](algorithms/multiplication/choice#short-left-flint)) and moreover $\ell_1
-  \min(k, n) \le c$, with $c = 32, 32, 128, 512, 128$ for the kinds 0 to 4 of
-  [](algorithms/multiplication/choice#kinds). FLINT's product costs about $m k
-  n$ products of a polynomial of length $\ell_1$ by one of length
-  $\mathit{nhi}$, the stored transforms the transforms of the $m k$ entries of
-  $A$ and of the $m n$ entries of the result plus $m k n$ pointwise products,
-  so FLINT's product loses as $\ell_1$ and $\min(k, n)$ grow.
-- For $m, k \ge 2$, when `nmod_poly_mat_mulmid` would not use FLINT's product,
-  and would use the products of coefficient matrices for a very short left
-  operand ([](algorithms/multiplication/choice#short-left)) with the bound
-  $\ell_1 \le a + b / (2 s)$ instead of $\ell_1 \le a + b / s$, since the
-  stored transforms are cheaper than the plain transformed products. The
-  exception for larger dimensions and short windows is ignored here:
-  `nmod_poly_mat_mulmid` stays faster than the stored transforms.
+| Kind | 0 | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|---:|
+| $c$, with IFMA | 32 | 24 | 96 | 128 | 64 |
+| $c$, without IFMA | 16 | 8 | 16 | 8 | 8 |
 
-The bounds at initialization, the bound $\beta$ and the bound $c$ were measured
-on one machine only (Sapphire Rapids, 2026-12), with $c$ extrapolated to the
-machines without IFMA; they are to be retuned per machine.
+These are the default values, which `make tune` can change. The stored
+transforms are used:
+
+- for one row, when $\mathit{size} \ge c$. The stored transforms cost $k + n$
+  transforms, `nmod_poly_mat_mulmid` $k n$ products of polynomials, whose cost
+  grows with the shorter length $s$: about $s k n / (k + n)$ for each
+  transform, that is $s \min(k, n)$ up to a factor 2. A bound on this product
+  covers both a small right operand, for which $s$ has to be large, and a large
+  one, for which $s = 2$ or $3$ is enough; $s - 1$ because for $s = 1$ there is
+  no product of polynomials;
+- for $m$ rows, when moreover $2 \, \mathit{size} \ge c \min(m, k, n)$:
+  `nmod_poly_mat_mulmid` transforms or evaluates the right operand once for the
+  $m$ rows, so that the stored transforms save less when $m$ grows, and little
+  from $m = \min(k, n)$ on.
+
+**At initialization** (`nmod_poly_mat_mulmid_precomp_right_init`), the number
+of rows is not known: transforms are stored when a product of one row, of
+length $\min(\ell_A, \mathit{nhi})$, would use them. This costs about as much
+as one product of one row, typically recovered in two such products. Nothing is
+stored if the transforms would take more than the larger of 1 GiB and 16 times
+the coefficients of $B$, or if FLINT was built without `fft_small`, or if there
+is no plan.
+
+**At each product** (`nmod_poly_mat_mulmid_precomp_right`), the rule is applied
+with the number of rows and the length of this $A$; `nmod_poly_mat_mulmid` is
+called when it does not hold, even if transforms are stored.
+
+With IFMA, the values of $c$ were fitted on one machine only (Sapphire Rapids,
+2026-12). For the other families they are not fitted: the choices are close to
+those made before (transforms stored for $\ell_A$ at least 8 up to 32 bits, 4
+above).
 
 ## Wrapped products {#wrapped}
 
@@ -118,7 +122,8 @@ size $k \times m$ with entries of length at most $\ell_Q$ and $B$ of size $m
 its operands at $N$, so its transforms have length about $q + b - 1$, with
 $q = \min(\ell_Q, N)$ and $b = \min(\ell_B, N)$, against $L$ for the wrapped
 product, which is never chosen when $q + b - 1 \le L$. Otherwise, the wrapped
-product is chosen when all of these hold:
+product is chosen when all of these hold (the thresholds are the defaults,
+which `make tune` can change):
 
 - $N \ge 16$ (below, the low product uses other routines than the `fft_small`
   transforms);
@@ -150,15 +155,19 @@ product up to $Q$ about as long as $N$ for $s = 16$ to 32.
 
 The thin shapes and the families of machines were measured on five machines
 (2026-12), the rest on one machine only (Sapphire Rapids, 2026-12), including
-the moduli with a direct (single-prime) transform and the rule below for a
-fixed $B$; to be retuned per machine.
+the moduli with a direct (single-prime) transform; to be retuned per machine.
 
 ### Wrapped products by a fixed right operand {#fixed-wrapped}
 
 `_nmod_poly_mat_sub_mul_wrap_precomp_init` stores the transforms of $B$ either
 at the wrapped length $L$, or for the low product, i.e. the middle product with
 the window $[0, N)$ as in [](#fixed-right). The number of rows $k$ of $Q$ is
-unknown. For the automatic choice, the wrapped product is chosen when $q + b -
-1 > L$, $q \ge 4$ and $8 m q \ge N$ (for shorter $Q$ and few rows of $B$, the
-products without stored transforms are faster), within the same memory bound as
-in [](#choice-fixed-right).
+unknown, and the rows of $Q$ matter little. For the automatic choice, the
+wrapped product is chosen when $q + b - 1 > L$ and
+
+$$ 2 (\min(q, b) - 1) \min(m, n) \ge c, $$
+
+with the constant $c$ of [](#choice-fixed-right): with a small $B$ or short
+operands, the products without stored transforms are faster. The factor 2 is
+for the length of the transforms, about half of that of the low product. This
+is within the same memory bound as in [](#choice-fixed-right).

@@ -51,9 +51,12 @@ bound, and it is untuned.
 ### Rows of a chunk {#rows}
 
 The rows of a chunk are computed from a divisor: in the basis if possible
-(level 0), else in the chunk, of minimal level; at each level the variable of
-each row is chosen greedily, the one available to the most rows of this level,
-and the rows of a level and a variable are computed by one batch product (see
+(level 0), else in the chunk, of minimal level. The variables available to a
+row (the $X_k$ such that $\nu / X_k$ is such a divisor of the monomial $\nu$ of
+this row) are given by a bitmask, of as many words as needed for the $r$
+variables. At each level the variable of each row is chosen greedily, the one
+available to the most rows of this level, and the rows of a level and a
+variable are computed by one batch product (see
 [](algorithms/krylov/operators) for the products by the different kinds of
 matrices).
 

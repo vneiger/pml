@@ -77,7 +77,8 @@ For several rows, the product by $R$ groups the rows for moduli below $2^{52}$
 and is done row by row above: synthetic measurements (dense random $R$, $t \le
 252$, $D$ about $1000$, 2 shared vCPUs) gave a gain of 1.1 to 6.8 per row from
 grouping at 30 bits, while at 60 bits products of 16 rows were 1.75 to 4.4
-times slower per row than products of one row.
+times slower per row than products of one row. This is not tuned on real
+inputs.
 
 The minimal polynomial is not known, and $\mu$ is $D$.
 

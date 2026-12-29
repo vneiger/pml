@@ -19,10 +19,11 @@ code), it is $m \times n$.
 ## Solving a pivot collision {#simple-transformation}
 
 Two shifted pivots have been found in the same column $j$, i.e. $j$ is the
-shifted pivot index of two distinct rows $i_1$ and $i_2$. Without loss of
-generality we assume $\deg(A_{i_1,j}) \ge \deg(A_{i_2,j})$. Then, $A_{i_2,j}$
-is used to kill the leading term of $A_{i_1,j}$, and the corresponding
-transformation is applied to the whole row $i_1$:
+shifted pivot index of two distinct rows $i_1$ and $i_2$ (or, for echelon
+forms, $j$ is the index of the first nonzero entry of both rows). Without loss
+of generality we assume $\deg(A_{i_1,j}) \ge \deg(A_{i_2,j})$. Then,
+$A_{i_2,j}$ is used to kill the leading term of $A_{i_1,j}$, and the
+corresponding transformation is applied to the whole row $i_1$:
 
 $$ A_{i_1,*} \leftarrow A_{i_1,*} + c\, x^e A_{i_2,*}, $$
 

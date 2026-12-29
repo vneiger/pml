@@ -31,9 +31,9 @@ $$ P_{l,i} = x^{\delta_i} [l = i] - \sum_j Z_{jk + l,\, i} \, x^j, $$
 
 where $[l = i]$ is 1 if $l = i$ and 0 otherwise, and the sum is over the $j$
 with $jk + l < n$. Indeed, $xI - K^{-1} A K$ is equivalent to $\diag(I_{n-k},
-P)$ by unimodular column operations, and both determinants are monic ($P$ is
-column reduced with column degrees $\delta_i$ and leading column matrix the
-identity).
+P)$ by unimodular row and column operations, and both determinants are monic
+($P$ is column reduced with column degrees $\delta_i$ and leading column matrix
+the identity).
 
 ## Solving for the coefficients {#solving}
 

@@ -146,8 +146,7 @@ choice is as follows:
   then, with $D = \min(|\rdeg(F)|, |\cdeg(F)|)$:
   - evaluation / interpolation at a geometric progression for $n \le 24$ and
     large $d$ ($d \ge 100$, or $d \ge 30$ for $n \le 12$, or $d \ge 20$ for $n
-    \le 8$) if $n d \le 3 D$, the modulus allows it and $n^2 (D + 1) \le
-    2^{25}$;
+    \le 8$) if $n d \le 3 D$ and the modulus allows it;
   - Mulders-Storjohann's iterative algorithm if $n d > 3 D$ (strongly
     unbalanced degrees, e.g. a few rows of much larger degree), or $n \le 16$
     and $n d \le 320$, or $d \le 1$ and $n \le 32$;
