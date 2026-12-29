@@ -25,13 +25,15 @@ Contributors:
 
 PML v0.5 is distributed under the GNU General Public License version 2.0
 (GPL-2.0-or-later). This applies to all files in the directory of this README
-as well as in all subdirectories. See the file COPYING for a copy of the
-license.
+as well as in all subdirectories. The exception is `flint-extras/doc/fdoc`,
+which has its own licenses: see the file `flint-extras/doc/fdoc/LICENSE`. See
+the file COPYING for a copy of the license.
 
 PML v0.5 is heavily based on [NTL](https://libntl.org/) and
 [FLINT](https://flintlib.org/). See the file `ntl-extras/COPYING_NTL` for
 NTL's copyright notice. FLINT is distributed under LGPL 3.0 (GNU Lesser General
-Public License), see `flint-extras/COPYING_FLINT` for the license.
+Public License), see `flint-extras/COPYING.LESSER_FLINT` and
+`flint-extras/COPYING_FLINT` for the license.
 
 ## Citing PML
 
@@ -75,7 +77,8 @@ make
 It is also recommended to run `make check` to verify that all functionalities
 work as expected. If not, please submit a bug report.
 
-The documentation is in `flint-extras/doc`; `make doc` builds its HTML pages in
+The documentation is in `flint-extras/doc` (the headers only have the
+prototypes of the functions); `make doc` builds its HTML pages in
 `build/doc/html` (this needs Python 3), see `flint-extras/doc/README.md`.
 
 ## Installation (NTL-based version)
@@ -86,10 +89,10 @@ Installation relies on "make", and the documentation relies on Doxygen. Each
 directory should contain one or more .h file and subdirectories `src`, `test`,
 `timings` (sometimes also `tune`).
 
-Running "make" at the root (of either ntl-extras or flint-extras) (re)builds
-the entire library from scratch. Running "make doc" (after "make") builds a
-Doxygen documentation that can be found in `ROOT/include/html/index.html`
-(building the documentation requires having doxygen and graphviz installed).
+Running "make" at the root of ntl-extras (re)builds the entire library from
+scratch. Running "make doc" (after "make") builds a Doxygen documentation that
+can be found in `ntl-extras/include/html/index.html` (building the
+documentation requires having doxygen and graphviz installed).
 
 The NTL version uses C++ code and .cpp files, whereas the FLINT version uses C
 and .c files.

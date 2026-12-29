@@ -27,7 +27,12 @@ in FLINT: `bootstrap.sh` generates them.)
 ## Documentation tool
 
 `doc/fdoc` is FLINT's documentation builder. Last synced with FLINT commit
-`cfb78cbe9`.
+`9f820876b`.
+
+The text fonts of the pages (`vendor/fonts/`, and a few lines in `html.py` and
+`README.md`) are from FLINT's pull request 3055 (commit ace805e29), which is
+not in this commit: until it is merged, the script below reports a drift for
+`doc/fdoc/vendor/`.
 
 | PML files (in `doc/fdoc/`) | |
 |---|---|

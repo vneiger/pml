@@ -29,7 +29,11 @@ The documentation is written in the Markdown dialect of the `fdoc` tool, taken
 from FLINT and described in `doc/fdoc/README.md`. Each header has an overview
 page `doc/src/module/index.md`, which lists its functions with their prototypes
 in `::: function` blocks and a description. Algorithms are described in
-`doc/src/algorithms`. After building PML, run
+`doc/src/algorithms`. The public headers in `src` only have the prototypes,
+with a few words on types and macros: a function which is added or changed must
+be described in its page. The comments of the C files and of the internal
+headers (such as `impl.h`) are about the implementation. After building PML,
+run
 
 ```
 make checkdoc          # check all of the documentation and run its examples
@@ -45,10 +49,6 @@ python3 -m fdoc examples --only module
 
 to compare the documented prototypes with the header (and list undocumented
 functions) and to compile and run the examples in the documentation.
-
-For now, this documentation is maintained in the branch `fdoc`, in parallel
-with the comments of the headers in the branch `main`; `doc/README.md` explains
-how the changes of `main` are carried over.
 
 ## Parts shared with FLINT {#flint}
 

@@ -12,7 +12,7 @@ CONFIG = {
     "slug": "pml",
     "github": "https://github.com/vneiger/pml",
     # the branch that the "Edit this page" links point to
-    "branch": "fdoc",
+    "branch": "main",
     # the directory of the source tree (with src/ and doc/) in the repository
     "subdir": "flint-extras",
     # the headers are included as <pml/...>

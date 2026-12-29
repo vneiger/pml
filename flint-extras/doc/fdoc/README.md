@@ -1,7 +1,7 @@
 # fdoc — FLINT's documentation builder, adapted to PML
 
 This directory comes from FLINT (`doc/fdoc`, distributed under the GNU LGPL
-version 3 or later, see `COPYING_FLINT`), with small changes: the settings that
+version 3 or later, see `LICENSE`), with small changes: the settings that
 depend on the project are gathered in `project.py`, and the redirections from
 FLINT's former documentation are removed. `dev/SYNC_WITH_FLINT.md` says which files
 are verbatim copies, and how to follow FLINT's version.

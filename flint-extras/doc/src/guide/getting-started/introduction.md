@@ -33,13 +33,16 @@ Contributors:
 
 PML v0.5 is distributed under the GNU General Public License version 2.0
 (GPL-2.0-or-later). This applies to all files in the directory of the main
-README as well as in all subdirectories. See the file `COPYING` for a copy of
-the license.
+README as well as in all subdirectories. The exception is
+`flint-extras/doc/fdoc`, which has its own licenses: see the file
+`flint-extras/doc/fdoc/LICENSE`. See the file `COPYING` for a copy of the
+license.
 
 PML v0.5 is heavily based on NTL and FLINT. See the file
 `ntl-extras/COPYING_NTL` for NTL's copyright notice. FLINT is distributed under
-LGPL 3.0 (GNU Lesser General Public License), see `flint-extras/COPYING_FLINT`
-for the license.
+LGPL 3.0 (GNU Lesser General Public License), see
+`flint-extras/COPYING.LESSER_FLINT` and `flint-extras/COPYING_FLINT` for the
+license.
 
 ## Citing PML {#cite}
 
