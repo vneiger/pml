@@ -45,7 +45,7 @@ _krylov_kernel_lu_wanted(slong m, slong D, nmod_t mod)
     With B the Krylov basis (r x D, full rank), piv r columns such that
     C = B[:, piv] is invertible, and T the target rows (m x D), which are
     in the span of B: T = T[:, piv] C^-1 B, so that the relations are
-    R = T[:, piv] C^-1 (JNSV 2017, Lemma 7.11). They are given by the
+    R = T[:, piv] C^-1 (JNSV 2017, Lemma 7.22). They are given by the
     elimination engine which computed B (_nmod_mat_krylov_elim_relations):
     either G = C^-1 is obtained along the elimination (TRACK, reduced row
     echelon basis), and R = T[:, piv] G, or the elimination gives a

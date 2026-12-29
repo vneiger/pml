@@ -187,7 +187,7 @@ void _normalize_uref(nmod_poly_mat_t mat, nmod_poly_mat_t other, slong * pivind,
 // not, may be killed if it is a cst*x**exp multiple of the second largest one.
 // Explicit example of algorithm steps:
 // [ 1     1   1 ] j=0 [ 1 1 1 ] j=0 [ 1  1   1 ] j=1 [ 1  1  1 ]
-// [ x**2  x   0 ] --> [ 0 0 0 ] --> [ 0  0   0 ] --> [ 0 x-1 x ] --> end
+// [ x**2  x   0 ] --> [ 0 0 0 ] --> [ 0  0   0 ] --> [ 0 1-x -x ] --> end
 // [ x     1   0 ]     [ x 1 0 ]     [ 0 1-x -x ]     [ 0  0  0 ]
 // when putting zero on the second row, the algorithm has only looked at first
 // column, it does not even know yet the row has become zero (or dependent on
@@ -448,9 +448,9 @@ slong nmod_poly_mat_uref_revlex_xgcd(nmod_poly_mat_t mat, nmod_poly_mat_t tsf, s
 // example).
 //
 // (*) pivots are all 1 except the last,
-//     row 1 has degree the sum of the degrees of the input's rows 0 + 1,
-//     row 2 has degree the sum of the degrees of the input's rows 0 + 1 + 2,
-//     etc.
+//     row i < r-1 has degree d_0 + ... + d_{i+1} - 1 and the last one
+//     d_0 + ... + d_{r-1}, where d_i is the degree of the input's row i and
+//     r the number of processed rows
 
 // Upper row echelon form using lex pivot search
 // (leftmost nonzero entry in topmost nonzero row)
@@ -477,7 +477,7 @@ slong nmod_poly_mat_uref_lex_xgcd(nmod_poly_mat_t mat, nmod_poly_mat_t tsf, slon
         return 0;
     }
 
-    // rk: the (rk-1) x mat->c leading submatrix `hnf` is already in Hermite form,
+    // rk: the rk x mat->c leading submatrix is already in upper row echelon form,
     // we will now look for a new pivot in row i
     // zr: we have encountered zr zero rows at this point
     // --> numbers of already processed rows == rk + zr
@@ -573,7 +573,7 @@ slong nmod_poly_mat_uref_lex_xgcd(nmod_poly_mat_t mat, nmod_poly_mat_t tsf, slon
 // strategy. However, the scheduling of when to apply transformations differs.
 //
 // This proceeds by leading submatrices. When looking for i-th pivot, in column
-// j >= i, the (i-1) x (j-1) leading submatrix is already in Hermite form.
+// j >= i, the i x j leading submatrix is already in Hermite form.
 //
 // Then, ensure entries [i,jj] for jj in 0:j are zero. Look for the first row
 // ii in i:m such that [ii,0:j+1] is nonzero.
@@ -640,7 +640,7 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
             perm[i] = i;
     }
 
-    // (i,j) : the (i-1) x (j-1) leading submatrix `hnf` is already in Hermite form,
+    // (i,j) : the i x j leading submatrix is already in Hermite form,
     // we will now try to increase either i (if new pivot found in row i or
     // below), or j (if submatrix [i:m,0:j+1] does not bring any new pivot), or
     // both (if new pivot found in column j)
@@ -748,7 +748,7 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
 **********************************************************************/
 
 
-// Algo of Mulders&Storjohann, Algo 7, with a slight modification: performs
+// Algo of Mulders&Storjohann, Figure 7, with a slight modification: performs
 // upper row echelon form; no reduction of above-pivot entries for already
 // found pivots. If wanting the HNF, one should perform an additional
 // normalization step at the end; there should be some rare cases where this is
@@ -760,10 +760,9 @@ slong nmod_poly_mat_hnf_ur_revlex_xgcd_delayed_zero(nmod_poly_mat_t mat, nmod_po
 // matrix of dimension m x n:
 // * if m > n, it will first use a weak Popov form computation to reduce to the
 // case m <= n;
-// * if m <= n and the m x m leftmost submatrix is nonsingular (i.e. the column
-// rank profile is 0,...,m-1), then the algorithm succeeds;
-// * if m <= n and the m x m leftmost submatrix is singular, then the algorithm
-// will exit as soon as it detects this singularity, returning a strictly
+// * if m <= n and the column rank profile is 0,...,r-1 with r the rank, then
+// the algorithm succeeds;
+// * otherwise, it will exit as soon as it detects this, returning a strictly
 // negative value
 //
 // This is using the upper weak Popov form (unlike in the original

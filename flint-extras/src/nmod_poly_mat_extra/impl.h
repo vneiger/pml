@@ -275,8 +275,8 @@ static inline int _nmod_poly_mat_mulmid_row_naive(slong len1, slong len2, slong 
 }
 
 /* Short-operand branch of the rule of _nmod_poly_mat_mulmid_dispatch
-   (mulmid.c), with machine vectors: a left operand of length len1, at most
-   a quarter of the window, goes to _nmod_poly_mat_mulmid_coeffs when
+   (mulmid.c), with machine vectors: a left operand of length len1, with
+   4 len1 <= nhi, goes to _nmod_poly_mat_mulmid_coeffs when
    len1 <= a + b / s, with s >= 1 the smallest of the three dimensions and
    (a, b) given by the family of machines (IFMA kernel of nmod_mat_mul,
    aarch64, other) and the kind of the dispatch (0, 1: a single transform,
@@ -351,7 +351,7 @@ static inline int _nmod_poly_mat_mulmid_short_left_large(int kind, slong dim, sl
 
 /* Beginning of the rule of _nmod_poly_mat_mulmid_dispatch, with machine
    vectors: pmat1 of size k x m with k, m >= 2 and entries of length len1,
-   at most a quarter of the window, times pmat2 with n columns, goes to
+   with 4 len1 <= nhi, times pmat2 with n columns, goes to
    FLINT's nmod_poly_mat_mul followed by a truncation (not PML's
    nmod_poly_mat_multiply, slower for these shapes) when this returns 1,
    with s = min(k, m, n), nhi the end of the window (after its reduction
@@ -2442,7 +2442,7 @@ enum
     tuner), when _nmod_poly_mat_mul_small_flint does not hold. The
     Vandermonde routines invert differences of their points, which the
     cardinality tests of the CAN_USE macros do not ensure for a composite
-    modulus (with modn = 1000, vandermonde2 raises "Impossible inverse"). At
+    modulus (with modn = 1001, vandermonde2 raises "Impossible inverse"). At
     dimension at most 4, short products not taken by vandermonde1 go to
     FLINT's product; Waksman's algorithm is slower than it there. The
     fft_small routines work modulo their own primes and are correct for any
@@ -2723,24 +2723,25 @@ int _nmod_poly_mat_solve_series_choice(ulong modn, slong m, slong n, slong d, sl
 /* Dimension bound for the Mulders-Storjohann base case of
  * ::nmod_poly_mat_hnf_diagonal_lnz: the recursion stops for matrices of
  * dimension `n` at most NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM such that `n *
- * deg` is at most NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG. Rough values from
- * timings on an Intel Xeon (AVX-512) with a 60-bit prime: the base case is
- * 1.6-2.2x faster than the recursion for `n <= 16`, and 1.1-1.4x for `n =
- * 24`.
+ * deg` is at most NMOD_POLY_MAT_HNF_DIAGONAL_ITER_NDEG. Rough values, the
+ * bound on `n` being too high for uniform degrees: on an Intel Xeon with
+ * AVX-512 (December 2026, 30- and 60-bit primes), the base case is the fastest
+ * for `n = 4` and in most cases for `n = 6` and `8`; from `n = 12` on, one
+ * recursion step is faster, by 1.3-2.8x for `n = 20` and `24`.
  * \todo thresholds to be retuned and tested on a few machines
- * \todo `n * deg` uses the maximum degree, which misjudges unbalanced
- * inputs: with one row of high degree, the recursion is much slower than
- * the Mulders-Storjohann triangularization, at all dimensions (Apple M4:
- * row 0 of degree < d and other rows of degree < 2, d >= 20-40, n up to
- * 256: 10-40x slower than ::nmod_poly_mat_det_iter; with one column of high
- * degree, up to 3x), the kernel basis computation dominating since its
- * approximation order follows the maximum row degree. For uniform degrees,
- * one recursion step already beats the base case from n = 12 (up to 2x
- * at n = 24), so the dimension bound is too high. When retuning, consider
- * a rule on n, the maximum degree md and D = min(sum of row degrees, sum
- * of column degrees), e.g. base case iff (n <= 6 and n * md <= 480) or
- * (n * md >= 3 D and D <= 8 md), which was within 1.25x of the best on
- * 850 of 886 measured inputs (M4, 30- and 60-bit primes).
+ * \todo `n * deg` uses the maximum degree, which misjudges unbalanced inputs:
+ * with one row of high degree, the recursion is much slower than the
+ * Mulders-Storjohann triangularization, at all dimensions (Apple M4: row 0 of
+ * degree < d and other rows of degree < 2, d >= 20-40, n up to 256: 10-40x
+ * slower than ::nmod_poly_mat_det_iter; with one column of high degree, up to
+ * 3x), the kernel basis computation dominating since it treats the long rows
+ * through many recursive calls. For uniform degrees, one recursion step
+ * already beats the base case from n = 12 (up to 2x at n = 24, Apple M4), so
+ * the dimension bound is too high. When retuning, consider a rule on n, the
+ * maximum degree md and D = min(sum of row degrees, sum of column degrees),
+ * e.g. base case iff (n <= 6 and n * md <= 480) or (n * md >= 3 D and D <= 8
+ * md), which was within 1.25x of the best on 850 of 886 measured inputs (M4,
+ * 30- and 60-bit primes).
  */
 #ifndef NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM
 # define NMOD_POLY_MAT_HNF_DIAGONAL_ITER_DIM 24

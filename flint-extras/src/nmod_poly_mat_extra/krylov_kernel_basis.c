@@ -18,7 +18,7 @@
 #include "nmod_poly_mat_relation_basis.h"
 
 /*
-    P = compression of [-R | I] (JNSV 2017, Lemma 7.11): row i of P is
+    P = compression of [-R | I] (JNSV 2017, Lemma 7.22): row i of P is
     X^{delta_i} e_i - sum_k R[i, k] X^{exps[k]} e_{rows[k]}. The rows
     (c, e) of the profile are exactly those with e < delta_c, so that
     column c of P has degree less than delta_c except for its diagonal

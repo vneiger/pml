@@ -205,15 +205,12 @@ static void _pmintbasis_geometric_rec(nmod_poly_mat_t intbas,
        P1vals[(i*m + j)*d2 + idx] = P1[i][j](zeta*rho^idx). */
     ulong zeta = nmod_mul(rho_start, nmod_pow_ui(rho, d1, mod), mod);
 
-    /* a row of an order-d1 interpolant basis can have degree up to d1
-       (length up to d1+1): the trivial witness M(x)*e_i, where M is the
-       degree-d1 polynomial vanishing at all d1 points, is always a valid
-       (if non-minimal) solution, so minimality never needs to exceed this
-       -- same role X^d1*e_i plays for approximants, just a different
-       degree-d1 witness since X^d1 alone isn't in the interpolant module
-       (evaluation doesn't vanish automatically the way truncation does).
-       In particular, the entries of P1 are not longer than G->len, as
-       _nmod_poly_mat_evaluate_geometric requires. */
+    /* P1 has degree at most d1 (length at most d1 + 1): in mintbasis, each
+       point increases the degree by at most 1; a Krylov leaf for d points is
+       in shift-Popov form with pivot degrees at most d, since the multiples
+       of the product of the x - pts[k] are interpolants. So the entries of P1
+       are not longer than G->len, as _nmod_poly_mat_evaluate_geometric
+       requires. */
     /* The residual, by the first method that applies (rules in impl.h):
        - by blocks of s consecutive points, if
          _nmod_poly_mat_pmintbasis_geometric_block_length gives s > 0 and

@@ -121,7 +121,7 @@ _krylov_pow_cache_clear(_krylov_pow_cache_struct * C)
     The rows (i, e) are processed in increasing priority (s_i + e, i), by
     chunks of consecutive rows. As soon as a row (i, e) is found to depend
     on the previous ones, all the rows (i, e') with e' > e are known to
-    depend on the rows preceding them (JNSV 2017, Lemma 7.6), so they are
+    depend on the rows preceding them (JNSV 2017, Lemma 7.14), so they are
     never considered. Thus only r + m rows are processed, up to the rows of
     a chunk that follow a dependent row of the same index i.
 
@@ -138,7 +138,8 @@ _krylov_pow_cache_clear(_krylov_pow_cache_struct * C)
     p_i = delta_i. As long as no index has stopped before its p_i rows, the
     budget of i is max(1, f_i, p_i - f_i) (once f_i >= 2^logpow when rows
     come from powers of M), so that the chunks are full and generically no
-    row is wasted; afterwards, it is max(1, f_i). Hence fewer than
+    row is wasted, except those which follow the first D rows in the last
+    chunk; afterwards, it is max(1, f_i). Hence fewer than
     r + chunk rows are wasted in total: the budget max(1, f_i) wastes fewer
     than delta_i rows of i, the rows taken beyond it have e < p_i and are
     not wasted as long as no index stops early, and fewer than `chunk` rows

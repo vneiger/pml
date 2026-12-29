@@ -71,9 +71,9 @@ _nmod_mat_poly_scratch_fit(nmod_mat_t A, slong r, slong c)
  * is this rank. First crossovers from measurements in 2026-11, balanced
  * uniform random input, m = 2 to 64, orders 8, 32, 128, Zen 4, Comet Lake,
  * Apple M4, Emerald Rapids VM: up to 2^52, the row operations win up to rank 3
- * (Zen 4, M4) to 6 (Comet Lake, VM); above 2^52, where nmod_mat_mul has no
- * SIMD kernel, up to rank 4 (M4) to 8 (Zen 4, VM). Hence 3 and 4 on aarch64
- * (measured on the M4 only), 4 and 8 elsewhere.
+ * (Zen 4, M4) to 6 (Comet Lake, VM); above 2^52, where nmod_mat_mul is slower
+ * (FLINT only vectorizes it for few rows), up to rank 4 (M4) to 8 (Zen 4, VM).
+ * Hence 3 and 4 on aarch64 (measured on the M4 only), 4 and 8 elsewhere.
  * TODO rough values, to be refined in a tuning stage (per machine?) */
 #ifndef NMOD_MAT_POLY_BASIS_LOWRANK
 # if defined(__aarch64__)
@@ -151,7 +151,7 @@ void _nmod_mat_poly_mintbasis(nmod_mat_poly_t intbas, slong * shift,
 /* Block kernels for the transposition that underlies both conversions
  * between nmod_poly_mat and nmod_mat_poly: values for the `kern` parameter
  * below.  A kernel that the build does not provide is silently replaced by
- * the widest available one, so passing any of these is always safe. */
+ * the scalar one, so passing any of these is always safe. */
 #define NMOD_MAT_POLY_CONV_SCALAR 0  /* 8x8 blocks, no vector instructions */
 #define NMOD_MAT_POLY_CONV_VEC4   1  /* 4x4 blocks, FLINT machine vectors (AVX2, NEON) */
 #define NMOD_MAT_POLY_CONV_VEC8   2  /* 8x8 blocks, AVX-512 */

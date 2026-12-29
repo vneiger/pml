@@ -70,7 +70,7 @@ static int _charpoly_krylov(nmod_poly_mat_t P, const nmod_mat_t A, slong k)
 
     /* early exit: if K has at least two nontrivial blocks of columns, the
      * first one (rows k to n-1 of A E) must have full column rank k; this
-     * quickly discards e.g. triangular, diagonal or companion matrices */
+     * quickly discards e.g. upper triangular, diagonal or companion matrices */
     int ok = 1;
     if (m > k)
     {

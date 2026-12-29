@@ -49,10 +49,10 @@
  * transforms of the n m entries of the left operands, for N - d new
  * coefficients; the truncated inverse costs about m^omega M(N - d), once. For
  * one row, the best N is the smallest power of two N >= max(16, 2 d), so that
- * the order is about d; with more rows the transforms of C are reused more
- * and longer orders pay: N >= 2 d f with f = 2 up to 4 rows, 4 up to 16, 8
- * above. Without stored transforms, each product transforms C again (or
- * multiplies short polynomials), and the default order is 8 lenA.
+ * the order is between d and 3 d; with more rows the transforms of C are
+ * reused more and longer orders pay: N >= 2 d f with f = 2 up to 4 rows, 4 up
+ * to 16, 8 above. Without stored transforms, each product transforms C again
+ * (or multiplies short polynomials), and the default order is 8 lenA.
  *
  * Products of short polynomials (as the middle products use for short
  * operands) are faster for small degrees and dimensions.
@@ -60,7 +60,7 @@
  * 2026-11 Measured on an Intel Xeon (AVX-512, session VM), against the
  * previous version (no stored transforms, order 8 lenA), for one row and
  * prec = 2 m d + 1, m = 2..256, d = 1..4096, primes of 20 to 60 bits: with
- * the rule below the stored transforms are 1.5-6x faster from d^2 m of a few
+ * the rule below the stored transforms are 1.5-7x faster from d^2 m of a few
  * thousands on (e.g. m = 64, d = 32: 0.18 s against 1.24 s for a 60-bit
  * prime; geometric mean of the ratios over the grid 1.6-2.0), and lose at
  * most 10-20% near the thresholds; for 2 to 64 rows, 1.2-2.2x faster with the
@@ -159,13 +159,13 @@ int _nmod_poly_mat_solve_series_dixon(nmod_poly_mat_t X,
     const slong lenA = nmod_poly_mat_max_length(A);
     const slong lenB = nmod_poly_mat_max_length(B);
 
-    /* products with stored transforms or not, and default order: with
-     * stored transforms, the order is about deg(A), so that the transforms
-     * of the low product have length N (the left operand W has length at
-     * most w, see below), and the truncated inverse is cheap; without, each
-     * product transforms C again (or uses products of short polynomials)
-     * and longer orders amortize this, see nmod_poly_mat_solve_series_dixon
-     * in nmod_poly_mat_linsolve.h */
+    /* products with stored transforms or not, and default order: with stored
+     * transforms, the order is between deg(A) and 3 deg(A) for one row, so
+     * that the transforms of the low product have length N (the left operand W
+     * has length at most w, see below), and the truncated inverse is cheap;
+     * without, each product transforms C again (or uses products of short
+     * polynomials) and longer orders amortize this, see
+     * nmod_poly_mat_solve_series_dixon in nmod_poly_mat_linsolve.h */
     slong N = 0;
     int use_precomp = _dixon_use_precomp(A->modulus, m, n, lenA, precomp, &N);
     if (order <= 0)

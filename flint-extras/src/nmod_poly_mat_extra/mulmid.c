@@ -396,12 +396,12 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
     /* TODO handle constant pmat1 or pmat2 properly */
 
 #if PML_HAVE_MACHINE_VECTORS
-    /* 2026-12 A very short left operand (at most a quarter of the window),
-       shapes that are not thin: FLINT's nmod_poly_mat_mul followed by a
-       truncation (not PML's nmod_poly_mat_multiply, slower here),
-       by a rule per family of machines (_nmod_poly_mat_mulmid_short_left_flint
-       in impl.h); before the products of coefficient matrices below, which
-       it beats on some machines even for a constant left operand. */
+    /* 2026-12 A very short left operand (4 len1 <= nhi), shapes that are not
+       thin: FLINT's nmod_poly_mat_mul followed by a truncation (not PML's
+       nmod_poly_mat_multiply, slower here), by a rule per family of machines
+       (_nmod_poly_mat_mulmid_short_left_flint in impl.h); before the products
+       of coefficient matrices below, which it beats on some machines even for
+       a constant left operand. */
     if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn))
         return _PML_MULMID_FLINT;
 
@@ -538,7 +538,8 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
              times 16 x 16), where the plain product is dominated by the
              overhead of its many short polynomial products;
            - otherwise the product (FLINT's nmod_poly_mat_mul for such
-             shapes, see nmod_poly_mat_multiply) followed by a truncation,
+             shapes, or slices of a long operand, see
+             nmod_poly_mat_multiply) followed by a truncation,
              when the shorter operand has length at most THIN_NAIVE_LEN: its
              cost is about len1 * len2 per entry, against about the transform
              length of the longer one for sd_fft_direct;
@@ -604,11 +605,11 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
             return _PML_MULMID_SD_FFT_DIRECT;
         }
 
-        /* 2026-12 A very short left operand (at most a quarter of the
-           window, which excludes the shapes the tables below were fitted
-           on): products of coefficient matrices, as in the rule above for
-           few columns, when len1 <= a + b / s, with s the smallest of the
-           three dimensions and (a, b) depending on kind
+        /* 2026-12 A very short left operand (4 len1 <= nhi, which excludes the
+           shapes the tables below were fitted on): products of coefficient
+           matrices, as in the rule above for few columns, when len1 <= a + b /
+           s, with s the smallest of the three dimensions and (a, b) depending
+           on kind
            (_nmod_poly_mat_mulmid_short_left in impl.h). Their cost is about
            len1 products of constant matrices with s rows or columns, against
            transforms of length about nhi of operands with s rows or columns

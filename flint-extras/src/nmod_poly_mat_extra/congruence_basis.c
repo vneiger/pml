@@ -37,7 +37,7 @@
 
     Reference: V. Neiger, Fast computation of shifted Popov forms of
     polynomial matrices via systems of modular polynomial equations, ISSAC
-    2016, Section 2 (Lemmas 2.1 and 2.4).
+    2016, Section 2 (Lemmas 2.1 and 2.5).
 
     Approximant bases of N = [F; diag(f)] ((m+n) x n) for the shift u = (s,
     min(s), ..., min(s)). Let A be a u-ordered weak Popov approximant basis
@@ -54,26 +54,26 @@
         in the module with s-pivot index i and degree delta_i >= delta*_i.
     From (a) and (b), the leading principal m x m submatrix of A is an
     s-ordered weak Popov basis of the module. Since delta_i <= delta*_i <= D,
-    e = max(s) - min(s) + D always works (for n = 1 this is Lemma 2.4); for
+    e = max(s) - min(s) + D always works (for n = 1 this is Lemma 2.5); for
     generic F the pivot degrees are those of the first D rows of the Krylov
     matrix, and e is the smallest integer such that sum_i max(0, e - (s_i -
     min(s))) >= D: for the uniform shift, e = ceil(D / m), so that the
     orders are d_j + ceil(D / m) instead of d_j + D.
 
-    _nmod_poly_mat_congruence_basis_approx starts from the generic value and
-    tests (b) row by row on the actual degrees of the entries of A, which
-    proves that the rows which pass are in the kernel of N. The other rows
-    are completed as in the kernel basis algorithm of Zhou, Labahn and
-    Storjohann (ISSAC 2012, Theorem 3.9): let B be the submatrix of the rows
-    of A which do not pass, including its last n rows (their pivots are in
-    the last n columns: they are never in the kernel), let t be their u-row
-    degrees and K be a t-ordered weak Popov kernel basis of the residual
-    x^(-tau) B N; then the rows of A which pass and those of K B form a
-    u-weak Popov kernel basis of N, the pivot index of a row of K B being
-    the index in A of the row of B at the pivot index of the row of K (the
-    rows of B are kept in the order of A, which has its pivots on the
-    diagonal). The number of rows of K is the number of rows of the first m
-    which do not pass.
+    _nmod_poly_mat_congruence_basis_approx starts from the generic value plus
+    one (over very small fields, the generic value is often not enough for a
+    random F) and tests (b) row by row on the actual degrees of the entries of
+    A, which proves that the rows which pass are in the kernel of N. The other
+    rows are completed as in the kernel basis algorithm of Zhou, Labahn and
+    Storjohann (ISSAC 2012, Theorem 3.9): let B be the submatrix of the rows of
+    A which do not pass, including its last n rows (their pivots are in the
+    last n columns: they are never in the kernel), let t be their u-row degrees
+    and K be a t-ordered weak Popov kernel basis of the residual x^(-tau) B N;
+    then the rows of A which pass and those of K B form a u-weak Popov kernel
+    basis of N, the pivot index of a row of K B being the index in A of the row
+    of B at the pivot index of the row of K (the rows of B are kept in the
+    order of A, which has its pivots on the diagonal). The number of rows of K
+    is the number of rows of the first m which do not pass.
 */
 
 /* smallest e >= 0 such that sum_i max(0, e - (s_i - min(s))) >= Dg */

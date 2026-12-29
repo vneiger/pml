@@ -21,7 +21,9 @@
 /*
     Products and middle products of polynomial matrices by evaluation and
     interpolation at small points, with every step a product by a
-    Vandermonde matrix or its inverse (Doliskani, Giorgi, Lebreton, Schost):
+    Vandermonde matrix or its inverse (a polynomial variant of the algorithm
+    of Doliskani, Giorgi, Lebreton and Schost, ACM Transactions on
+    Mathematical Software 44:3, 2018, see [HNS19, Section 2.3]):
 
     - vandermonde1 uses the points 0, 1, ..., P-1;
     - vandermonde2 uses the pairs of points +-1, +-2, ..., +-P, through the
@@ -352,7 +354,9 @@ _vdm2_points(nn_ptr x, nn_ptr x2, slong npts, nmod_t mod)
 /*------------------------------------------------------------*/
 /* c = a*b                                                    */
 /* output may alias input; c does not have to be zero matrix  */
-/* matrix multiplication using the algorithm of Doliskani et al. */
+/* matrix multiplication using a polynomial variant of the    */
+/* algorithm of Doliskani et al. (see the beginning of this   */
+/* file)                                                      */
 /* uses matrix multiplication for evaluation and interpolation*/
 /*------------------------------------------------------------*/
 void nmod_poly_mat_mul_vandermonde1(nmod_poly_mat_t c, const nmod_poly_mat_t a, const nmod_poly_mat_t b)

@@ -85,15 +85,15 @@ static double _now(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); retu
     Soft bound, in bytes, on the memory used for the residues. Same role
     as in mul_sd_fft_direct, chosen differently in two ways.
 
-    The shape of a group matters here: it is the dimension of the
-    matrices handed to nmod_mat_mul, and that routine changes algorithm
-    on the smallest of the three (Strassen above 200, BLAS above 450 in
-    FLINT's current tuning). So the two group sizes are balanced rather
-    than the rows of A alone being cut, and a group that is large enough
-    to reach those algorithms is worth a good deal: measured at dimension
-    512, length 2*128, modulo a 50-bit FFT prime, the pointwise stage
-    takes 25.2 s in groups of 115 (a 256MB bound), 23.1 s in groups of
-    374 (1GB) and 14.5 s undivided (3GB).
+    The shape of a group matters here: it is the dimension of the matrices
+    handed to nmod_mat_mul, and that routine changes algorithm on the smallest
+    of the three (SIMD kernels, then Strassen on top of them from dimension 256
+    to 800 depending on the machine). So the two group sizes are balanced
+    rather than the rows of A alone being cut, and a group that is large enough
+    to reach those algorithms is worth a good deal: measured at dimension 512,
+    length 2*128, modulo a 50-bit FFT prime, the pointwise stage takes 25.2 s
+    in groups of 115 (a 256MB bound), 23.1 s in groups of 374 (1GB) and 14.5 s
+    undivided (3GB).
 
     The bound is therefore not a constant but scales with the problem:
     the transforms of a product whose operands are themselves a gigabyte
