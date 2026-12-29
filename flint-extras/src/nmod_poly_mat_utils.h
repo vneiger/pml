@@ -85,8 +85,8 @@ int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_ran
  * on the rank of `pmat` (and is equal to it with high probability for a
  * random point in a large field). The evaluation at `0` only reads the
  * constant coefficients, and the evaluation at an arbitrary point costs one
- * Horner evaluation per entry; then the rank of the `m x n` constant matrix is
- * computed. The point `0` is frequently special, e.g. approximant bases are
+ * polynomial evaluation per entry; then the rank of the `m x n` constant matrix
+ * is computed. The point `0` is frequently special, e.g. approximant bases are
  * rank deficient at `0` (note that similarly, `1` is frequently special:
  * interpolant bases at geometric progressions 1,q,q**2,q**3,... are
  * rank deficient at `1`), hence there is an additional variant at the fixed
@@ -96,10 +96,12 @@ int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_ran
 //@{
 
 /** Fixed evaluation point used by #nmod_poly_mat_rank_at_some_point, reduced
- * modulo the modulus. This is the 64-bit golden ratio constant (the integer
- * part of `2^64 / phi`, also used in multiplicative hashing); it is only
- * meant to be an arbitrary-looking point. */
-#define NMOD_POLY_MAT_SOME_POINT UWORD(0x9e3779b97f4a7c15)
+ * modulo the modulus. This is the largest prime `c` below the 64-bit golden
+ * ratio constant (the integer part of `2^64 / phi`) such that `(c-1)/2` is
+ * also prime. Thus, for a prime modulus, it is `0` only modulo `c`, and `1`
+ * only modulo `2` and `(c-1)/2`; otherwise it is only meant to be an
+ * arbitrary-looking point. */
+#define NMOD_POLY_MAT_SOME_POINT UWORD(0x9e3779b97f4a7943)
 
 /** Returns the rank of `pmat` evaluated at `pt`, which must be
  * reduced modulo `pmat->modulus`. */
