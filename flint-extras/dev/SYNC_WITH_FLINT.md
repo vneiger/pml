@@ -7,7 +7,7 @@ so that PML detects the host and chooses its compiler flags (in particular
 set as FLINT (see the section "instruction set consistency with FLINT" of
 `configure.ac`).
 
-Last synced with FLINT commit `aa406e15`.
+Last synced with FLINT commit `c85a9c80b`.
 
 ## Verbatim copies
 
