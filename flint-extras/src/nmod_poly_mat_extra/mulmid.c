@@ -396,12 +396,12 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
     /* TODO handle constant pmat1 or pmat2 properly */
 
 #if PML_HAVE_MACHINE_VECTORS
-    /* 2026-12 A very short left operand (at most a quarter of the window),
-       shapes that are not thin: FLINT's nmod_poly_mat_mul followed by a
-       truncation (not PML's nmod_poly_mat_multiply, slower here),
-       by a rule per family of machines (_nmod_poly_mat_mulmid_short_left_flint
-       in impl.h); before the products of coefficient matrices below, which
-       it beats on some machines even for a constant left operand. */
+    /* 2026-12 A very short left operand (4 len1 <= nhi), shapes that are not
+       thin: FLINT's nmod_poly_mat_mul followed by a truncation (not PML's
+       nmod_poly_mat_multiply, slower here), by a rule per family of machines
+       (_nmod_poly_mat_mulmid_short_left_flint in impl.h); before the products
+       of coefficient matrices below, which it beats on some machines even for
+       a constant left operand. */
     if (_nmod_poly_mat_mulmid_short_left_flint_branch(m, k, n, len1, len2, nhi, modn))
         return _PML_MULMID_FLINT;
 
@@ -538,7 +538,8 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
              times 16 x 16), where the plain product is dominated by the
              overhead of its many short polynomial products;
            - otherwise the product (FLINT's nmod_poly_mat_mul for such
-             shapes, see nmod_poly_mat_multiply) followed by a truncation,
+             shapes, or slices of a long operand, see
+             nmod_poly_mat_multiply) followed by a truncation,
              when the shorter operand has length at most THIN_NAIVE_LEN: its
              cost is about len1 * len2 per entry, against about the transform
              length of the longer one for sd_fft_direct;
@@ -604,11 +605,11 @@ static inline int _mulmid_dispatch_choice(slong m, slong k, slong n,
             return _PML_MULMID_SD_FFT_DIRECT;
         }
 
-        /* 2026-12 A very short left operand (at most a quarter of the
-           window, which excludes the shapes the tables below were fitted
-           on): products of coefficient matrices, as in the rule above for
-           few columns, when len1 <= a + b / s, with s the smallest of the
-           three dimensions and (a, b) depending on kind
+        /* 2026-12 A very short left operand (4 len1 <= nhi, which excludes the
+           shapes the tables below were fitted on): products of coefficient
+           matrices, as in the rule above for few columns, when len1 <= a + b /
+           s, with s the smallest of the three dimensions and (a, b) depending
+           on kind
            (_nmod_poly_mat_mulmid_short_left in impl.h). Their cost is about
            len1 products of constant matrices with s rows or columns, against
            transforms of length about nhi of operands with s rows or columns
@@ -802,9 +803,9 @@ void _nmod_poly_mat_mulmid_precomp_right_init(nmod_poly_mat_mulmid_precomp_right
     pre->automatic = (method < 0);
     pre->fft = NULL;
 
-    /* for the stored transforms only: a longer pmat1 calls
-     * nmod_poly_mat_mulmid, on the whole requested window (len1 may be
-     * WORD_MAX, if no bound is known) */
+    /* for the stored transforms only: a pmat1 which is longer, once
+     * truncated at nhi, calls nmod_poly_mat_mulmid, on the whole requested
+     * window (len1 may be WORD_MAX, if no bound is known) */
     nhi = FLINT_MIN(nhi, FLINT_MAX(FLINT_MIN(len1, nhi) + len2 - 1, 0));
 
     if (method == 0 || len1 <= 0 || len2 == 0 || nlo >= nhi
@@ -864,10 +865,13 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
 {
     nhi = FLINT_MIN(nhi, pre->nhi);
 
+    /* length of pmat1, whose coefficients from nhi on do not contribute */
+    const slong maxlen1 = nmod_poly_mat_max_length(pmat1);
+    const slong len1 = FLINT_MIN(maxlen1, nhi);
+
     /* without stored transforms, or with the automatic choice, when the
      * plain middle product is expected to be faster for the rows of pmat1
      * and its length (see _nmod_poly_mat_mulmid_precomp_right_stored) */
-    const slong len1 = nmod_poly_mat_max_length(pmat1);
     if (pre->fft == NULL || nhi <= pre->nlo || len1 > pre->len1
         || (pre->automatic
             && !_nmod_poly_mat_mulmid_precomp_right_stored(pre->kind, pmat1->r, pmat1->c,
@@ -883,17 +887,26 @@ void nmod_poly_mat_mulmid_precomp_right(nmod_poly_mat_t res,
     /* the window of the stored plan */
     nhi = FLINT_MIN(nhi, pre->len1 + nmod_poly_mat_max_length(pre->pmat2) - 1);
 
-    if (res == pmat1)
-    {
-        nmod_poly_mat_t tmp;
+    /* pmat1 truncated by a view, without copying its coefficients */
+    const int truncate = (len1 < maxlen1);
+    const int alias = (res == pmat1);
+    nmod_poly_mat_t view1, tmp;
+    if (truncate)
+        _nmod_poly_mat_view_init_coeffs(view1, pmat1, 0, len1);
+    if (alias)
         nmod_poly_mat_init(tmp, pmat1->r, pre->pmat2->c, pmat1->modulus);
-        _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(tmp, pmat1, pre->fft, nhi - pre->shift);
+
+    _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(alias ? tmp : res,
+                                                      truncate ? view1 : pmat1,
+                                                      pre->fft, nhi - pre->shift);
+
+    if (truncate)
+        _nmod_poly_mat_view_clear(view1);
+    if (alias)
+    {
         nmod_poly_mat_swap_entrywise(res, tmp);
         nmod_poly_mat_clear(tmp);
-        return;
     }
-
-    _nmod_poly_mat_mulmid_sd_fft_direct_precomp_right(res, pmat1, pre->fft, nhi - pre->shift);
 }
 
 void nmod_poly_mat_mulmid_precomp_right_clear(nmod_poly_mat_mulmid_precomp_right_t pre)

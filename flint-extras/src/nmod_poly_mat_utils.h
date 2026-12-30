@@ -85,8 +85,8 @@ int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_ran
  * on the rank of `pmat` (and is equal to it with high probability for a
  * random point in a large field). The evaluation at `0` only reads the
  * constant coefficients, and the evaluation at an arbitrary point costs one
- * Horner evaluation per entry; then the rank of the `m x n` constant matrix is
- * computed. The point `0` is frequently special, e.g. approximant bases are
+ * polynomial evaluation per entry; then the rank of the `m x n` constant matrix
+ * is computed. The point `0` is frequently special, e.g. approximant bases are
  * rank deficient at `0` (note that similarly, `1` is frequently special:
  * interpolant bases at geometric progressions 1,q,q**2,q**3,... are
  * rank deficient at `1`), hence there is an additional variant at the fixed
@@ -96,10 +96,12 @@ int nmod_poly_mat_is_unimodular_randomized(const nmod_poly_mat_t pmat, flint_ran
 //@{
 
 /** Fixed evaluation point used by #nmod_poly_mat_rank_at_some_point, reduced
- * modulo the modulus. This is the 64-bit golden ratio constant (the integer
- * part of `2^64 / phi`, also used in multiplicative hashing); it is only
- * meant to be an arbitrary-looking point. */
-#define NMOD_POLY_MAT_SOME_POINT UWORD(0x9e3779b97f4a7c15)
+ * modulo the modulus. This is the largest prime `c` below the 64-bit golden
+ * ratio constant (the integer part of `2^64 / phi`) such that `(c-1)/2` is
+ * also prime. Thus, for a prime modulus, it is `0` only modulo `c`, and `1`
+ * only modulo `2` and `(c-1)/2`; otherwise it is only meant to be an
+ * arbitrary-looking point. */
+#define NMOD_POLY_MAT_SOME_POINT UWORD(0x9e3779b97f4a7943)
 
 /** Returns the rank of `pmat` evaluated at `pt`, which must be
  * reduced modulo `pmat->modulus`. */
@@ -643,10 +645,13 @@ void _nmod_poly_mat_rand_popov_col_upper(nmod_poly_mat_t mat,
  * `pivind` and `pivdeg`; the orientation is specified by the input `orient`.
  * The input requirements depend on the orientation, see the documentation of
  * ::nmod_poly_mat_rand_popov_row_lower or ::nmod_poly_mat_rand_popov_col_upper
- * . Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and if `mat` is
- * square, `pivind` can be `NULL` (note that if it is not, the input
- * requirement means that it has to be the list of successive integers
- * [0,1,2,..], of the right length).
+ * . Here `shift` can be `NULL` (equivalent to `[0,...,0]`), and `pivind` can
+ * be `NULL`, which means the pivot indices of a generic matrix for this
+ * shift. For an `m x n` matrix, row-wise, these are the indices of the `m`
+ * columns with the largest shifts, the rightmost ones among columns with
+ * equal shifts (thus the last `m` columns if `shift` is `NULL`); column-wise,
+ * the same with rows, the bottommost ones among rows with equal shifts. If
+ * `mat` is square, these are `0,1,2,...`, the only possible pivot indices.
  * \todo ROW_UPPER / COL_LOWER not implemented
  **/
 void nmod_poly_mat_rand_popov(nmod_poly_mat_t mat,

@@ -72,7 +72,8 @@ TEST_FUNCTION_START(fmpz_multimod_CRT_reduce, state)
         if (i == 1)
             num_primes = 1000;  /* corner case for i == 1 */
         if (i > 1)
-            num_primes = 1 + n_randint(state, 200);
+            /* one leaf, or several */
+            num_primes = 1 + n_randint(state, n_randint(state, 4) ? 200 : 900);
 
         result = check_fmpz_multimod_CRT_reduce(num_primes, 60, state);
         if (!result) TEST_FUNCTION_FAIL("#primes = %wu, p_bits = 60\n", num_primes);

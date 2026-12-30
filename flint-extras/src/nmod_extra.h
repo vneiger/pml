@@ -74,7 +74,7 @@ typedef struct {
     ulong primes[4];
     double primes_inv[4];
     ulong inverse_cofactors[4];
-    double p0_red, p1_red, p0p1_red, p0p1p2_red, p0_red2, p0p1red_2, invp0_p1, invp0p1_p2, p0p1_red3, invp0p1p2_p3;
+    double p0_red, p1_red, p0p1_red, p0p1p2_red, invp0_p1, invp0p1_p2, p0p1_red3, invp0p1p2_p3;
 } nmod_multimod_CRT_struct;
 
 typedef nmod_multimod_CRT_struct nmod_multimod_CRT_t[1];

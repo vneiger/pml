@@ -400,8 +400,8 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
     /* the two Vandermonde variants directly: any window and any operand
        lengths (balanced, one operand below nlo+1, anything including
        windows reaching past the product), the shorter operand on either
-       side, primes from tiny to 64 bits for which the points exist, zero
-       entries, aliasing */
+       side, primes from the smallest one for which the points exist to 64
+       bits, zero entries, aliasing */
     for (i = 0; i < 300 * flint_test_multiplier(); i++)
     {
         ulong prime;
@@ -436,13 +436,18 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid, state)
         if (n_randint(state, 2))
             FLINT_SWAP(slong, len1, len2);
 
-        /* number of points needed, an upper bound for both variants */
-        npts = FLINT_MIN(len1, len2) + FLINT_MIN(nhi, len1 + len2 - 1) - nlo;
+        /* number of points needed */
+        npts = FLINT_MIN(len1, len2) + FLINT_MIN(nhi, len1 + len2 - 1) - nlo - 1;
         npts = FLINT_MAX(npts, 1);
-        do
-            prime = n_randprime(state, 2 + n_randint(state, 63), 1);
-        while (fun ? !NMOD_POLY_CAN_USE_VANDERMONDE2(prime, npts)
-                   : !NMOD_POLY_CAN_USE_VANDERMONDE1(prime, npts));
+        if (n_randint(state, 3) == 0)   /* the smallest prime accepted */
+            prime = n_nextprime(FLINT_MAX(npts, 2) - (fun ? 0 : 1), 1);
+        else
+        {
+            do
+                prime = n_randprime(state, 2 + n_randint(state, 63), 1);
+            while (fun ? !NMOD_POLY_CAN_USE_VANDERMONDE2(prime, npts)
+                       : !NMOD_POLY_CAN_USE_VANDERMONDE1(prime, npts));
+        }
 
         nmod_poly_mat_t pmat1, pmat2, res, whole, res_true;
         nmod_poly_mat_init(pmat1, rdim, idim, prime);

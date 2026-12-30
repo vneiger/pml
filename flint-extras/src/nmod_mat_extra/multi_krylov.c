@@ -129,8 +129,9 @@
     met thus depends on the scheduling: the chunk size (which depends on
     D), the budget of speculation (2 d + 1 <= |nu X_k|, speculation being
     on in all public functions), the order on the monomials and the shift.
-    On random operators which do not commute, about 1% to 4% of the inputs
-    meet them; the others return an output which is not specified. The
+    On random operators which do not commute, about 5% of the inputs meet
+    them over GF(2), 1% over GF(3), and almost none when the field is not very
+    small; the others return an output which is not specified. The
     local operators (points, staircases, Jordan) always commute.
 */
 

@@ -98,18 +98,26 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
         nmod_poly_mat_init(pmat2, k, n, prime);
         nmod_poly_mat_randtest(pmat2, state, len2);
 
+        /* sometimes without a bound on the lengths of the left operands */
+        const slong bound1 = (n_randint(state, 6) == 0) ? WORD_MAX : len1;
+
         nmod_poly_mat_mulmid_precomp_right_t pre;
-        _nmod_poly_mat_mulmid_precomp_right_init(pre, pmat2, len1, nlo, nhi, method);
+        _nmod_poly_mat_mulmid_precomp_right_init(pre, pmat2, bound1, nlo, nhi, method);
 
         /* several products with the same precomputation: left operands
          * possibly shorter than len1, or longer (fallback, then with a
-         * result possibly longer than len1 + len2 - 1), windows possibly
-         * shorter, or longer than at initialization (reduced to nhi), and
-         * aliasing res and pmat1 */
+         * result possibly longer than len1 + len2 - 1), or longer than nhi
+         * (truncated), windows possibly shorter, or longer than at
+         * initialization (reduced to nhi), and aliasing res and pmat1 */
         for (slong j = 0; j < 4 && result; j++)
         {
-            const slong l1 = (n_randint(state, 6) == 0) ? len1 + 1 + (slong) n_randint(state, 5)
-                                                        : (slong) n_randint(state, len1 + 1);
+            slong l1;
+            switch (n_randint(state, 6))
+            {
+                case 0: l1 = len1 + 1 + (slong) n_randint(state, 5); break;
+                case 1: l1 = nhi + 1 + (slong) n_randint(state, 5); break;
+                default: l1 = (slong) n_randint(state, len1 + 1);
+            }
             slong h = (n_randint(state, 4) == 0) ? nhi + (slong) n_randint(state, 5)
                                                  : nlo + (slong) n_randint(state, FLINT_MAX(nhi - nlo, 0) + 2);
             const slong hh = FLINT_MIN(h, nhi);
@@ -140,7 +148,7 @@ TEST_FUNCTION_START(nmod_poly_mat_mulmid_precomp_right, state)
             if (!result)
                 TEST_FUNCTION_FAIL("prime = %wu, m = %wd, k = %wd, n = %wd, len1 = %wd, len2 = %wd, "
                                    "nlo = %wd, nhi = %wd, method = %d, fft = %d, l1 = %wd, h = %wd\n",
-                                   prime, m, k, n, len1, len2, nlo, nhi, method,
+                                   prime, m, k, n, bound1, len2, nlo, nhi, method,
                                    nmod_poly_mat_mulmid_precomp_right_is_fft(pre), l1, h);
 
             nmod_poly_mat_clear(pmat1);

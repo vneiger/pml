@@ -34,8 +34,7 @@ void fmpz_multimod_CRT_init(fmpz_multimod_CRT_t mmod, nn_srcptr primes, ulong nu
         size = num_primes;
     else
     {
-        // TODO ceil of integer division!
-        quo = ceil(num_primes / MULTIMOD_CRT_LEAF_SIZE);
+        quo = ceil((double) num_primes / MULTIMOD_CRT_LEAF_SIZE);
         size = num_primes / pow(2, ceil(log(quo)/log(2)));
     }
 

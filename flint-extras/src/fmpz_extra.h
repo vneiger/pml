@@ -13,7 +13,6 @@
 #ifndef __FMPZ_EXTRA__H
 #define __FMPZ_EXTRA__H
 
-#include <gmp.h> // TODO for mpz_t temp; could probably use fmpz instead?
 #include <flint/flint.h>
 #include <flint/fmpz.h>
 #include <flint/nmod.h>
@@ -49,7 +48,6 @@ extern "C" {
 /* ------------------------------------------------------------ */
 typedef struct
 {
-    flint_bitcnt_t prime_bit_length; 
     nn_ptr primes;
     nn_ptr *powers_of_two;
     nmod_t *mod;
@@ -90,7 +88,6 @@ typedef struct
     nn_ptr primes; 
     nn_ptr inverses;  /* 1/prod_{j ne i} primes[j] mod primes[i] */
     nn_ptr * coefficients; /* coefficients[i][j] = i-th limb of prod_{k ne j} primes[k] */
-    mpz_t temp;  /* tmp space for reconstruction */
     nmod_t * mod; /* mod[i] = Z/primes[i]Z */
     ulong num_primes; /* number of primes */
     ulong num_limbs; /* number of limbs of prod */

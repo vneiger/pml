@@ -777,7 +777,7 @@ int nmod_poly_mat_solve_series_divconquer(nmod_poly_mat_t X,
  *   pays for log(d / base) levels and for its leaves): the inverse pays off
  *   when prec n is large compared with m d.
  *
- * thresholds from a 2026-12-04 run, on six machines
+ * thresholds from a 2026-12-04 run, on five machines
  *
  * - Truncated inverse at order prec, then one product: instead of the
  *   previous two, for n >= 2 m and prec / (d + 1) <= c n / m, with c = 6

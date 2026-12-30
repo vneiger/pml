@@ -559,11 +559,11 @@ void nmod_poly_mat_determinant(nmod_poly_t det, const nmod_poly_mat_t pmat)
         return;
     }
 
-    /* strongly unbalanced degrees (e.g. a few rows of much larger degree):
-     * the cost of Mulders-Storjohann follows D, whereas that of LNZ follows
-     * n*d since its approximation orders depend on the maximum row degree
-     * (see the todo at ::nmod_poly_mat_det_lnz); the ratio 3 is the observed
-     * crossover between the two */
+    /* strongly unbalanced degrees (e.g. a few rows of much larger degree): the
+     * cost of Mulders-Storjohann follows D, whereas that of LNZ follows n*d
+     * since the kernel bases of matrices with a few long rows need many
+     * recursive calls (see the todo at ::nmod_poly_mat_det_lnz); the ratio 3
+     * is the observed crossover between the two */
     /* TODO revisit when LNZ handles unbalanced degrees (partial
      * linearization), and for dimensions beyond 256 (not measured) */
     const int unbalanced = (n * d > 3 * D);

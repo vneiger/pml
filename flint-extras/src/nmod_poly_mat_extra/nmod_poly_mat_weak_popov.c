@@ -193,7 +193,7 @@ ulong _normalize_pivot_general_rowwise(nmod_poly_mat_t mat, nmod_poly_mat_t othe
 **********************************************************************/
 
 // Introduce rows one after another, only adding next one when current matrix
-// is already in shift-ordered weak Popov form. Track the number rk of added
+// is already in shift-weak Popov form. Track the number rk of added
 // rows, and the number zr of encountered zero rows. Consequence: at any
 // moment, we have encountered rk+zr rows, the zr zero ones have been put at
 // the bottom of the matrix, and the rk ones are at the top, with the rk-1
@@ -242,8 +242,7 @@ slong _nmod_poly_mat_weak_popov_iter_submat_rowbyrow(nmod_poly_mat_t mat,
     slong zr = 0;
     // All along, rdim == rk + zr + number of rows that remained to be processed
     // Also, we will ensure that pivind[:rk] remains correct (pivot index of
-    // current submat[:rk,:]), and pivind[rdim-zr:rdim] is correct as well
-    // (pivot index of the zr zero rows at the bottom of current submatrix)
+    // current submat[:rk,:])
 
     // -> pivot_row[j] is either -1 (not among the pivots discovered so far)
     // or is the index (in submatrix) of the row with pivot j
@@ -356,9 +355,9 @@ slong nmod_poly_mat_ordered_weak_popov_iter(nmod_poly_mat_t mat,
  *   degree of row i of U) down to 0: cancelling the coefficient of degree
  *   pivdeg[j] + e of mat[i,pivind[j]] with x^e row j (already reduced, with
  *   a monic pivot) only adds terms of lower excess.
- * For this structure of U and this iterative normalization, unshifted, see
- * e.g. Section 2 of S. Sarkar and A. Storjohann, Normalization of row reduced
- * matrices, ISSAC 2011. */
+ * For the structure of U, unshifted, see e.g. Section 2 of S. Sarkar and A.
+ * Storjohann, Normalization of row reduced matrices, ISSAC 2011; for the
+ * iterative normalization, Section 7 of Mulders and Storjohann 2003. */
 
 typedef struct
 {

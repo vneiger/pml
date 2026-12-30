@@ -10,6 +10,7 @@
    <https://www.gnu.org/licenses/>.
    */
 
+#include <gmp.h>
 #include <flint/flint.h>
 #include <flint/fmpz.h>
 

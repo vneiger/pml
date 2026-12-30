@@ -691,7 +691,8 @@ void nmod_poly_mat_mul_geometric(nmod_poly_mat_t res, const nmod_poly_mat_t pmat
       * every entry of X is reversed as a polynomial of length nlo+1 and
         evaluated at the nhi points;
       * every entry of Y, padded to nhi coefficients, is read as a vector
-        of values and interpolated (the transpose of evaluation);
+        of values and interpolated (the transpose of interpolation, which
+        is interpolation itself since the matrix (q^(ij)) is symmetric);
       * the constant matrices are multiplied pointwise, in the order of
         A and B;
       * the nhi values of every entry of the product are read as the

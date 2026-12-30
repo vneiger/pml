@@ -236,7 +236,7 @@ TEST_FUNCTION_START(nmod_poly_mat_krylov_kernel_basis, state)
             TEST_FUNCTION_FAIL("not in the kernel\nV = %{nmod_mat}\nM = %{nmod_mat}\n", V, M);
 
         /* the sum of the diagonal degrees is the rank of the Krylov matrix:
-           the rows generate the whole kernel (JNSV 2017, Lemma 7.5); P is
+           the rows generate the whole kernel (JNSV 2017, Lemma 7.22); P is
            in s-Popov form (checked above), so its column degrees are its
            diagonal degrees */
         rnaive = _nmod_mat_krylov_basis_naive(B, rows, exps, V, op,

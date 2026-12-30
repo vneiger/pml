@@ -855,7 +855,7 @@ slong nmod_poly_mat_kernel_zls_approx(nmod_poly_mat_t ker,
  * internship report by Vu Thi Xuan).
  *
  * The maximum pivot degree also gives a bound on max(rdeg_s(ker)): pick one of
- * the bounds above for sum of pivot degrees, and add max(s) - min(s).
+ * the bounds above for sum of pivot degrees, and add max(s).
  */
 
 /** Expected degree / order for approximation in ZLS algorithm.
