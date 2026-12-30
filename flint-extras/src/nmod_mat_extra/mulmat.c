@@ -20,8 +20,8 @@
 #endif
 
 /*
-    Multiplication matrices in a monomial basis (see nmod_mat_extra.h,
-    group MulMat): the type, the operators, the randomized commutation
+    Multiplication matrices in a monomial basis (see the section of this name
+    in the documentation of nmod_mat_extra.h): the type, the operators, the randomized commutation
     check, and the top rows from a reduced Groebner basis by the border
     recurrence (_nmod_mat_mulmat_set_staircase, then
     _nmod_mat_mulmat_set_border), or on demand by the same recurrence

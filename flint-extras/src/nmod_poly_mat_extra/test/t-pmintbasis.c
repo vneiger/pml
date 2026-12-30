@@ -44,9 +44,9 @@
 #include "window_test_utils.h"
 
 /* d is passed explicitly rather than read off E: matches pts's own
-   "array may be longer than d, extra ignored" convention -- see this
-   header's "Conventions" section in nmod_poly_mat_interpolant.h. The outputs
-   are windows of larger matrices when d is odd. */
+   "array may be longer than d, extra ignored" convention -- see the section
+   "Conventions" in the documentation of nmod_poly_mat_interpolant.h. The
+   outputs are windows of larger matrices when d is odd. */
 static int core_test_pmintbasis(const nmod_mat_struct * E, slong m, slong n, ulong prime,
                      const ulong * pts, slong d, const slong * shift0)
 {

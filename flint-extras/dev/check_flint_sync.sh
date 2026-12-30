@@ -10,8 +10,8 @@
 # License, or (at your option) any later version. See
 # <https://www.gnu.org/licenses/>.
 #
-# Compares the parts of PML's build system that are copies of FLINT's with a
-# FLINT checkout, see dev/SYNC_WITH_FLINT.md.
+# Compares the parts of PML's build system and documentation tool that are
+# copies of FLINT's with a FLINT checkout, see dev/SYNC_WITH_FLINT.md.
 #
 # Usage, from flint-extras/:
 #     dev/check_flint_sync.sh [-v] FLINT_DIR
@@ -83,6 +83,41 @@ do
     section "$sec" configure.ac > "$tmp/pml_section"
     section "$sec" "$flint/configure.ac" > "$tmp/flint_section"
     report "configure.ac: section $sec" "$tmp/pml_section" "$tmp/flint_section"
+done
+
+for f in __init__.py markup.py outputs.py parallel.py progress.py;
+do
+    report "doc/fdoc/$f" "doc/fdoc/$f" "$flint/doc/fdoc/$f"
+done
+for d in static stubs vendor;
+do
+    if diff -r -q "doc/fdoc/$d" "$flint/doc/fdoc/$d" > "$tmp/diff_$d";
+    then
+        printf '  ok     doc/fdoc/%s/\n' "$d"
+    else
+        printf '  DRIFT  doc/fdoc/%s/\n' "$d"
+        status=1
+        if test $verbose -eq 1; then sed 's/^/         /' "$tmp/diff_$d"; fi
+    fi
+done
+
+# the adapted files of doc/fdoc: has FLINT changed them since the last sync?
+commit=$(sed -n '/^## Documentation tool/,/^## /{
+             s/^`\([0-9a-f]\{7,40\}\)`\.$/\1/p; }' dev/SYNC_WITH_FLINT.md | head -n 1)
+for f in __main__.py model.py csyntax.py html.py latex.py README.md;
+do
+    if ! git -C "$flint" cat-file -e "$commit^{commit}" 2>/dev/null;
+    then
+        printf '  ?      doc/fdoc/%s: no commit %s in this FLINT checkout\n' "$f" "$commit"
+    elif git -C "$flint" diff --quiet "$commit" -- "doc/fdoc/$f";
+    then
+        printf '  ok     doc/fdoc/%s (unchanged in FLINT since %s)\n' "$f" "$commit"
+    else
+        printf '  DRIFT  doc/fdoc/%s (changed in FLINT since %s)\n' "$f" "$commit"
+        status=1
+        if test $verbose -eq 1;
+        then git -C "$flint" --no-pager diff "$commit" -- "doc/fdoc/$f" | sed 's/^/         /'; fi
+    fi
 done
 
 exit $status

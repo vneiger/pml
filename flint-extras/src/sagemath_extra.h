@@ -13,14 +13,6 @@
 #ifndef SAGEMATH_EXTRA_H
 #define SAGEMATH_EXTRA_H
 
-/** \brief Printing towards SageMath format
- *
- * \file sagemath_extras.h
- * \version 0.0
- * \date 2022-06-25
- *
- */
-
 // Kevin Tran: 2022-06: initial version
 // Vincent Neiger: 2022-07: cleaned, added nmod_poly_print
 
@@ -34,22 +26,18 @@
 extern "C" {
 #endif
 
-// TODO add printing to file?
+/* TODO add printing to file? */
 
-/** printing a vector of slong */
 void slongvec_print_sagemath(const slong * shift, slong length);
 
-/** printing an `nmod_poly` */
 static inline void
 nmod_poly_print_sagemath(const nmod_poly_t pol, const char * var)
 {
     nmod_poly_print_pretty(pol, var);
 }
 
-/** printing an `nmod_mat` */
 void nmod_mat_print_sagemath(const nmod_mat_t mat);
 
-/** printing an `nmod_poly_mat` **/
 void nmod_poly_mat_print_sagemath(const nmod_poly_mat_t mat, const char * var);
 
 #ifdef __cplusplus

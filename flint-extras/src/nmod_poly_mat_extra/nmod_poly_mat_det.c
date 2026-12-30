@@ -24,7 +24,7 @@
 #include "nmod_poly_mat_determinant.h"
 #include "impl.h"  /* for _nmod_mat_det_solve_lu, _nmod_poly_mat_evaluate_geometric */
 
-// Mulders-Storjohann triangularization, see the documentation in
+// Mulders-Storjohann triangularization, see the documentation of
 // nmod_poly_mat_determinant.h
 slong _nmod_poly_mat_upper_triangularize_iter(nmod_poly_struct * diag, nmod_poly_mat_t mat)
 {

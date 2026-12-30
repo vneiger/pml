@@ -1,4 +1,4 @@
-# Parts of the build system shared with FLINT
+# Parts of the build system and of the documentation tool shared with FLINT
 
 PML's build system (`configure.ac`, `acinclude.m4`, `Makefile.in`, `config/`)
 is adapted from FLINT's. Some parts are kept as **verbatim copies** of FLINT's,
@@ -24,6 +24,24 @@ In the section "architecture specifics", the variables `asm_path` and
 (`config/install-sh` and `config/ltmain.sh` are not tracked, neither in PML nor
 in FLINT: `bootstrap.sh` generates them.)
 
+## Documentation tool
+
+`doc/fdoc` is FLINT's documentation builder. Last synced with FLINT commit
+`9f820876b`.
+
+The text fonts of the pages (`vendor/fonts/`, and a few lines in `html.py` and
+`README.md`) are from FLINT's pull request 3055 (commit ace805e29), which is
+not in this commit: until it is merged, the script below reports a drift for
+`doc/fdoc/vendor/`.
+
+| PML files (in `doc/fdoc/`) | |
+|---|---|
+| `markup.py`, `outputs.py`, `parallel.py`, `progress.py`, `__init__.py`, `static/`, `stubs/`, `vendor/` | verbatim copies |
+| `__main__.py`, `model.py`, `csyntax.py`, `html.py`, `latex.py`, `README.md` | adapted: they read the project's settings in `project.py`, and the include and link flags in the configured `Makefile` |
+| `project.py` | specific to PML |
+
+FLINT's `redirects.py` (URLs of its former documentation) is not used.
+
 ## Checking and updating
 
 From `flint-extras/`, with a FLINT checkout in `FLINT_DIR`:
@@ -40,6 +58,14 @@ Run it before a release, and after changes to FLINT's configure. To update:
 - check whether the change needs something on PML's side, for example a new
   `have_avx2` / `have_avx512` setting or a new configure option;
 - update the FLINT commit above, and run `./bootstrap.sh && ./configure`.
+
+For the adapted files of `doc/fdoc`, the script says whether FLINT's versions
+have changed since the commit written above. To follow them, apply FLINT's
+changes to PML's copies, and update that commit:
+
+    git -C FLINT_DIR diff OLD_COMMIT HEAD -- doc/fdoc ':!doc/fdoc/redirects.py' | git apply --directory=flint-extras --3way
+
+(from the root of the repository), then run `make checkdoc`.
 
 ## Parts adapted from FLINT, not tracked
 

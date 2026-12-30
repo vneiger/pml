@@ -366,7 +366,10 @@ void nmod_poly_mat_pmintbasis_geometric(nmod_poly_mat_t intbas,
 
 /* Since r = nmod_find_root(2 d) has order at least 2 d, rho = r^2 has order at
  * least d, and the d points are pairwise distinct (for the choice of 2 d, see
- * nmod_poly_mat_interpolant.h). */
+ * the documentation of nmod_poly_mat_interpolant.h). The condition on the
+ * modulus is not NMOD_POLY_CAN_USE_GEOMETRIC (modn >= 10*len), which is a
+ * heuristic for the choice of products in mul.c and mulmid.c, not a tight
+ * bound. */
 void nmod_poly_mat_pmintbasis_geometric_auto(nmod_poly_mat_t intbas,
                                              slong * shift,
                                              ulong * pts,

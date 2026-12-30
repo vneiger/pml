@@ -1,0 +1,27 @@
+The documentation builder in this directory is the one of FLINT: doc/fdoc in
+https://github.com/flintlib/flint, taken at commit 9f820876b, with the text
+fonts of FLINT's pull request 3055 (commit ace805e29).
+
+It is free software: you can redistribute it and/or modify it under the terms
+of the GNU Lesser General Public License (LGPL) as published by the Free
+Software Foundation; either version 3 of the License, or (at your option) any
+later version. See the files COPYING.LESSER_FLINT and COPYING_FLINT in the
+directory flint-extras, or <https://www.gnu.org/licenses/>.
+
+The following files were modified for PML in December 2026: __main__.py,
+csyntax.py, html.py, latex.py, model.py, README.md. The file project.py was
+written for PML, and is under the same license.
+
+The directory vendor contains other software and fonts, unchanged, which have
+their own licenses:
+
+- vendor/katex: KaTeX 0.16.29, Copyright (c) 2013-2020 Khan Academy and other
+  contributors, under the MIT License, see vendor/katex/LICENSE;
+- vendor/katex/fonts: the fonts of KaTeX, under the SIL Open Font License 1.1,
+  see vendor/katex/fonts/OFL.txt;
+- vendor/fonts: IBM Plex Mono and IBM Plex Sans, see
+  vendor/fonts/LICENSE-IBM-Plex, and Source Serif 4, see
+  vendor/fonts/LICENSE-Source-Serif; all under the SIL Open Font License 1.1.
+
+The HTML pages built by this program contain copies of these fonts and of
+KaTeX's style sheet, with their licenses.

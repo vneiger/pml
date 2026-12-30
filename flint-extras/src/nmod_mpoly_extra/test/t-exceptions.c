@@ -12,7 +12,7 @@
 
 /*
     Exceptions of the functions of nmod_mpoly_extra.h: invalid calls for
-    each condition which the header says is checked, as in the test
+    each condition which the documentation says is checked, as in the test
     t-krylov_exceptions.c of nmod_mat_extra for the functions on matrices.
 */
 

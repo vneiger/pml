@@ -17,8 +17,8 @@
 #include "nmod_mat_extra/multi_krylov_impl.h"
 
 /*
-    Multivariate Krylov kernels for structured operators (see
-    nmod_mat_extra.h): the public functions build the operators of the
+    Multivariate Krylov kernels for structured operators (see the
+    documentation of nmod_mat_extra.h): the public functions build the operators of the
     variables (krylov_op.c) and F when it is implicit, then run the
     blocked iterative algorithm of multi_krylov.c with the relations. The
     matrices M_k are not formed.

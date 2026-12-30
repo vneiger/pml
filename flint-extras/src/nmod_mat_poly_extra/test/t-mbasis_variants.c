@@ -31,7 +31,8 @@
  * Also includes an explicit, non-random order 0 case, run first rather than
  * left to chance inside the random loop below: the two variants, the
  * dispatcher and nmod_poly_mat_mbasis return the identity and leave the shift
- * unchanged (see "Order zero" in nmod_poly_mat_approximant.h). */
+ * unchanged (see "Order zero" in the documentation of
+ * nmod_poly_mat_approximant.h). */
 
 #include <flint/test_helpers.h>
 

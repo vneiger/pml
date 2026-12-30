@@ -22,19 +22,15 @@
 extern "C" {
 #endif
 
-
-/** Test whether the prime modulus `modn` allows for evaluation, interpolation,
- * and extrapolation at `len` points in geometric progression
+/* whether the prime modulus `modn` allows for evaluation, interpolation, and
+ * extrapolation at `len` points in geometric progression, that is, whether
+ * nmod_find_root finds an element of order >= 2*len
  *
- * For this, the functions currently in FLINT require to find an element of
- * order >= 2*len, this is feasible as soon as modn > 2*len
- *
- * TODO For the moment we require modn > 10*len just to make sure we find
+ * TODO For the moment we require modn >= 10*len just to make sure we find
  * such an element easily with nmod_find_root
  * Ideally, the constraint would be lowered to 2*len, and for example one could
  * store in some nmod context a primitive root of maximal order, so that there
- * is nothing to compute when we run some geometric progression functions
- * */
+ * is nothing to compute when we run some geometric progression functions */
 #define NMOD_POLY_CAN_USE_GEOMETRIC(modn, len) ((modn) >= UWORD(10) * (len))
 
 #ifdef __cplusplus
