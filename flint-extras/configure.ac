@@ -106,11 +106,12 @@ yes|no) ;;
 esac],
 enable_assert="no")
 
-AC_ARG_ENABLE(coverage, [AS_HELP_STRING([--enable-coverage],
-              [Enable test coverage [default=no]])],
+AC_ARG_ENABLE(coverage, [AS_HELP_STRING([--enable-coverage@<:@=single@:>@],
+              [Enable test coverage; with single, the counters are not updated atomically, which is faster but can lose counts in threaded code [default=no]])],
 [case $enableval in
-yes|no) ;;
-*) AC_MSG_ERROR([Bad value $enableval for --enable-coverage. Need yes or no.])
+yes|no) coverage_update="atomic" ;;
+single) enable_coverage="yes"; coverage_update="single" ;;
+*) AC_MSG_ERROR([Bad value $enableval for --enable-coverage. Need yes, single or no.])
 esac],
 enable_coverage="no")
 
@@ -384,10 +385,19 @@ case $host in
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=thunderx";;
       armxgene1)
         gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="-mtune=xgene1";;
-      applem1*) gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune="";;
-      applem2*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem3*) gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune="";;
-      applem4*) gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune="";;
+      applem1*)
+        gcc_cflags_arch="-march=armv8.5-a"; gcc_cflags_tune=""
+        param_path="arm64/applem1";;
+      # M2 and M3: not measured, the parameters are those of the M4.
+      applem2*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem3*)
+        gcc_cflags_arch="-march=armv8.6-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
+      applem4*)
+        gcc_cflags_arch="-march=armv8.7-a"; gcc_cflags_tune=""
+        param_path="arm64/applem4";;
       aarch64* | armv8*) gcc_cflags_arch="-march=armv8-a"; gcc_cflags_tune="";;
       *)
         AC_MSG_ERROR([Error in deciding flags for $host.
@@ -406,14 +416,18 @@ Please report at <https://github.com/vneiger/pml/issues/>])
     have_avx512="no"
     have_avx2="yes"
 
+    # When several -march flags are given, the first one that the compiler
+    # accepts is used: the others are for compilers that do not know the CPU.
     case $host_cpu in
       zen) gcc_cflags_arch="-march=znver1"; param_path="x86_64/zen3";;
       zen2) gcc_cflags_arch="-march=znver2"; param_path="x86_64/zen3";;
       zen3) gcc_cflags_arch="-march=znver3"; param_path="x86_64/zen3";;
-      zen4) gcc_cflags_arch="-march=znver4"; param_path="x86_64/zen4"
-            have_avx512="yes";;
+      zen4)
+        gcc_cflags_arch="-march=znver4 -march=znver3"; param_path="x86_64/zen4"
+        have_avx512="yes";;
       zen5)
-        gcc_cflags_arch="-march=znver5 -march=znver4"; param_path="x86_64/zen4"
+        gcc_cflags_arch="-march=znver5 -march=znver4 -march=znver3"
+        param_path="x86_64/zen4"
         have_avx512="yes";;
       broadwell)
         gcc_cflags_arch="-march=broadwell"; param_path="x86_64/broadwell" ;;
@@ -790,7 +804,12 @@ then
     AX_CHECK_COMPILE_FLAG([--coverage],[save_CFLAGS="--coverage $save_CFLAGS"],
                           [AC_MSG_ERROR([$CC does not to support --coverage])])
     LDFLAGS="--coverage $LDFLAGS"
-    if test "$enable_pthread" = "yes";
+    if test "$coverage_update" = "single";
+    then
+        AX_CHECK_COMPILE_FLAG([-fprofile-update=single],
+            [save_CFLAGS="-fprofile-update=single $save_CFLAGS"],
+            [AC_MSG_ERROR([$CC does not to support -fprofile-update=single])])
+    elif test "$enable_pthread" = "yes";
     then
         AX_CHECK_COMPILE_FLAG([-fprofile-update=atomic],
             [save_CFLAGS="-fprofile-update=atomic $save_CFLAGS"],
@@ -869,7 +888,8 @@ then
             then
                 AX_CHECK_COMPILE_FLAG([$flag],
                                       [save_CFLAGS="$flag $save_CFLAGS"
-                                       found_single="yes"],
+                                       found_single="yes"
+                                       accepted_arch="$flag"],
                                       [unset flint_cv_have_fft_small_x86_i
                                        unset flint_cv_have_fft_small_arm_i])
             else
@@ -877,6 +897,10 @@ then
             fi
         done
     done
+    # The thresholds of the zen4 file were chosen with AVX-512: without it, take
+    # those of Zen 3.
+    if test "$param_path:$accepted_arch" = "x86_64/zen4:-march=znver3";
+    then param_path="x86_64/zen3"; fi
     if test "$enable_fast_build" = no;
     then AX_CHECK_COMPILE_FLAG([-funroll-loops],[unroll_loops="yes"]) fi
     if test "$unroll_loops" = "yes";
