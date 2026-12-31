@@ -581,9 +581,9 @@ class Site:
             label = page.numbers.get(anchor)
             text = [Node("text", [], text="%s %d" % label)] if label else page.headings.get(anchor)
             return anchor_url(page.url, anchor), text, "anchor"
+        # some modules have the name of a symbol they contain (fmpz_factor, or
+        # the type fmpz): such a target is the module
         name = target[:-2] if target.endswith("()") else target
-        # PML has modules and functions of the same name (nmod_poly_mat_kernel):
-        # a link target is then the module, 'name()' is the function
         if name in self.symbols and target not in self.modules:
             sym = self.symbols[name]
             return sym.url, [Node("code", [], text=name)], "symbol"

@@ -1,6 +1,5 @@
 The documentation builder in this directory is the one of FLINT: doc/fdoc in
-https://github.com/flintlib/flint, taken at commit 9f820876b, with the text
-fonts of FLINT's pull request 3055 (commit ace805e29).
+https://github.com/flintlib/flint, taken at commit 392e19a4b.
 
 It is free software: you can redistribute it and/or modify it under the terms
 of the GNU Lesser General Public License (LGPL) as published by the Free
