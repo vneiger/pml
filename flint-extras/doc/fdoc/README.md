@@ -142,10 +142,9 @@ page; it is not included in the PDF. Remove the line to remove the box.
   of compiler flags under which the header is expanded with `$CC -E`; a set
   that fails to preprocess is reported as a warning with the compiler's
   error, since the functions it generates are then missing).
-* Collections: `guide/` (Collections: `guide/` (User guide), `algorithms/`, `tutorials/` and
+* Collections: `guide/` (User guide), `algorithms/`, `tutorials/` and
   `history/`, each with groups `<collection>/<group>/index.md`. PML only has the
-  first two for now; the navigation bar shows the collections that exist., `tutorials/` and
-  `history/`, each with groups `<collection>/<group>/index.md`.
+  first two for now; the navigation bar shows the collections that exist.
 * `check --only nmod_poly_mat_kernel,algorithms/krylov` and
   `examples --only ...` restrict reports and example runs to some paths.
 * Every prototype is checked against the declaration in `src/<module>.h`
@@ -171,8 +170,8 @@ summary: One sentence.                 (shown only on the cards linking to the p
 `n_mulmod2_preinv`        code; auto-linked when it names a documented symbol
 $ab \bmod n$              inline math;   $$ ... $$ display math
 [](algorithms/shoup)      link with automatic text (page title / "Theorem 2" / symbol)
-[](nmod_poly_mat_kernel)  when a module and a function have the same name, this is the
-                          module; [](nmod_poly_mat_kernel()) is the function
+[](nmod_poly_mat_kernel)  link to a module, even if there is a symbol of this name
+                          (for the symbol: `nmod_poly_mat_kernel`)
 [text](#thm-correct)      link to a numbered block on this page
 [@GraMol2010]             citation;  [@GraMon1994, §9]  with a locator
 

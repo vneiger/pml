@@ -27,12 +27,7 @@ in FLINT: `bootstrap.sh` generates them.)
 ## Documentation tool
 
 `doc/fdoc` is FLINT's documentation builder. Last synced with FLINT commit
-`9f820876b`.
-
-The text fonts of the pages (`vendor/fonts/`, and a few lines in `html.py` and
-`README.md`) are from FLINT's pull request 3055 (commit ace805e29), which is
-not in this commit: until it is merged, the script below reports a drift for
-`doc/fdoc/vendor/`.
+`392e19a4b`.
 
 | PML files (in `doc/fdoc/`) | |
 |---|---|
@@ -63,9 +58,10 @@ For the adapted files of `doc/fdoc`, the script says whether FLINT's versions
 have changed since the commit written above. To follow them, apply FLINT's
 changes to PML's copies, and update that commit:
 
-    git -C FLINT_DIR diff OLD_COMMIT HEAD -- doc/fdoc ':!doc/fdoc/redirects.py' | git apply --directory=flint-extras --3way
+    git -C FLINT_DIR diff OLD_COMMIT HEAD -- doc/fdoc ':!doc/fdoc/redirects.py' | git apply --directory=flint-extras --reject
 
-(from the root of the repository), then run `make checkdoc`.
+(from the root of the repository), apply by hand the parts left in `*.rej`
+files, delete these files, then run `make checkdoc`.
 
 ## Parts adapted from FLINT, not tracked
 
